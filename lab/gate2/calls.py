@@ -673,7 +673,11 @@ def run_profile(name):
     time.sleep(5)
     for c in (alice, bob):
         dx(c, "sh", "-c", "pkill -INT -x ffmpeg; true")
-    dx(alice, "sh", "-c", "pkill -x ffplay; true")
+    # Both phones' patterns: e5mp1 left Bob's running into the next
+    # profile, his app found two windows titled pattern-bob and refused to
+    # call (4 of 6 video profiles lost).
+    for c in (alice, bob):
+        dx(c, "sh", "-c", "pkill -x ffplay; true")
     for c in (alice, bob):
         for _ in range(60):
             if dx(c, "pgrep", "-x", "ffmpeg", timeout=10).returncode != 0:
@@ -938,7 +942,15 @@ def cut_facts(host_d, seconds):
 def start_pattern(c, who):
     """Split screen: the phone's moving test pattern in a window titled
     pattern-<who> on the right half of its screen, the window its app sends
-    (`--video-window`)."""
+    (`--video-window`). Any pattern still up is closed first and its window
+    proved gone, so there is exactly one."""
+    dx(c, "sh", "-c", "pkill -x ffplay; true")
+    for _ in range(40):
+        if dx(c, "xdotool", "search", "--name", f"^pattern-{who}$", timeout=10).returncode != 0:
+            break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError(f"{c}: an old pattern-{who} window would not close")
     sh(["docker", "exec", "-d", c, "sh", "-c",
         f"ffplay -loglevel error -noborder -window_title pattern-{who} -left {PATTERN_X} -top 0 "
         f"-x 1280 -y 720 -an -f lavfi \"{PATTERN[who]}\" > /tmp/ffplay.log 2>&1"])

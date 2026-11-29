@@ -16,13 +16,38 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/../.."
 M="--call-s 180 --shape-only alice --clicks-from bob --alice-speech"
+V=P1,P1-blocked
+P=P1,P2,P3,P1-blocked,P2-blocked,P3-blocked
+# Resumable: a pass whose summary already holds a measured call (one with
+# a voice result) for every profile is skipped; any other summary is moved
+# aside to <label>-incomplete-<time> with its files, and the pass runs again.
+complete() {
+  python3 - "$1" "$2" <<'PY'
+import json, os, sys
+p = f"lab/gate2/results/{sys.argv[1]}.jsonl"
+want = set(sys.argv[2].split(","))
+got = set()
+if os.path.exists(p):
+    for l in open(p):
+        r = json.loads(l)
+        if "voice" in r and (r.get("voice") or {}).get("clicks_sent"):
+            got.add(r["profile"])
+sys.exit(0 if want <= got else 1)
+PY
+}
+pass_() {  # label profiles args...
+  local label=$1 profiles=$2; shift 2
+  if complete "$label" "$profiles"; then echo "e5m_run.sh $label: already complete, skipped"; return; fi
+  local r=lab/gate2/results stamp; stamp=$(date +%Y%m%d%H%M%S)
+  [ -e "$r/$label.jsonl" ] && mv "$r/$label.jsonl" "$r/$label-incomplete-$stamp.jsonl"
+  [ -e "$r/$label" ] && mv "$r/$label" "$r/$label-incomplete-$stamp"
+  python3 lab/gate2/calls.py --label "$label" --profiles "$profiles" "$@" $M --skip-build || code=$?
+  echo "e5m_run.sh $label: done (code so far $code)"
+}
 code=0
 for n in 1 2 3; do
-  python3 lab/gate2/calls.py --label "e5mv$n" --profiles P1,P1-blocked --no-video $M --skip-build || code=$?
-  echo "e5m_run.sh e5mv$n: done (code so far $code)"
-  python3 lab/gate2/calls.py --label "e5mp$n" --profiles P1,P2,P3,P1-blocked,P2-blocked,P3-blocked \
-    --split-screen --bob-video $M --skip-build || code=$?
-  echo "e5m_run.sh e5mp$n: done (code so far $code)"
+  pass_ "e5mv$n" "$V" --no-video
+  pass_ "e5mp$n" "$P" --split-screen --bob-video
 done
 python3 lab/e5/table.py --name=e5m e5mv1 e5mv2 e5mv3 e5mp1 e5mp2 e5mp3 || code=$?
 echo "e5m_run.sh table: done (code $code)"
