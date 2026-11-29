@@ -57,9 +57,15 @@ def clicks_after_reconnect(d):
     return sum(1 for c in clicks if c["sent"] > back[0] and c.get("delay_ms") is not None)
 
 
+def kind(c):
+    """A sound-only call and a video call of one profile are separate rows
+    (e5m runs both)."""
+    return "sound-only" if not c.get("alice_video") and not c.get("bob_video") else "video"
+
+
 def row(profile, calls, judge=True):
     base = profile.split("-")[0]
-    r = {"profile": profile, "calls": len(calls)}
+    r = {"profile": profile, "kind": kind(calls[0]), "calls": len(calls)}
     a = [c.get("alice") or {} for c in calls]
     r["connected"] = [x.get("connected") for x in a]
     r["route"] = [x.get("route") for x in a]
@@ -120,6 +126,11 @@ def row(profile, calls, judge=True):
         if all(matched):
             r["alice_frozen_s_per_min"] = [c["recording_alice"]["frozen_s_per_min"] for c in calls]
             r["med_alice_frozen"] = med(r["alice_frozen_s_per_min"])
+            # Beside it, the same picture from connected to first end (the
+            # placed window counts the setup, when nothing has arrived yet).
+            r["alice_frozen_connected_s_per_min"] = [
+                ((c["recording_alice"].get("windows") or {}).get("connected-to-first-end") or {})
+                .get("frozen_s_per_min") for c in calls]
             verdict["frozen"] = "pass" if r["med_alice_frozen"] <= wa["frozen"] else "fail"
         else:
             verdict["frozen"] = ("not comparable: WhatsApp's number is the shaped phone "
@@ -160,19 +171,20 @@ def main():
             c = json.loads(l)
             if "profile" in c:
                 c["_dir"] = os.path.join(GATE2, lab, c["profile"])
-                by.setdefault(c["profile"], []).append(c)
+                by.setdefault((c["profile"], kind(c)), []).append(c)
     out = open(os.path.join(HERE, "results", f"{name}.jsonl"), "w")
-    md = ["| Profile | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Voice ms (median) | Clicks heard | Verdict |",
-          "|---|---|---|---|---|---|---|---|"]
-    for p in ORDER:
-        if p not in by:
-            continue
-        r = row(p, by[p], judge)
+    md = ["| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) "
+          "| Alice frozen s/min, Bob's picture (median; connected window) | Voice ms (median) | Clicks heard | Verdict |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for p, k in sorted(by, key=lambda pk: (ORDER.index(pk[0]), pk[1])):
+        r = row(p, by[(p, k)], judge)
         out.write(json.dumps(r) + "\n")
         out.flush()
         print(json.dumps(r), flush=True)
-        md.append(f"| {p} | {r['calls']} | {', '.join(str(x) for x in r['route'])} | "
-                  f"{r['connect_ms']} ({r['med_connect_ms']}) | {r['frozen_s_per_min']} ({r['med_frozen']}) | "
+        alice = (f"{r['alice_frozen_s_per_min']} ({r['med_alice_frozen']}; "
+                 f"{r['alice_frozen_connected_s_per_min']})" if "alice_frozen_s_per_min" in r else "")
+        md.append(f"| {p} | {k} | {r['calls']} | {', '.join(str(x) for x in r['route'])} | "
+                  f"{r['connect_ms']} ({r['med_connect_ms']}) | {r['frozen_s_per_min']} ({r['med_frozen']}) | {alice} | "
                   f"{r['voice_median_ms']} ({r['med_voice_ms']}) | {', '.join(r['clicks_heard'])} | "
                   f"{'; '.join(f'{k}: {v}' for k, v in r['verdict'].items())} |")
     with open(os.path.join(HERE, "results", "TABLE.md" if name == "table" else f"{name}.md"), "w") as f:

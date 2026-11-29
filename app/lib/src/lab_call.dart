@@ -26,6 +26,13 @@ class LabOptions {
       ..addOption('peer', help: 'call this device name')
       ..addOption('call-s', defaultsTo: '60', help: 'how long the call lasts')
       ..addFlag('video', help: 'send this screen as the picture')
+      ..addOption(
+        'video-window',
+        help:
+            'with --video: send the window of this exact title instead of '
+            "the whole screen, so the phone's own screen can show what "
+            'arrives beside it (Linux build only)',
+      )
       ..addFlag('audio', help: 'send the default microphone')
       ..addOption('turn', help: 'turn:host:port relay')
       ..addOption('turn-user', defaultsTo: 'lab')
@@ -114,6 +121,10 @@ class LabOptions {
 
   /// Send a picture.
   bool get video => _a['video'] as bool;
+
+  /// The title of the window to send as the picture, or null for the
+  /// whole screen.
+  String? get videoWindow => _a['video-window'] as String?;
 
   /// Send sound.
   bool get audio => _a['audio'] as bool;
@@ -474,7 +485,8 @@ void _show(
 }
 
 /// The media this phone sends: the default microphone, and this whole
-/// screen as the picture (the lab has no camera; see GATE2-CALLS-PLAN).
+/// screen, or one window of it, as the picture (the lab has no camera; see
+/// GATE2-CALLS-PLAN).
 Future<MediaStream?> _media(LabOptions o, LabSink log) async {
   MediaStream? stream;
   if (o.audio) {
@@ -487,6 +499,7 @@ Future<MediaStream?> _media(LabOptions o, LabSink log) async {
     // A browser picks the screen itself (the lab starts Chrome with
     // --auto-select-desktop-capture-source) and takes standard constraints
     // (W3C Screen Capture); the Linux plugin wants the screen's id.
+    final source = await _videoSource(o.videoWindow, log);
     final screen = await navigator.mediaDevices.getDisplayMedia(
       kIsWeb
           ? {
@@ -495,7 +508,7 @@ Future<MediaStream?> _media(LabOptions o, LabSink log) async {
             }
           : {
               'video': {
-                'deviceId': {'exact': '0'},
+                'deviceId': {'exact': source},
                 'mandatory': {'frameRate': 30.0},
               },
               'audio': false,
@@ -517,6 +530,36 @@ Future<MediaStream?> _media(LabOptions o, LabSink log) async {
     ],
   });
   return stream;
+}
+
+/// The capture source id for the picture: '0', the whole screen, or the
+/// one window titled [title]. The plugin finds a window id only in the
+/// list its last enumeration built, so the windows are listed first.
+Future<String> _videoSource(String? title, LabSink log) async {
+  if (title == null) {
+    return '0';
+  }
+  if (kIsWeb) {
+    throw UnsupportedError('--video-window: Linux build only');
+  }
+  final windows = await desktopCapturer.getSources(types: [SourceType.Window]);
+  final match = [
+    for (final w in windows)
+      if (w.name == title) w,
+  ];
+  log({
+    'event': 'video-source',
+    'title': title,
+    'windows': [
+      for (final w in windows) {'id': w.id, 'name': w.name},
+    ],
+  });
+  if (match.length != 1) {
+    throw StateError(
+      '--video-window $title: ${match.length} windows of that title',
+    );
+  }
+  return match.single.id;
 }
 
 /// The stats a run needs: media in and out, the far end's view of what this

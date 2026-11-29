@@ -121,6 +121,25 @@ def click_track_cmd(path, clicks):
             "synth", "0.03", "sine", "1000", "vol", "0.8", "pad", "5", "4.97", "repeat", str(clicks - 1)]
 
 
+def speech_track(path, seconds):
+    """SPEECH looped at SPEECH_GAIN for `seconds`, no clicks: a person
+    talking into one phone throughout while the other phone's clicks time
+    the voice (Gate 1's operator talked into the field phone, E5 matched
+    runs). 48 kHz mono 16-bit."""
+    rate = 48000
+    with wave.open(SPEECH) as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (48000, 1, 2):
+            raise RuntimeError(f"{SPEECH}: not 48 kHz mono 16-bit")
+        talk = array("h", w.readframes(w.getnframes()))
+    n = int(seconds * rate)
+    out = array("h", (int(talk[i % len(talk)] * SPEECH_GAIN) for i in range(n)))
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(out.tobytes())
+
+
 def call_track(path, clicks, speech=False):
     """The call's sound: click n 5 s into its 10 s, a 30 ms tone of
     CODE_TONES[n % 6] at 0.8 of full scale; with

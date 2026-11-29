@@ -15,6 +15,8 @@ screen and speaker are recorded.
                                [--plant-changed-fingerprint alice|bob]
                                [--wrong-relay-password] [--relay-capture]
                                [--shape-only alice|bob]
+                               [--split-screen] [--bob-video]
+                               [--clicks-from alice|bob] [--alice-speech]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -57,6 +59,23 @@ in results/<label>.jsonl, flushed. Recordings (*.mp4, *.mkv, *.wav) stay on
 disk only (.gitignore). The networks are created once per run and removed at
 the end (labkit's rule: no network churn).
 
+Gate 1's arrangement, matched (lab/e5/REVIEW-2026-11-25.md section 5):
+`--clicks-from bob` plays the click track into Bob's microphone and times it
+at Alice's speaker, consultant to field phone, as Gate 1's clap test did
+(the default, `alice`, times field phone to consultant). `--alice-speech`:
+ITU-T P.501 speech into Alice's microphone throughout the call, as Gate 1's
+operator talked into the field phone (needs `--clicks-from bob`, so speech
+and clicks are on different phones). `--split-screen`: each phone's screen
+is 2560x720, the app's window on the left half (where the screen recording
+is taken, so the recording is only the picture that arrived) and the test
+pattern on the right half, sent as that one window (`--video-window`), not
+as the whole screen; Bob's pattern is hue-turned 180 degrees, so a still
+tells whose picture it is. `--bob-video`: Bob sends his pattern too (needs
+`--split-screen`), as Gate 1 had both cameras on. With `--split-screen` the
+frozen-video window is Alice placing the call to Alice's hang-up, the window
+WhatsApp's numbers were recomputed over; the connected window is reported
+beside it.
+
 Do not start a run without Grey's go (docs/GATE1.md).
 """
 import ipaddress
@@ -72,7 +91,7 @@ from labkit import (PORTS, PROFILES, REPO, build_server, clear_shaping, dx,
                     freeze_spans, ip_of,
                     netem, netem_in, pin_neighbours, sh, start_duty_loop, start_loop, start_server, stop_server, utc)
 from lip_drift import grab_cmd, picture_filter
-from voice_delay import call_track, measure as voice_delay, record_cmd
+from voice_delay import call_track, measure as voice_delay, record_cmd, speech_track
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(REPO, "app")
@@ -214,6 +233,24 @@ wrong_relay_password = "--wrong-relay-password" in sys.argv
 # track also plays into Bob's microphone, so both directions carry clicks.
 relay_capture = "--relay-capture" in sys.argv
 CONTROL_PORT = 40000
+clicks_from = argval("--clicks-from", "alice")
+if clicks_from not in ("alice", "bob"):
+    raise SystemExit(f"--clicks-from {clicks_from}: alice or bob")
+alice_speech = "--alice-speech" in sys.argv
+if alice_speech and clicks_from != "bob":
+    raise SystemExit("--alice-speech needs --clicks-from bob (speech and clicks on different phones)")
+split = "--split-screen" in sys.argv
+bob_video = "--bob-video" in sys.argv
+if bob_video and not split:
+    raise SystemExit("--bob-video needs --split-screen (Bob's screen is otherwise his own picture)")
+if split and (browser or lip):
+    raise SystemExit("--split-screen: the Linux app only, and no --lip-drift")
+SPLIT_SCREEN = "2560x720"
+APP_AREA = (1280, 720, 0, 0)  # w, h, x, y: the app's window, recorded
+PATTERN_X = 1280  # the pattern's window, sent
+PATTERN = {"alice": "testsrc2=size=1280x720:rate=30",
+           "bob": "testsrc2=size=1280x720:rate=30,hue=h=180"}
+VOICE = {"alice": ("alice_sent", "bob_heard"), "bob": ("bob_sent", "alice_heard")}
 turn_pass = " --turn-pass not-the-password" if wrong_relay_password else ""
 outroot = os.path.join(HERE, "results", label)
 os.makedirs(outroot, exist_ok=True)
@@ -327,6 +364,7 @@ def setup(internals):
             "-v", f"{outroot}:/out", PHONE_IMG, "sleep", "infinity"], check=True)
         for c, who in ((alice, "alice"), (bob, "bob")):
             sh(["docker", "run", "-d", "--rm", "--name", c, "--network", net, "--cap-add", "NET_ADMIN",
+                *(["-e", f"SCREEN={SPLIT_SCREEN}"] if split else []),
                 "-v", f"{outroot}:/out", BROWSER_IMG if browser == who else PHONE_IMG], check=True)
         for c in (alice, bob):
             for _ in range(60):
@@ -375,19 +413,28 @@ def block_direct(alice, bob):
     103") and never reached the relay: calls47bb and calls47ba P2-blocked
     never connected. libwebrtc in the Linux app kept its socket."""
     a_ip, b_ip = ip_of(alice), ip_of(bob)
-    before = tcp_probe(alice, b_ip)
+    before = {"alice": tcp_probe(alice, b_ip), "bob": tcp_probe(bob, a_ip)}
     for c, other in ((alice, b_ip), (bob, a_ip)):
-        for cmd in (["tc", "qdisc", "add", "dev", "eth0", "handle", "ffff:", "ingress"],
-                    ["tc", "filter", "add", "dev", "eth0", "parent", "ffff:", "protocol", "ip",
-                     "prio", "1", "u32", "match", "ip", "src", f"{other}/32", "action", "drop"]):
+        # The ingress qdisc may be there already (netem_in's, with its
+        # redirect filter); the drop goes on it at prio 1, ahead of that.
+        has = "ingress" in dx(c, "tc", "qdisc", "show", "dev", "eth0", "ingress", user="0").stdout
+        cmds = [] if has else [["tc", "qdisc", "add", "dev", "eth0", "handle", "ffff:", "ingress"]]
+        cmds.append(["tc", "filter", "add", "dev", "eth0", "parent", "ffff:", "protocol", "ip",
+                     "prio", "1", "u32", "match", "ip", "src", f"{other}/32", "action", "drop"])
+        for cmd in cmds:
             r = dx(c, *cmd, user="0")
             if r.returncode:
                 raise RuntimeError(f"{' '.join(cmd)} on {c}: {r.stderr.strip()}")
-    after = tcp_probe(alice, b_ip)
+    # The probes show the route closed both ways; one probe cannot tell
+    # which side dropped it, so each phone's own drop filter is counted too.
+    after = {"alice": tcp_probe(alice, b_ip), "bob": tcp_probe(bob, a_ip)}
+    filters = {c: dx(c, "tc", "filter", "show", "dev", "eth0", "ingress", user="0").stdout.count("drop")
+               for c in (alice, bob)}
     refused = lambda lines: any("refused" in l.lower() for l in lines)
-    if not refused(before) or refused(after):
-        raise RuntimeError(f"direct-route block not proved: before {before}, after {after}")
-    return {"probe_before": before, "probe_after": after}
+    if (not all(refused(v) for v in before.values()) or any(refused(v) for v in after.values())
+            or not all(filters.values())):
+        raise RuntimeError(f"direct-route block not proved: before {before}, after {after}, drops {filters}")
+    return {"probe_before": before, "probe_after": after, "drop_filters": filters}
 
 
 def unblock_direct(alice, bob):
@@ -440,7 +487,6 @@ def run_profile(name):
     host_d = os.path.join(outroot, name)
     clear_shaping(nodes)
     unblock_direct(alice, bob)
-    block = block_direct(alice, bob) if blocked else None
     shaped = nodes if relay_link == "field" else (srv, alice, bob)
     if shape_only:
         shaped = (alice if shape_only == "alice" else bob,)
@@ -452,6 +498,11 @@ def run_profile(name):
                 netem_in(c, rate, rtt / 2, loss)
         if base == "P4":
             start_duty_loop(shaped, rate, rtt, loss, both_ways=bool(shape_only))
+    # After the shaping: netem_in replaces the phone's ingress qdisc, and
+    # with it any filter on it. Until 2026-11-28 the block came first, so on
+    # every --shape-only alice -blocked call (E5b-E5g) Alice's half of it was
+    # gone and only Bob's dropped the direct route.
+    block = block_direct(alice, bob) if blocked else None
     qdisc_watch(nodes, d)
     media_capture((alice, bob), d)
     srv_port = start_server(srv, name, port)
@@ -463,10 +514,15 @@ def run_profile(name):
     for c in (alice, bob):
         dx(c, "sh", "-c", f"rm -rf /tmp/state; mkdir -p /tmp/state {d}")
     dx(bob, "rm", "-f", f"{d}/bob.exit", stop)
+    if split:
+        # Bob's app lists the windows when it starts, so his pattern is up
+        # first; Alice's goes up as before, ahead of her app.
+        start_pattern(bob, "bob")
+    bob_video_args = "--video --video-window pattern-bob " if bob_video else ""
 
     sh(["docker", "exec", "-d", bob, "sh", "-c",
         f"{app_cmd('bob', d)} --lab --server {url} --name bob --state /tmp/state --out {d}/bob.jsonl "
-        f"--audio {opus_args}--turn '{relay}'{turn_pass} --until-file {stop} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
+        f"{bob_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --until-file {stop} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
     if not wait_for(bob, f"{d}/bob.jsonl", "waiting-for-call", 90):
         # P0 is the known negative: Bob cannot reach the server, so no call
         # can be placed. That is a result, logged; calls8 raised here and
@@ -519,8 +575,23 @@ def run_profile(name):
             f"date -u +%Y-%m-%dT%H:%M:%S.%NZ > {d}/{who}_record.start; exec ffmpeg -y -loglevel error "
             f"-f x11grab -framerate 30 -video_size 1280x720 -i :0 -t {rec_s} -c:v libx264 "
             f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/{who}_screen.mp4 > {d}/{who}_record.log 2>&1"])
-    for c, who, source in ((bob, "bob_heard", "speaker.monitor"), (alice, "alice_sent", "mic.monitor")):
-        sh(["docker", "exec", "-d", c, "sh", "-c", record_cmd(source, f"{d}/{who}", rec_s)])
+    if split:
+        # The control: each phone's own pattern, as its screen showed it
+        # while its app captured it, at 10 frames a second (enough for
+        # freezedetect's 0.5 s) to keep the load down. A freeze here is the
+        # sending phone's, not the link's (e5m-check-video: Bob's picture
+        # froze on Alice's screen 34.8-43.6 s on an unshaped link while
+        # every frame was decoded).
+        for c, who in ((bob, "bob"), (alice, "alice")):
+            sh(["docker", "exec", "-d", c, "sh", "-c",
+                f"date -u +%Y-%m-%dT%H:%M:%S.%NZ > {d}/{who}_pattern_record.start; exec ffmpeg -y -loglevel error "
+                f"-f x11grab -framerate 10 -video_size 1280x720 -i :0+{PATTERN_X},0 -t {rec_s} -c:v libx264 "
+                f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/{who}_pattern.mp4 > {d}/{who}_pattern_record.log 2>&1"])
+    # Every microphone and speaker, so either direction can be timed and
+    # what went into each phone can be checked (Alice's speech, say).
+    for c, who in ((alice, "alice"), (bob, "bob")):
+        for kind, source in (("sent", "mic.monitor"), ("heard", "speaker.monitor")):
+            sh(["docker", "exec", "-d", c, "sh", "-c", record_cmd(source, f"{d}/{who}_{kind}", rec_s)])
     if lip:
         for c, who in ((bob, "bob"), (alice, "alice")):
             sh(["docker", "exec", "-d", c, "sh", "-c", grab_cmd(f"{d}/{who}", rec_s)])
@@ -529,31 +600,43 @@ def run_profile(name):
     # a new window maps on top). calls2 started the pattern 3 s after the
     # app, and Bob received 2.15 s of her still app window as a "freeze".
     # Ubuntu 24.04's xdotool has windowraise but not windowlower (calls3).
-    sh(["docker", "exec", "-d", alice, "sh", "-c",
-        "ffplay -loglevel error -noborder -left 0 -top 0 -x 1280 -y 720 -an "
-        f"-f lavfi \"{picture_filter() if lip else 'testsrc2=size=1280x720:rate=30'}\" > /tmp/ffplay.log 2>&1"])
+    if split:
+        start_pattern(alice, "alice")
+    else:
+        sh(["docker", "exec", "-d", alice, "sh", "-c",
+            "ffplay -loglevel error -noborder -left 0 -top 0 -x 1280 -y 720 -an "
+            f"-f lavfi \"{picture_filter() if lip else 'testsrc2=size=1280x720:rate=30'}\" > /tmp/ffplay.log 2>&1"])
     time.sleep(2)
     if base in SETUP_CUTS:
         seconds, who, event = SETUP_CUTS[base]
         cut_links_on((alice, bob), d, seconds, f"{d}/{who}.jsonl", event)
+    alice_video_args = ("--video --video-window pattern-alice " if split else "--video ") if alice_video else ""
     t0 = time.time()
     sh(["docker", "exec", "-d", alice, "sh", "-c",
         f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
-        f"--peer bob {'--video ' if alice_video else ''}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s} "
+        f"--peer bob {alice_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s} "
         f"> {d}/alice.stdout 2>&1; echo $? > {d}/alice.exit"])
     # calls6 `none`: the raise ran, yet her app window ended on top and both
     # screens were grey all call. The raise is now repeated until the stack
     # itself shows the pattern above her window, and the stack is read again
     # when the call connects.
-    raised = raise_pattern(alice, 40)
+    # Split screen: the windows sit side by side and the pattern is sent as
+    # its own window, so nothing is raised; where each window landed is
+    # read instead, once the app's is up.
+    raised = None if split else raise_pattern(alice, 40)
     # The click track starts when Alice's call connects: a 30 ms tone 5 s
     # into every 10 s, ending before her call does.
     clicks = max(1, call_s // 10 - 1)
     # 150 s: setup may now take up to its 90 s deadline after a 60 s outage.
     clicked = wait_for(alice, f"{d}/alice.jsonl", '"event": *"connected"', 150)
-    on_top_at_connect = pattern_on_top(alice)
-    if not on_top_at_connect:
-        raise_pattern(alice, 8)
+    if split:
+        on_top_at_connect = None
+        layout = {c: window_layout(c) for c in (alice, bob)}
+    else:
+        on_top_at_connect = pattern_on_top(alice)
+        layout = None
+        if not on_top_at_connect:
+            raise_pattern(alice, 8)
     if clicked and base in CUTS:
         cut_links((alice, bob), d, CUTS[base])
     if clicked and improve_to is not None:
@@ -561,8 +644,19 @@ def run_profile(name):
     if clicked:
         track = "speech_track.wav" if speech else "click_track.wav"
         call_track(os.path.join(host_d, track), clicks, speech)
-        sh(["docker", "exec", "-d", alice, "sh", "-c",
+        sh(["docker", "exec", "-d", alice if clicks_from == "alice" else bob, "sh", "-c",
             f"paplay --device=mic {d}/{track} > {d}/click.log 2>&1"])
+        if alice_speech:
+            speech_track(os.path.join(host_d, "alice_speech_track.wav"), call_s)
+            sh(["docker", "exec", "-d", alice, "sh", "-c",
+                f"paplay --device=mic {d}/alice_speech_track.wav > {d}/alice_speech.log 2>&1"])
+        if split:
+            # A still of each whole screen 20 s into the call: app on the
+            # left, the phone's own pattern on the right.
+            for c, who in ((alice, "alice"), (bob, "bob")):
+                sh(["docker", "exec", "-d", c, "sh", "-c",
+                    f"sleep 20; ffmpeg -y -loglevel error -f x11grab -video_size {SPLIT_SCREEN} -i :0 "
+                    f"-frames:v 1 {d}/{who}_whole_screen.png"])
         if relay_capture:
             sh(["docker", "exec", "-d", bob, "sh", "-c",
                 f"paplay --device=mic {d}/{track} > {d}/bob_click.log 2>&1"])
@@ -603,7 +697,7 @@ def run_profile(name):
     # The track Alice's microphone played is made afresh each call by
     # call_track and read by nothing after it: kept, it was 138 copies of
     # 4 files, 3.8 GB, by calls31.
-    for track in ("speech_track.wav", "click_track.wav"):
+    for track in ("speech_track.wav", "click_track.wav", "alice_speech_track.wav"):
         if os.path.exists(os.path.join(host_d, track)):
             os.remove(os.path.join(host_d, track))
 
@@ -611,6 +705,12 @@ def run_profile(name):
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
            "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": "--keep-server" in sys.argv, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
            "pattern_on_top_at_connect": on_top_at_connect,
+           "split_screen": split, "window_layout": layout,
+           "app_on_recorded_area": ({c: (v or {}).get("tremulator") == list(APP_AREA) for c, v in layout.items()}
+                                    if layout else None),
+           "bob_video": bob_video,
+           "clicks_from": clicks_from, "alice_speech": alice_speech,
+           "voice_direction": "alice-to-bob" if clicks_from == "alice" else "bob-to-alice",
            "direct_blocked": block, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
            "alice_exit": read(alice, f"{d}/alice.exit"), "bob_exit": read(bob, f"{d}/bob.exit"),
            **relay_facts}
@@ -619,9 +719,12 @@ def run_profile(name):
         s = json.loads(line)
         who = "alice" if s["log"].endswith("alice.jsonl") else "bob"
         rec[who] = {k: v for k, v in s.items() if k != "log"}
-    rec["recording_bob"] = recording_facts(host_d, "bob")
-    rec["recording_alice"] = recording_facts(host_d, "alice")
-    rec["voice"] = voice_facts(host_d, speech)
+    rec["recording_bob"] = recording_facts(host_d, "bob", split)
+    rec["recording_alice"] = recording_facts(host_d, "alice", split)
+    if split:
+        rec["pattern_bob"] = recording_facts(host_d, "bob", split, "pattern")
+        rec["pattern_alice"] = recording_facts(host_d, "alice", split, "pattern")
+    rec["voice"] = voice_facts(host_d, speech, clicks_from)
     if base in CUTS:
         rec["cut"] = cut_facts(host_d, CUTS[base])
     if improve_to is not None:
@@ -832,6 +935,45 @@ def cut_facts(host_d, seconds):
     return out
 
 
+def start_pattern(c, who):
+    """Split screen: the phone's moving test pattern in a window titled
+    pattern-<who> on the right half of its screen, the window its app sends
+    (`--video-window`)."""
+    sh(["docker", "exec", "-d", c, "sh", "-c",
+        f"ffplay -loglevel error -noborder -window_title pattern-{who} -left {PATTERN_X} -top 0 "
+        f"-x 1280 -y 720 -an -f lavfi \"{PATTERN[who]}\" > /tmp/ffplay.log 2>&1"])
+    for _ in range(40):
+        r = dx(c, "xdotool", "search", "--onlyvisible", "--name", f"^pattern-{who}$", timeout=10)
+        if r.returncode == 0:
+            break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError(f"{c}: pattern-{who} window never mapped")
+    # libwebrtc's X11 window list keeps only windows a window manager has
+    # marked normal (WM_STATE = NormalState, ICCCM 4.1.3.1), and the lab
+    # has no window manager: e5m-check-video's first call listed 0 windows.
+    # The mark is set here, as a manager would on mapping the window.
+    wid = r.stdout.split()[0]
+    m = dx(c, "xprop", "-id", wid, "-f", "WM_STATE", "32c", "-set", "WM_STATE", "1,0", timeout=10)
+    if m.returncode:
+        raise RuntimeError(f"{c}: WM_STATE on pattern-{who}: {m.stderr.strip()}")
+
+
+WINDOW = re.compile(r'^\s*0x[0-9a-f]+ "([^"]*)":.*?\s(\d+)x(\d+)\+(-?\d+)\+(-?\d+)')
+
+
+def window_layout(c):
+    """Each named top-level window's size and place, {name: [w, h, x, y]}.
+    Split screen needs the app's window exactly on APP_AREA, the area
+    recorded, and the pattern beside it."""
+    out = {}
+    for line in dx(c, "xwininfo", "-root", "-children", timeout=10).stdout.splitlines():
+        m = WINDOW.match(line)
+        if m and m.group(1):
+            out[m.group(1)] = [int(g) for g in m.groups()[1:]]
+    return out
+
+
 def pattern_on_top(c):
     """True when the test pattern is above the app's window. xwininfo lists
     the root's children top of the stack first (checked in the phone image:
@@ -862,9 +1004,10 @@ def read(c, path):
     return dx(c, "cat", path, timeout=10).stdout.strip() or None
 
 
-def voice_facts(host_d, speech=False):
-    """One-way voice delay per click (voice_delay.py), or why there is none."""
-    sent, heard = (os.path.join(host_d, f) for f in ("alice_sent.mkv", "bob_heard.mkv"))
+def voice_facts(host_d, speech=False, clicks_from="alice"):
+    """One-way voice delay per click (voice_delay.py), or why there is none:
+    from the clicking phone's microphone to the other phone's speaker."""
+    sent, heard = (os.path.join(host_d, f"{f}.mkv") for f in VOICE[clicks_from])
     if not (os.path.exists(sent) and os.path.exists(heard)):
         return {"missing": [os.path.basename(p) for p in (sent, heard) if not os.path.exists(p)]}
     try:
@@ -878,15 +1021,28 @@ def voice_facts(host_d, speech=False):
         return {"error": f"timed out: {str(e)[:400]}"}
 
 
-def recording_facts(host_d, who):
-    """Frozen video on one phone's screen during the call, by ffmpeg
-    freezedetect (the Gate 1 instrument), from that phone's connected line
-    to the FIRST call-ended line of either phone (media stops when either
-    hangs up; calls8 P1's Bob logged the end 61 s after Alice and was
-    divided by his longer call), clipped to the recording; plus three stills
-    from the call to look at."""
-    mp4 = os.path.join(host_d, f"{who}_screen.mp4")
-    start_file = os.path.join(host_d, f"{who}_record.start")
+AREA = {(False, "alice"): "own-pattern", (False, "bob"): "alice-picture",
+        (True, "alice"): "bob-picture", (True, "bob"): "alice-picture"}
+
+
+def recording_facts(host_d, who, split=False, stem="screen"):
+    """Frozen video on one phone's recording, by ffmpeg freezedetect (the
+    Gate 1 instrument), over two windows, clipped to the recording:
+    - connected-to-first-end: that phone's connected line to the FIRST
+      call-ended line of either phone (media stops when either hangs up;
+      calls8 P1's Bob logged the end 61 s after Alice and was divided by
+      his longer call);
+    - placed-to-hangup: Alice's call-started to Alice's call-ended, the
+      window WhatsApp's numbers were recomputed over (call tap to hang-up,
+      lab/baseline/whatsapp_frozen_check.py); it includes the setup, when
+      no picture has arrived yet.
+    The top-level numbers are the split screen's placed-to-hangup, else
+    connected-to-first-end (every run before 2026-11-28). `area` says what
+    the recording shows: without the split, Alice's is her own pattern
+    (it reads 0 frozen whatever arrives) and Bob's is Alice's picture.
+    Plus three stills from the call to look at."""
+    mp4 = os.path.join(host_d, f"{who}_{stem}.mp4")
+    start_file = os.path.join(host_d, f"{who}_record.start" if stem == "screen" else f"{who}_{stem}_record.start")
     if not os.path.exists(mp4) or not os.path.exists(start_file):
         return None
     length = float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -897,32 +1053,46 @@ def recording_facts(host_d, who):
     with open(mp4[:-4] + "_freezedetect.txt", "w") as f:
         f.write(fd)
     rec_start = utc(open(start_file).read())
-    events = [json.loads(l) for l in open(os.path.join(host_d, f"{who}.jsonl"))]
-    conn = next((e for e in events if e["event"] == "connected"), None)
-    ends = []
+    logs = {}
     for w in ("alice", "bob"):
         p = os.path.join(host_d, f"{w}.jsonl")
-        if os.path.exists(p):
-            ends += [utc(json.loads(l)["t"]) for l in open(p) if '"call-ended"' in l]
-    if conn is None or not ends:
-        return {"length_s": length, "call_window": None}
-    a, b_end = utc(conn["t"]) - rec_start, min(ends) - rec_start
-    b = min(b_end, length)
-    inside = [(max(s0, a), min(s1, b)) for s0, s1 in freeze_spans(fd, length) if s1 > a and s0 < b]
-    frozen = sum(s1 - s0 for s0, s1 in inside)
-    call = b - a
+        logs[w] = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+    def first(w, event):
+        return next((utc(e["t"]) for e in logs[w] if e["event"] == event), None)
+    ends = [utc(e["t"]) for w in logs for e in logs[w] if e["event"] == "call-ended"]
+    bounds = {"connected-to-first-end": (first(who, "connected"), min(ends) if ends else None),
+              "placed-to-hangup": (first("alice", "call-started"), first("alice", "call-ended"))}
+    spans = freeze_spans(fd, length)
+    windows = {}
+    for name, (t0, t1) in bounds.items():
+        if t0 is None or t1 is None:
+            windows[name] = None
+            continue
+        a, b_end = t0 - rec_start, t1 - rec_start
+        b = min(b_end, length)
+        inside = [(max(s0, a), min(s1, b)) for s0, s1 in spans if s1 > a and s0 < b]
+        frozen = sum(s1 - s0 for s0, s1 in inside)
+        call = b - a
+        windows[name] = {"call_window_s": [round(a, 2), round(b, 2)],
+                         "window_cut_by_recording_s": round(b_end - b, 2),
+                         "freezes": len(inside), "frozen_s": round(frozen, 2),
+                         "frozen_s_per_min": round(frozen / call * 60, 2) if call > 0 else None}
+    primary = "placed-to-hangup" if split else "connected-to-first-end"
+    out = {"length_s": length, "area": AREA[(split, who)] if stem == "screen" else "own-pattern", "window": primary,
+           "hangup_lag_s": round(max(ends) - min(ends), 2) if len(ends) > 1 else None,
+           "windows": windows}
+    if windows[primary] is None:
+        return {**out, "call_window": None}
+    out.update(windows[primary])
+    a, b = windows[primary]["call_window_s"]
     stills = []
     for frac in (0.25, 0.5, 0.75):
         png = f"{mp4[:-4]}_{int(frac * 100)}.png"
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(a + call * frac), "-i", mp4,
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(a + (b - a) * frac), "-i", mp4,
             "-frames:v", "1", png])
         stills.append(os.path.basename(png))
-    return {"length_s": length, "call_window_s": [round(a, 2), round(b, 2)],
-            "window_cut_by_recording_s": round(b_end - b, 2),
-            "hangup_lag_s": round(max(ends) - min(ends), 2) if len(ends) > 1 else None,
-            "freezes": len(inside), "frozen_s": round(frozen, 2),
-            "frozen_s_per_min": round(frozen / call * 60, 2) if call > 0 else None,
-            "stills": stills}
+    out["stills"] = stills
+    return out
 
 
 def fingerprint_hunt(host_d):
@@ -979,9 +1149,9 @@ def reanalyse():
             continue
         host_d = os.path.join(outroot, r["profile"])
         rec = {"run": label, "profile": r["profile"], "reanalysed": time.strftime("%Y-%m-%dT%H:%M:%S"),
-               "recording_bob": recording_facts(host_d, "bob"),
-               "recording_alice": recording_facts(host_d, "alice"),
-               "voice": voice_facts(host_d, r.get("speech", False))}
+               "recording_bob": recording_facts(host_d, "bob", r.get("split_screen", False)),
+               "recording_alice": recording_facts(host_d, "alice", r.get("split_screen", False)),
+               "voice": voice_facts(host_d, r.get("speech", False), r.get("clicks_from", "alice"))}
         out.write(json.dumps(rec) + "\n")
         out.flush()
         print(json.dumps(rec), flush=True)
