@@ -131,7 +131,12 @@ def row(profile, calls, judge=True):
             r["alice_frozen_connected_s_per_min"] = [
                 ((c["recording_alice"].get("windows") or {}).get("connected-to-first-end") or {})
                 .get("frozen_s_per_min") for c in calls]
-            verdict["frozen"] = "pass" if r["med_alice_frozen"] <= wa["frozen"] else "fail"
+            # P1 is judged by Gate 5's policy, not WhatsApp's number
+            # (REVIEW-2026-11-25.md section 5 step 5: the P1 target
+            # contradicts SUCCESS.md Gate 5): sound continues and the screen
+            # says video is off. The screen is checked on the stills.
+            verdict["frozen"] = ("reported: P1 is judged by Gate 5's policy (stills)" if base == "P1"
+                                 else "pass" if r["med_alice_frozen"] <= wa["frozen"] else "fail")
         else:
             verdict["frozen"] = ("not comparable: WhatsApp's number is the shaped phone "
                                  "receiving; this run measured Bob receiving")

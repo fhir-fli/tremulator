@@ -1,0 +1,58 @@
+# E5 matched: our calls in Gate 1's arrangement (2026-11-28)
+
+The corrected plan of `REVIEW-2026-11-25.md` section 5, run on Grey's go.
+Script `e5m_run.sh`; table `results/e5m.md` (`table.py --name=e5m`); raw
+files `lab/gate2/results/e5mv1-3` (sound-only) and `e5mp1-3` (video).
+
+## Arrangement
+
+App's shipped defaults (20 ms sound packets, video pause on, no video floor,
+no field trial). Only Alice's link shaped, both ways. Bob's clicks timed at
+Alice's speaker (consultant to field phone, Gate 1's clap direction), with
+ITU-T P.501 speech into Alice's microphone throughout. Video calls: both
+phones send a moving pattern (Bob's hue-turned), each sent as its own window;
+the app's half of Alice's screen is recorded, so her recording is Bob's
+picture as it arrived. Frozen window: Alice placing the call to Alice's
+hang-up, as WhatsApp's numbers were recomputed; the connected window is
+reported beside it. Three passes; 3-minute calls; 24 calls.
+
+## Instrument checks (before the run)
+
+| Check | Result |
+|---|---|
+| Voice: 500 ms one way on Alice's link (`plus500`) against none | 572 ms against 59 ms: +513 (`e5m-check-voice`) |
+| Video: stills | Alice's recorded half shows Bob's hue-turned pattern; each whole screen shows app left, own pattern right (`e5m-check-video*/none/*_whole_screen.png`) |
+| Video: unshaped link, two-way | 3 of 4 calls froze only during the 12-16 s before video starts (the guard holds video at first); 1 call (the first, `e5m-check-video`) also froze mid-call, 35 s/min, every frame decoded; cause unmeasured. Each phone's own pattern is now recorded as a control: 0.0 frozen in all 18 run video calls |
+| Window capture | libwebrtc lists only windows marked WM_STATE normal; the lab has no window manager, so calls.py sets it (`e5m-check-video-nowindows`: 0 windows) |
+
+## Results (relayed rows judged, direct reported)
+
+| | WhatsApp (one call each) | Ours, relayed, 3 calls | Median | Verdict |
+|---|---|---|---|---|
+| P1 frozen | 11.68 | 60, 60, 60 | 60 | Gate 5 policy: met. Video never started; Alice's screen says "Their video is off: weak connection. Sound continues." (stills), voice heard |
+| P2 frozen | 4.14 | 7.28, 6.45, 7.59 | 7.28 | fail (connected window: 6.36, 5.47, 6.80) |
+| P3 frozen | 5.61 | 5.75, 5.83, 5.63 | 5.75 | fail by 0.14 s/min (connected window: 4.06, 3.72, 3.72) |
+| P1 voice, sound-only | none | 8,252, 741, 4,493 ms | 4,493 | reported (no WhatsApp number) |
+
+Direct rows: P1 sound-only voice 2,813 / 18,488 / 534 ms; P1 video 60 frozen
+all three; P2 frozen 6.38 / 6.12 / 7.09; P3 5.81 / 5.75 / 5.60.
+
+The placed window counts the setup and the guard's hold (no picture yet) as
+frozen. WhatsApp's recording showed something during its setup (not
+measured here); so on P3 the verdict turns on that gap.
+
+## Found on the way
+
+1. The first click (5 s after connect) from Bob was lost in 22 of 24 calls;
+   later clicks 38 of 384. In the checks it reached Alice's decoder about
+   5,000 times weaker than later clicks (audio energy 1.8e-5 against 0.083)
+   while packets flowed; cause unmeasured.
+2. P1 voice down Alice's link swings from 0.5 s to 18.5 s between calls of
+   one setting; cause unmeasured.
+3. The direct-route block was half undone on every `--shape-only alice
+   -blocked` call from E5b to E5g: `netem_in` replaced Alice's ingress qdisc
+   and its drop filter. Bob's drop held, so those calls were still relayed.
+   Fixed (block after shaping, each phone's drop counted: 1 and 1 here).
+4. e5mp1's first try left Bob's pattern running between profiles; his app
+   found two windows and refused to call (4 of 6 lost, kept as
+   `e5mp1-incomplete-20261128213749`). Fixed; pass rerun whole.
