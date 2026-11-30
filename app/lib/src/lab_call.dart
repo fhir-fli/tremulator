@@ -34,6 +34,13 @@ class LabOptions {
             'arrives beside it (Linux build only)',
       )
       ..addFlag('audio', help: 'send the default microphone')
+      ..addMultiOption(
+        'audio-processing-off',
+        allowed: ['echoCancellation', 'noiseSuppression', 'autoGainControl'],
+        help:
+            "turn off this part of the microphone's sound processing "
+            '(W3C Media Capture constrainable properties; all on by default)',
+      )
       ..addOption('turn', help: 'turn:host:port relay')
       ..addOption('turn-user', defaultsTo: 'lab')
       ..addOption('turn-pass', defaultsTo: 'lab')
@@ -128,6 +135,10 @@ class LabOptions {
 
   /// Send sound.
   bool get audio => _a['audio'] as bool;
+
+  /// The microphone processing turned off (W3C names); empty keeps all on.
+  List<String> get audioProcessingOff =>
+      _a['audio-processing-off'] as List<String>;
 
   /// STUN and TURN servers for the call.
   List<Map<String, Object?>> get iceServers {
@@ -490,9 +501,16 @@ void _show(
 Future<MediaStream?> _media(LabOptions o, LabSink log) async {
   MediaStream? stream;
   if (o.audio) {
+    final off = o.audioProcessingOff;
     stream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
+      'audio': off.isEmpty ? true : {for (final p in off) p: false},
       'video': false,
+    });
+    // What the plugin says it applied, so a run can show the switch held.
+    log({
+      'event': 'audio-settings',
+      'off': off,
+      'settings': stream.getAudioTracks().first.getSettings(),
     });
   }
   if (o.video) {

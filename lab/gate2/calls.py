@@ -17,6 +17,7 @@ screen and speaker are recorded.
                                [--shape-only alice|bob]
                                [--split-screen] [--bob-video]
                                [--clicks-from alice|bob] [--alice-speech]
+                               [--bob-audio-off echoCancellation,...]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -239,6 +240,12 @@ if clicks_from not in ("alice", "bob"):
 alice_speech = "--alice-speech" in sys.argv
 if alice_speech and clicks_from != "bob":
     raise SystemExit("--alice-speech needs --clicks-from bob (speech and clicks on different phones)")
+# `--bob-audio-off echoCancellation[,noiseSuppression,autoGainControl]`:
+# Bob's app turns that part of his microphone's processing off (W3C Media
+# Capture names; the app's default keeps all on). Only Bob's, so with
+# `--clicks-from bob` it changes the clicking phone alone.
+bob_audio_off = [x for x in argval("--bob-audio-off", "").split(",") if x]
+bob_audio_args = "".join(f"--audio-processing-off {x} " for x in bob_audio_off)
 split = "--split-screen" in sys.argv
 bob_video = "--bob-video" in sys.argv
 if bob_video and not split:
@@ -522,7 +529,7 @@ def run_profile(name):
 
     sh(["docker", "exec", "-d", bob, "sh", "-c",
         f"{app_cmd('bob', d)} --lab --server {url} --name bob --state /tmp/state --out {d}/bob.jsonl "
-        f"{bob_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --until-file {stop} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
+        f"{bob_video_args}--audio {bob_audio_args}{opus_args}--turn '{relay}'{turn_pass} --until-file {stop} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
     if not wait_for(bob, f"{d}/bob.jsonl", "waiting-for-call", 90):
         # P0 is the known negative: Bob cannot reach the server, so no call
         # can be placed. That is a result, logged; calls8 raised here and
@@ -713,7 +720,7 @@ def run_profile(name):
            "app_on_recorded_area": ({c: (v or {}).get("tremulator") == list(APP_AREA) for c, v in layout.items()}
                                     if layout else None),
            "bob_video": bob_video,
-           "clicks_from": clicks_from, "alice_speech": alice_speech,
+           "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off,
            "voice_direction": "alice-to-bob" if clicks_from == "alice" else "bob-to-alice",
            "direct_blocked": block, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
            "alice_exit": read(alice, f"{d}/alice.exit"), "bob_exit": read(bob, f"{d}/bob.exit"),
