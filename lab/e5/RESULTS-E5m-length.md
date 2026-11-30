@@ -36,14 +36,25 @@ as E5 matched; both phones' direct-route drops counted 1 and 1 each call.
 
 ## Found: Bob's video stopped for the whole call (e5mlP2r2)
 
-Bob's encoder sent 5 frames when the guard started video (12 s after
-connecting), then none for the remaining 4 minutes. His bandwidth estimate
-went to 57 kbit/s at that moment, rose to 121 kbit/s by 20 s and stayed
-there to the end, on a 300 kbit/s link with a steady 0.21-0.24 s round
-trip; the encoder's target stayed 93 kbit/s, limited by bandwidth. The app
-said "held" (no new frames) from 17 s and never cleared. Across every run,
-the same end state (video held at hang-up) in 2 of 130 P2 phone-calls that
-sent video (calls51nat, e5mlP2r2), 0 of 105 on P3. Cause unmeasured.
+Bob's encoder made 5 frames when the guard started video (12 s after
+connecting) and none after, for 4 minutes. His video stream kept sending
+packets (2,266 by the end) with no picture in them: its media bytes stayed
+at 4,139 while only header bytes grew. Alice asked once for a fresh picture
+(one PLI, counted on both sides); none came. Bob's bandwidth estimate fell
+from 304 to 57 kbit/s the moment video started, rose to 121 kbit/s by 20 s,
+then stayed at exactly 121,281 bit/s to the end, on a 300 kbit/s link with
+a steady 0.21-0.24 s round trip. The app said "held" (no new frames) from
+17 s and never cleared; the guard never stopped the video, because the
+round trip stayed normal. Alice's own video stalled the same way at the
+same moment (10 frames, 13-20 s after connecting) and came back by 30 s.
+
+The app asks libwebrtc to pause video when the estimate is below the
+video's minimum (`googSuspendBelowMinBitrate`). Pausing and never resuming
+fits these numbers, but the stats do not say whether the video was paused;
+unmeasured. Seen in 1 of 24 window-capture video calls on P2 and P3 (E5
+matched and these). Correction: calls51nat (whole-screen capture) is not
+the same thing; its video went held 18 s before hang-up after flowing, so
+no earlier call stalled from the start.
 
 ## Not measured
 
