@@ -5,6 +5,7 @@ import 'package:args/args.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:logger/logger.dart';
 import 'package:tremulator/src/lab_host.dart';
 import 'package:tremulator_calls/tremulator_calls.dart';
 import 'package:tremulator_client/tremulator_client.dart';
@@ -83,6 +84,13 @@ class LabOptions {
             'a libwebrtc field trial, whole ("Key/Value/"), given to '
             'WebRTC.initialize before anything else touches the plugin '
             '(third_party/flutter_webrtc/TREMULATOR-PATCH.md); repeatable',
+      )
+      ..addOption(
+        'webrtc-log',
+        allowed: ['verbose', 'info', 'warning', 'error'],
+        help:
+            "libwebrtc's own log at this level, one JSON line per message "
+            'in <out>.webrtc.jsonl (Linux build)',
       )
       ..addOption(
         'tap-video-after',
@@ -189,6 +197,9 @@ class LabOptions {
     return v == null ? null : int.parse(v) * 1000;
   }
 
+  /// libwebrtc's log level for `<out>.webrtc.jsonl`, or null for none.
+  String? get webrtcLog => _a['webrtc-log'] as String?;
+
   /// libwebrtc field trials for this process, each "Key/Value/".
   List<String> get fieldTrials => _a['webrtc-field-trial'] as List<String>;
 
@@ -243,9 +254,29 @@ class _LabCallAppState extends State<LabCallApp> {
   Future<void> _start() async {
     // Field trials are read once, when the plugin makes its factory, which
     // the first plugin call (the renderer's included) does: so first.
-    if (widget.options.fieldTrials.isNotEmpty) {
+    final o = widget.options;
+    final level = o.webrtcLog;
+    if (o.fieldTrials.isNotEmpty || level != null) {
       await WebRTC.initialize(
-        options: {'fieldTrials': widget.options.fieldTrials},
+        options: {
+          if (o.fieldTrials.isNotEmpty) 'fieldTrials': o.fieldTrials,
+          // The plugin's log sink: each libwebrtc message as an event.
+          'logSeverity': ?level,
+        },
+      );
+    }
+    if (level != null) {
+      final sink = openLabSink('${o.out}.webrtc.jsonl');
+      Helper.setLogger(
+        Logger(
+          // The default filter logs only in a debug build; the lab runs
+          // a release one.
+          filter: ProductionFilter(),
+          level: Level.all,
+          printer: _BarePrinter(),
+          output: _SinkOutput(sink),
+        ),
+        level,
       );
     }
     await _remote.initialize();
@@ -633,3 +664,23 @@ const Map<String, String> _audioExtensions = {
   'abs-send-time': AudioExtensions.absSendTime,
   'transport-cc': AudioExtensions.transportCc,
 };
+
+/// Each libwebrtc message as it came, without the logger's decoration.
+class _BarePrinter extends LogPrinter {
+  @override
+  List<String> log(LogEvent event) => ['${event.message}'];
+}
+
+/// libwebrtc's messages into a lab sink, one event each.
+class _SinkOutput extends LogOutput {
+  _SinkOutput(this._sink);
+
+  final LabSink _sink;
+
+  @override
+  void output(OutputEvent event) {
+    for (final line in event.lines) {
+      _sink({'webrtc': line});
+    }
+  }
+}

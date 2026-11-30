@@ -18,6 +18,7 @@ screen and speaker are recorded.
                                [--split-screen] [--bob-video]
                                [--clicks-from alice|bob] [--alice-speech]
                                [--bob-audio-off echoCancellation,...] [--click-lead S]
+                               [--webrtc-log info|verbose|warning|error]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -178,6 +179,12 @@ if opus["video-min-kbps"] is not None:
 opus["webrtc-field-trials"] = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1])
                                 if a == "--webrtc-field-trial"]
 opus_args += "".join(f"--webrtc-field-trial '{t}' " for t in opus["webrtc-field-trials"])
+# `--webrtc-log info|verbose|...`: each phone writes libwebrtc's own log
+# to <phone>.jsonl.webrtc.jsonl (lab_call.dart --webrtc-log). Not in `opus`:
+# it changes what is logged, not the call.
+webrtc_log = argval("--webrtc-log", None)
+if webrtc_log is not None:
+    opus_args += f"--webrtc-log {webrtc_log} "
 if opus["tap-video-after"] is not None:
     opus_args += f"--tap-video-after {opus['tap-video-after']} "
 # `--lip-drift`: a box in Alice's test picture flashes every 10 s and both
@@ -725,7 +732,7 @@ def run_profile(name):
            "app_on_recorded_area": ({c: (v or {}).get("tremulator") == list(APP_AREA) for c, v in layout.items()}
                                     if layout else None),
            "bob_video": bob_video,
-           "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off, "click_lead_s": click_lead,
+           "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off, "click_lead_s": click_lead, "webrtc_log": webrtc_log,
            "voice_direction": "alice-to-bob" if clicks_from == "alice" else "bob-to-alice",
            "direct_blocked": block, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
            "alice_exit": read(alice, f"{d}/alice.exit"), "bob_exit": read(bob, f"{d}/bob.exit"),
