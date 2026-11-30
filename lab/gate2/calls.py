@@ -17,7 +17,7 @@ screen and speaker are recorded.
                                [--shape-only alice|bob]
                                [--split-screen] [--bob-video]
                                [--clicks-from alice|bob] [--alice-speech]
-                               [--bob-audio-off echoCancellation,...]
+                               [--bob-audio-off echoCancellation,...] [--click-lead S]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -246,6 +246,11 @@ if alice_speech and clicks_from != "bob":
 # `--clicks-from bob` it changes the clicking phone alone.
 bob_audio_off = [x for x in argval("--bob-audio-off", "").split(",") if x]
 bob_audio_args = "".join(f"--audio-processing-off {x} " for x in bob_audio_off)
+# `--click-lead S`: the click track starts S s after Alice's call connects
+# instead of at once (Alice's speech still starts at once), so the first
+# click lands S + 5 s in: how long Bob's echo canceller mutes him while
+# Alice talks (lab/e5/RESULTS-first-click.md).
+click_lead = int(argval("--click-lead", "0"))
 split = "--split-screen" in sys.argv
 bob_video = "--bob-video" in sys.argv
 if bob_video and not split:
@@ -633,7 +638,7 @@ def run_profile(name):
     raised = None if split else raise_pattern(alice, 40)
     # The click track starts when Alice's call connects: a 30 ms tone 5 s
     # into every 10 s, ending before her call does.
-    clicks = max(1, call_s // 10 - 1)
+    clicks = max(1, (call_s - click_lead) // 10 - 1)
     # 150 s: setup may now take up to its 90 s deadline after a 60 s outage.
     clicked = wait_for(alice, f"{d}/alice.jsonl", '"event": *"connected"', 150)
     if split:
@@ -652,7 +657,7 @@ def run_profile(name):
         track = "speech_track.wav" if speech else "click_track.wav"
         call_track(os.path.join(host_d, track), clicks, speech)
         sh(["docker", "exec", "-d", alice if clicks_from == "alice" else bob, "sh", "-c",
-            f"paplay --device=mic {d}/{track} > {d}/click.log 2>&1"])
+            f"sleep {click_lead}; paplay --device=mic {d}/{track} > {d}/click.log 2>&1"])
         if alice_speech:
             speech_track(os.path.join(host_d, "alice_speech_track.wav"), call_s)
             sh(["docker", "exec", "-d", alice, "sh", "-c",
@@ -720,7 +725,7 @@ def run_profile(name):
            "app_on_recorded_area": ({c: (v or {}).get("tremulator") == list(APP_AREA) for c, v in layout.items()}
                                     if layout else None),
            "bob_video": bob_video,
-           "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off,
+           "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off, "click_lead_s": click_lead,
            "voice_direction": "alice-to-bob" if clicks_from == "alice" else "bob-to-alice",
            "direct_blocked": block, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
            "alice_exit": read(alice, f"{d}/alice.exit"), "bob_exit": read(bob, f"{d}/bob.exit"),
