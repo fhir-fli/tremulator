@@ -34,6 +34,9 @@ reported beside it. Three passes; 3-minute calls; 24 calls.
 | P3 frozen | 5.61 | 5.75, 5.83, 5.63 | 5.75 | fail by 0.14 s/min (connected window: 4.06, 3.72, 3.72) |
 | P1 voice, sound-only | none | 8,252, 741, 4,493 ms | 4,493 | reported (no WhatsApp number) |
 
+Call length matched to WhatsApp's (P2 268 s, P3 188 s), RESULTS-E5m-length.md:
+P2 4.90, 59.97, 5.09; P3 5.73, 5.68, 5.70; both still fail.
+
 Direct rows: P1 sound-only voice 2,813 / 18,488 / 534 ms; P1 video 60 frozen
 all three; P2 frozen 6.38 / 6.12 / 7.09; P3 5.81 / 5.75 / 5.60.
 
