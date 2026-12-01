@@ -36,3 +36,6 @@ call by call.
 Why the estimate falls right after a probe that measured 268 kbit/s is not
 measured; the log shows the fall, not its cause. Whether e5mlP2r2 was this
 pause never ending, or something else, is unknown: it ran without the log.
+
+Followed up in RESULTS-video-start.md (2026-11-30): what trips the pause,
+and one change (no probe at video start) that shortens it.

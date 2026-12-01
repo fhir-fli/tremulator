@@ -807,8 +807,14 @@ def qdisc_watch(nodes, d):
 def media_capture(phones, d):
     """Each phone's UDP packets on eth0, first 96 bytes (to the end of the
     RTP header and its extensions), to <phone>_media.pcap; tcpdump's pid in
-    <phone>_media.pid. A packet the phone received is captured as it
-    arrived, after every shaper on the way. calls26: with abs-send-time and
+    <phone>_media.pid. A packet the phone sent is captured after its own
+    outgoing shaper; a packet it received is captured BEFORE its own
+    incoming shaper (eth0's tap runs before the redirect to ifb0): vs1,
+    2026-11-30, Alice's eth0 capture held all 3,194 of Bob's sound packets
+    that Bob's capture sent, on a link set to lose 2%. So, where the phone
+    has an incoming shaper, ifb0 is captured too, to <phone>_media_in.pcap
+    (pid <phone>_media_in.pid): ifb0's tap sees each packet as it leaves the
+    shaper, so this is the packet as the phone got it. calls26: with abs-send-time and
     transport-cc dropped, P1 direct heard 73 of 87 clicks against 82 of 87,
     at the same loss (~5%), and the only capture was the server's, so no
     missed click could be put against a lost or a late packet."""
@@ -816,6 +822,10 @@ def media_capture(phones, d):
         sh(["docker", "exec", "-d", "-u", "0", c, "sh", "-c",
             f"mkdir -p {d}; tcpdump -i eth0 -s 96 -U -w {d}/{c}_media.pcap udp "
             f"2>{d}/{c}_media.err & echo $! > {d}/{c}_media.pid"])
+        sh(["docker", "exec", "-d", "-u", "0", c, "sh", "-c",
+            f"ip link show ifb0 >/dev/null 2>&1 || exit 0; "
+            f"tcpdump -i ifb0 -s 96 -U -w {d}/{c}_media_in.pcap udp "
+            f"2>{d}/{c}_media_in.err & echo $! > {d}/{c}_media_in.pid"])
 
 
 def capture_start(c, d, stem, filt):
@@ -848,7 +858,9 @@ def relay_control(turn, alice, d, host_d):
 
 def media_stop(phones, d):
     for c in phones:
-        dx(c, "sh", "-c", f"kill -INT $(cat {d}/{c}_media.pid) 2>/dev/null; sleep 1; true", user="0")
+        dx(c, "sh", "-c", f"kill -INT $(cat {d}/{c}_media.pid) 2>/dev/null; "
+           f"[ -e {d}/{c}_media_in.pid ] && kill -INT $(cat {d}/{c}_media_in.pid) 2>/dev/null; "
+           f"sleep 1; true", user="0")
 
 
 def qdisc_stop(nodes, d):

@@ -1,0 +1,86 @@
+# Why the video pauses at its start on P2, and one change that shortens it (2026-11-30)
+
+Follows RESULTS-video-stall.md (libwebrtc pauses the video within 0.8 s
+of starting it in 22 of 24 calls; Bob's pauses 0.7-18.9 s, median 5.9).
+All calls are `video_stall.sh`'s: E5 matched's P2-blocked, 60 s, both
+phones sending, libwebrtc's log at info. Baseline is vs1-24. Pauses are
+read by `video_stall_pauses.py` (it reproduces the committed
+`video_stall_pauses.jsonl` summary: 22 of 24, 0.7-18.9, median 5.9; its
+times sit 0.0-0.1 s from the earlier hand reading). Arms are compared by
+`video_start_arms.py` (`video_start_arms.txt`) and
+`video_start_perm.py` (`video_start_perm.txt`).
+
+## A new instrument: the queue on Alice's link
+
+Alice's eth0 capture holds packets she received BEFORE her own incoming
+shaper: in vs1 it held all 3,194 of Bob's sound packets that Bob's capture
+sent, on a link set to lose 2%. So calls.py now also captures Alice's ifb0
+(`g2c-alice_media_in.pcap`), whose tap sees each packet as it leaves the
+shaper. `rtp_pcap.py` reads the RTP headers (sent in the clear under SRTP);
+`queue_delay.py` matches Bob's sent packets to Alice's shaped ones.
+Checked in vq1 before use: Bob's sound in the 10 s before video took
+103.1-103.5 ms (median 103.5; the shaper adds 100 ms one way), and 9 of 475
+were lost (1.9%, set to 2%).
+
+## What happens when video starts
+
+vq1 (baseline settings, `queue_delay_vq1.txt`): in the 0.3 s around the
+first video packet Bob sent 5.6 kB of probe padding and 6.2 kB of video
+into the 300 kbit/s link; the packets' time through the shaper rose from
+103 ms to 244 ms. libwebrtc's three probes all ran then: its two first
+probes (900 and 1,800 kbit/s), created at connect, wait for a packet of 200
+bytes or more (bitrate_prober.cc, branch-heads/7871, lines 88-92), which
+sound never sends, so they fire with the first video packet; and a third
+probe at 606 kbit/s for the video being added. Its estimate went from
+263,667 to 67,737 bit/s 14 ms after the second probe's result, and the video
+was paused 8 ms later.
+
+The paused estimate is close to the sound alone: Bob sends about 33 kbit/s
+of sound before video starts (app stats, the second before the pause:
+30-34 kbit/s in 20 of Bob's 22 pauses, 63 and 85 in the other two), and libwebrtc's delay-based back-off is 0.85 x the measured rate
+minus 5 kbit/s, floored at the configured minimum (aimd_rate_control.cc,
+branch-heads/7871, lines 285-293; our log: "back off factor 0.85"). In 11
+of Bob's 22 pauses the estimate was exactly the floor, 54,400; the others
+were 1.05-1.7 x the floor (`video_stall_backoff.jsonl`). That the back-off
+used a rate measured mostly on sound is read from the source and fits these
+numbers; libwebrtc's own throughput figure is not in its info log, so it is
+not measured.
+
+## Arms (one change each, against vs1-24)
+
+| Arm (field trial) | Calls | Bob paused at start | Bob's pause, median s | Frozen on Alice's screen, connected window, median s | Placed window, median s |
+|---|---|---|---|---|---|
+| Baseline | 24 | 22 | 5.9 | 15.63 | 28.76 |
+| Loss-based estimator v2 off (`WebRTC-Bwe-LossBasedBweV2/Enabled:false/`) | 4 | 4 | 3 of 4 never resumed | 59.70 | 71.71 |
+| First probes at connect (`WebRTC-Bwe-ProbingBehavior/min_packet_size:0/`) | 12 | 8 | 2.3 (incl. unpaused as 0) | 12.23 | 25.34 |
+| No probe for added video (`WebRTC-Bwe-ProbingConfiguration/probe_max_allocation:false/`) | 12 | 12 | 4.1 | 14.73 | 26.21 |
+| Both: no probe at video start | 12 | 8 | 0.85 (incl. unpaused as 0) | 11.35 | 22.84 |
+
+Pause medians in the table count an unpaused call as 0 (video_start_arms.py),
+except the baseline's 5.9, which is over the 22 paused calls; with unpaused
+calls as 0 the baseline's is also 5.9 (`video_start_arms.txt`).
+
+Against the baseline (one-sided permutation test of means, 20,000
+shuffles): both-probes-off lowered connected frozen by 3.16 s (p 0.010),
+placed frozen by 4.04 s (p 0.004), Bob's pause by 2.98 s (p 0.013). First
+probes at connect alone: 2.39 s (p 0.040), 2.75 s (p 0.034), 1.82 s (p
+0.095). No added-video probe alone: 1.31 s (p 0.18), 1.89 s (p 0.10), 1.10 s
+(p 0.22).
+
+The loss-based arm was stopped after 4 calls: video paused at start in all
+8 phone-sides and never came back in 7, so the loss-based estimator v2 is
+what lets the estimate climb back on this 2%-loss link, not what lowers it.
+
+With no probe at video start the video still paused in 8 of 12 calls. In
+vnp1 the first 0.5 s of video alone (13.6 kB) raised the time through the
+shaper from 103 to 160 ms, and the estimate fell to 60,561: so video's own
+start is enough to trip the back-off; the probes make the pauses longer.
+
+## Not measured
+
+P1 and P3 with this change, and 3-minute calls: running as
+`e5_noprobe_run.sh` (E5 matched's relayed video rows, three passes). What
+the probes being earlier costs elsewhere (they now run on sound at
+connect, while the guard holds video). One verbose-log call (vsv1) never
+connected; whether verbose logging caused that is unmeasured, and verbose
+was dropped. Real phones.
