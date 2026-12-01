@@ -76,10 +76,22 @@ vnp1 the first 0.5 s of video alone (13.6 kB) raised the time through the
 shaper from 103 to 160 ms, and the estimate fell to 60,561: so video's own
 start is enough to trip the back-off; the probes make the pauses longer.
 
+## In E5 matched's arrangement (e5_noprobe_run.sh, table results/e5np.md)
+
+Both probe changes, relayed video rows, three passes, 3-minute calls,
+placed window (judged), against E5 matched (RESULTS-E5m.md) and WhatsApp:
+
+| Profile | E5 matched | No probe at video start | WhatsApp | Verdict |
+|---|---|---|---|---|
+| P1 frozen | 60, 60, 60 | 59.91, 60, 60 | 11.68 | Gate 5 policy: met (e5np2 still: "Their video is off: weak connection. Sound continues."; clicks heard 11, 14, 14 of 17) |
+| P2 frozen | 7.28, 6.45, 7.59 | 5.36, 4.89, 5.06 | 4.14 | fail, 2.2 s/min better (connected window 4.38, 4.06, 4.23) |
+| P3 frozen | 5.75, 5.83, 5.63 | 5.94, 5.95, 5.92 | 5.61 | fail, 0.19 s/min worse (connected window 4.23, 4.03, 4.04) |
+
+P3 got worse in all three passes; why is not measured.
+
 ## Not measured
 
-P1 and P3 with this change, and 3-minute calls: running as
-`e5_noprobe_run.sh` (E5 matched's relayed video rows, three passes). What
+Why P3 got worse. What
 the probes being earlier costs elsewhere (they now run on sound at
 connect, while the guard holds video). One verbose-log call (vsv1) never
 connected; whether verbose logging caused that is unmeasured, and verbose
