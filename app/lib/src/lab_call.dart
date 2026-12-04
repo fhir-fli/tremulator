@@ -78,11 +78,19 @@ class LabOptions {
             "the video's lowest rate in kbit/s (Calls.videoMinBitrate); "
             "unset keeps libwebrtc's own",
       )
+      ..addFlag(
+        'default-field-trials',
+        defaultsTo: true,
+        help:
+            'the field trials calls ship with (defaultFieldTrials); '
+            '--no-default-field-trials leaves them out, for comparison',
+      )
       ..addMultiOption(
         'webrtc-field-trial',
         help:
             'a libwebrtc field trial, whole ("Key/Value/"), given to '
-            'WebRTC.initialize before anything else touches the plugin '
+            'WebRTC.initialize before anything else touches the plugin, '
+            'after the default ones '
             '(third_party/flutter_webrtc/TREMULATOR-PATCH.md); repeatable',
       )
       ..addOption(
@@ -200,8 +208,12 @@ class LabOptions {
   /// libwebrtc's log level for `<out>.webrtc.jsonl`, or null for none.
   String? get webrtcLog => _a['webrtc-log'] as String?;
 
-  /// libwebrtc field trials for this process, each "Key/Value/".
-  List<String> get fieldTrials => _a['webrtc-field-trial'] as List<String>;
+  /// libwebrtc field trials for this process, each "Key/Value/": the ones
+  /// calls ship with unless `--no-default-field-trials`, then the lab's.
+  List<String> get fieldTrials => [
+    if (_a['default-field-trials'] as bool) ...defaultFieldTrials,
+    ...(_a['webrtc-field-trial'] as List<String>),
+  ];
 
   /// How long after this phone's video stops the lab presses its "try
   /// video again", or null for never.
@@ -256,15 +268,11 @@ class _LabCallAppState extends State<LabCallApp> {
     // the first plugin call (the renderer's included) does: so first.
     final o = widget.options;
     final level = o.webrtcLog;
-    if (o.fieldTrials.isNotEmpty || level != null) {
-      await WebRTC.initialize(
-        options: {
-          if (o.fieldTrials.isNotEmpty) 'fieldTrials': o.fieldTrials,
-          // The plugin's log sink: each libwebrtc message as an event.
-          'logSeverity': ?level,
-        },
-      );
-    }
+    await initializeWebRtc(
+      fieldTrials: o.fieldTrials,
+      // The plugin's log sink: each libwebrtc message as an event.
+      options: {'logSeverity': ?level},
+    );
     if (level != null) {
       final sink = openLabSink('${o.out}.webrtc.jsonl');
       Helper.setLogger(

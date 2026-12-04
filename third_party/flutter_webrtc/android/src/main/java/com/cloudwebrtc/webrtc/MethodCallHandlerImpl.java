@@ -239,7 +239,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     mPeerConnectionObservers.clear();
   }
   private void initialize(boolean bypassVoiceProcessing, boolean androidUseHardwareAudioProcessing, int networkIgnoreMask, boolean forceSWCodec, List<String> forceSWCodecList,
-  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay) {
+  @Nullable ConstraintsMap androidAudioConfiguration, Severity logSeverity, @Nullable Integer audioSampleRate, @Nullable Integer audioOutputSampleRate, boolean enableWARP, boolean zeroPlayoutDelay, List<String> extraFieldTrials) {
     if (mFactory != null) {
       return;
     }
@@ -257,6 +257,10 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     }
     if (zeroPlayoutDelay) {
       fieldTrials += FIELD_TRIAL_FORCE_PLAYOUT_DELAY;
+    }
+    // `fieldTrials` initialize() option, applied as given (tremulator patch).
+    for (String trial : extraFieldTrials) {
+      fieldTrials += trial;
     }
     if (!fieldTrials.isEmpty()) {
       initializationOptionsBuilder.setFieldTrials(fieldTrials);
@@ -520,7 +524,16 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
           zeroPlayoutDelay = constraintsMap.getBoolean("zeroPlayoutDelay");
         }
 
-        initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay);
+        // `fieldTrials`: whole libwebrtc field trial entries ("Key/Value/"),
+        // applied beside the plugin's own (tremulator patch).
+        List<String> extraFieldTrials = new ArrayList<>();
+        if (constraintsMap.hasKey("fieldTrials")
+                && constraintsMap.getType("fieldTrials") == ObjectType.Array) {
+          for (Object v : constraintsMap.getListArray("fieldTrials")) {
+            extraFieldTrials.add(v.toString());
+          }
+        }
+        initialize(enableBypassVoiceProcessing, androidUseHardwareAudioProcessing, networkIgnoreMask, forceSWCodec, forceSWCodecList, androidAudioConfiguration, logSeverity, audioSampleRate, audioOutputSampleRate, enableWARP, zeroPlayoutDelay, extraFieldTrials);
         result.success(null);
         break;
       }

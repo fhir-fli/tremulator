@@ -126,3 +126,23 @@ the probes being earlier costs elsewhere (they now run on sound at
 connect, while the guard holds video). One verbose-log call (vsv1) never
 connected; whether verbose logging caused that is unmeasured, and verbose
 was dropped. Real phones.
+
+## Made the default (2026-12-03, Grey "yes")
+
+Both trials are now `defaultFieldTrials` in
+`packages/tremulator_calls/lib/src/field_trials.dart`, given to the plugin by
+`initializeWebRtc()`; the lab app uses it, and `--no-default-field-trials`
+(lab_call.dart, calls.py) leaves them out for comparison. The vendored
+plugin now passes `fieldTrials` on Android too (TREMULATOR-PATCH.md); iOS
+and macOS ignore it; a browser uses its own libwebrtc. Checked:
+`default_trials_check.py` (`default_trials_check.txt`) reads one lab call
+each way, made with no trial flag (`default_trials_run.log`): vdef1, both
+phones applied the two trials, the first probes were created Active at
+connect and no probe of ~607 kbit/s came with the video; vnodef1, the first
+probes Inactive and a 606,766 / 606,788 bit/s probe 12.1 s after connect, as
+in vq1. One call each: this shows the trials are in effect, not their size of
+effect (in vdef1 Bob's video still paused once). Integration suite 24/24,
+field-trial test 1/1 (lab/tool/results/default_trials_*.log), run against
+fhirant main 863d7f8 because fhirant's working tree held another session's
+uncommitted work. Android build compiles (flutter build apk --debug); not run
+on a phone.

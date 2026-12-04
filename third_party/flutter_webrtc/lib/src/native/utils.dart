@@ -89,7 +89,7 @@ class WebRTC {
   ///                     `enableWARP` it is a field trial, so it has to be set
   ///                     before the first peer connection is created.
   ///
-  /// "fieldTrials": (Linux and Windows; tremulator patch) a list of whole
+  /// "fieldTrials": (Android, Linux and Windows; tremulator patch) a list of whole
   ///                libwebrtc field trial entries, each "Key/Value/", applied
   ///                as given beside the ones above. Process global, read when
   ///                the factory is made: set before the first peer connection.

@@ -179,6 +179,15 @@ if opus["video-min-kbps"] is not None:
 opus["webrtc-field-trials"] = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1])
                                 if a == "--webrtc-field-trial"]
 opus_args += "".join(f"--webrtc-field-trial '{t}' " for t in opus["webrtc-field-trials"])
+# The field trials calls ship with (tremulator_calls defaultFieldTrials,
+# since 2026-12-03: no bandwidth probe at video start) go to both phones
+# unless `--no-default-field-trials`, for comparison with runs before then.
+# The phones log the whole list they applied (opus-asked
+# webrtc-field-trials). A browser phone uses Chrome's own libwebrtc: no
+# field trials reach it.
+opus["default-field-trials"] = "--no-default-field-trials" not in sys.argv
+if not opus["default-field-trials"]:
+    opus_args += "--no-default-field-trials "
 # `--webrtc-log info|verbose|...`: each phone writes libwebrtc's own log
 # to <phone>.jsonl.webrtc.jsonl (lab_call.dart --webrtc-log). Not in `opus`:
 # it changes what is logged, not the call.
