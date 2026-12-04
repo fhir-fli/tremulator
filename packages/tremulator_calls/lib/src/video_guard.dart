@@ -33,6 +33,7 @@ class VideoGuard {
     this.ratio = 2,
     this.margin = const Duration(milliseconds: 500),
     this.startHold = const Duration(seconds: 10),
+    this.tickSlack = const Duration(milliseconds: 500),
     this.startSending = false,
   }) : _sending = startSending,
        _starting = !startSending;
@@ -50,6 +51,15 @@ class VideoGuard {
   /// How long a call that starts with sound only waits, with no weak sample,
   /// before it first sends video.
   final Duration startHold;
+
+  /// How far short of [startHold] still counts as having waited it. The
+  /// guard is sampled on a timer (Calls.guardEvery, 1 s), and a tick lands a
+  /// few ms either side of its second: in the 6 P3 calls of
+  /// lab/e5/p3_noprobe_check.txt video started 11 s after connect when the
+  /// tenth tick after the first quiet sample came late and 12 s when it came
+  /// early, by timer jitter alone. Half the 1 s tick puts the start on the
+  /// tenth tick whichever side it lands.
+  final Duration tickSlack;
 
   /// Whether video is sent from the start, as before calls20.
   final bool startSending;
@@ -112,7 +122,7 @@ class VideoGuard {
         return false;
       }
       final quiet = _quietSince = weak ? null : (_quietSince ?? now);
-      if (quiet != null && now.difference(quiet) >= startHold) {
+      if (quiet != null && now.difference(quiet) + tickSlack >= startHold) {
         _starting = false;
         _sending = true;
         _weak = 0;

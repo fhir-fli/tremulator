@@ -22,6 +22,25 @@ void main() {
     expect(g.sending, isTrue);
   });
 
+  test('a tick that lands a few ms early still ends the 10 quiet seconds '
+      '(lab/e5/p3_noprobe_check.txt: video came at 11 or 12 s by tick '
+      'jitter alone)', () {
+    final g = VideoGuard();
+    final first = _t0.add(const Duration(milliseconds: 1030));
+    expect(g.sample(first, 0.70), isNull);
+    for (var s = 2; s <= 10; s++) {
+      expect(
+        g.sample(_t0.add(Duration(seconds: s, milliseconds: 10)), 0.70),
+        isNull,
+      );
+    }
+    // 9.98 s after the first quiet sample: the tenth tick, 20 ms early.
+    expect(
+      g.sample(_t0.add(const Duration(seconds: 11, milliseconds: 10)), 0.70),
+      isTrue,
+    );
+  });
+
   test('a call that starts on a weak link keeps video off and says so', () {
     final g = VideoGuard();
     // calls19a P1: the round trip climbs from the start.

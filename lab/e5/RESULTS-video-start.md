@@ -146,3 +146,14 @@ field-trial test 1/1 (lab/tool/results/default_trials_*.log), run against
 fhirant main 863d7f8 because fhirant's working tree held another session's
 uncommitted work. Android build compiles (flutter build apk --debug); not run
 on a phone.
+
+## Guard start no longer depends on tick jitter (2026-12-03)
+
+VideoGuard.tickSlack (500 ms, half the 1 s guard tick): the 10 s start hold
+counts as met on the tenth tick after the first quiet sample even when that
+tick lands a few ms early. New unit test (first sample at 1.03 s, tenth tick
+at 11.01 s) failed before the change and passes after; unit 24/24,
+integration 24/24 (lab/tool/results/guard_slack_calls.log, against fhirant
+main 863d7f8). Expected effect: Bob's video starts ~11 s after connect in
+every call instead of 11 or 12; no lab call has measured it yet. Runs before
+this change (E5 matched, e5np) started at 11 or 12.
