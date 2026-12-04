@@ -157,3 +157,20 @@ integration 24/24 (lab/tool/results/guard_slack_calls.log, against fhirant
 main 863d7f8). Expected effect: Bob's video starts ~11 s after connect in
 every call instead of 11 or 12; no lab call has measured it yet. Runs before
 this change (E5 matched, e5np) started at 11 or 12.
+
+## E5 matched relayed rows on the 2026-12-03 defaults (e5def_run.sh, results/e5def.md)
+
+Both changes (no probe at video start, guard tick slack), no trial flags,
+three passes, 3-minute calls, Alice's screen, placed window (judged):
+
+| Profile | E5 matched | No probe (e5np) | Defaults now (e5def) | WhatsApp | Verdict |
+|---|---|---|---|---|---|
+| P1 frozen | 60, 60, 60 | 59.91, 60, 60 | 60, 60, 60 | 11.68 | Gate 5 policy (stills), clicks 12, 16, 14 of 17 |
+| P2 frozen | 7.28, 6.45, 7.59 | 5.36, 4.89, 5.06 | 6.53, 4.93, 4.80 | 4.14 | fail, median 4.93 (connected window 5.64, 4.06, 3.87) |
+| P3 frozen | 5.75, 5.83, 5.63 | 5.94, 5.95, 5.92 | 5.42, 5.40, 6.03 | 5.61 | pass, median 5.42 (connected 3.69, 3.70, 4.35) |
+
+The guard started video 11.0-11.1 s after connect on all 12 phone-sides of
+the P2 and P3 calls (it was 11 or 12 before the slack). P3's pass is by 0.19
+s/min on three calls, one of which (6.03) was over WhatsApp's. Why
+e5def1 P2 and e5def3 P3 were higher than the others is not measured.
+P2 still fails, by 0.79 s/min.
