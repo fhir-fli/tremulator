@@ -87,11 +87,41 @@ placed window (judged), against E5 matched (RESULTS-E5m.md) and WhatsApp:
 | P2 frozen | 7.28, 6.45, 7.59 | 5.36, 4.89, 5.06 | 4.14 | fail, 2.2 s/min better (connected window 4.38, 4.06, 4.23) |
 | P3 frozen | 5.75, 5.83, 5.63 | 5.94, 5.95, 5.92 | 5.61 | fail, 0.19 s/min worse (connected window 4.23, 4.03, 4.04) |
 
-P3 got worse in all three passes; why is not measured.
+P3 got worse in all three passes; see the next section.
+
+## Why P3 looked worse (2026-12-03, p3_noprobe_check.py, p3_noprobe_check.txt)
+
+It is not shown to be the change. In all six P3-blocked calls (e5mp1-3,
+e5np1-3) almost all of the frozen time is one freeze: from placing the call
+until Bob's picture first reaches Alice's screen. That picture comes 0.05-0.15
+s after Bob's guard turns his video on, and the guard turned it on either 11.05
+or 12.05 s after connect, never between: E5 matched 12, 11, 11; no probe 11,
+12, 12. The round trip before it was 0.70-0.73 s every second in all six (no
+weak sample), so nothing on the link held it back. The guard starts video at
+the first 1 s tick at least 10.000 s after its first quiet sample; in all six,
+the video came at 11 s when Bob's stats tick before it was logged at 11.03 s
+(late) and at 12 s when it was logged at 11.01 s. So which second the picture
+comes in is set by timer jitter at the 10 s boundary, a coin toss per call;
+the guard's own sample times are not logged, so this is read from the stats
+timer, which runs on the same 1 s period.
+
+The rest is e5np1: three mid-call freezes of 0.50-0.56 s on the recording
+(1.6 s). Alice's own receiver counted mid-call freezes in E5 matched too (2-3
+per call, 1.1-1.6 s, none seen by the recording) and fewer in no-probe's other
+two calls (1 and 0). The recording's freeze detector needs 0.5 s
+(freezedetect d=0.5) and these freezes are 0.53-0.62 s, so whether one is
+counted is near chance. Loss was alike (161-196 video packets lost per call).
+
+Placed-window frozen per call: E5 matched 17.49, 17.79, 18.17 s; no probe
+18.37, 18.40, 18.50 s. Remove one second for each 12 s start and e5np1's mid-call
+freezes and the arms overlap. Not measured: a run large enough to settle a
+0.2 s/min difference. One difference that is real but not judged: Bob's picture
+ended larger with no probe (960, 640, 960 wide vs 480 in all three E5 matched
+calls), since the estimate is no longer cut at video start.
 
 ## Not measured
 
-Why P3 got worse. What
+What
 the probes being earlier costs elsewhere (they now run on sound at
 connect, while the guard holds video). One verbose-log call (vsv1) never
 connected; whether verbose logging caused that is unmeasured, and verbose
