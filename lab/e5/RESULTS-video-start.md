@@ -174,3 +174,48 @@ the P2 and P3 calls (it was 11 or 12 before the slack). P3's pass is by 0.19
 s/min on three calls, one of which (6.03) was over WhatsApp's. Why
 e5def1 P2 and e5def3 P3 were higher than the others is not measured.
 P2 still fails, by 0.79 s/min.
+
+## Where P2's frozen time falls, and WhatsApp's reference read like ours (2026-12-04)
+
+lab/e5/p2_frozen_where.py (p2_frozen_where.txt) splits each P2-blocked call's
+frozen time, placed to hang-up, into the start (until the remote picture first
+moves) and the rest. lab/baseline/whatsapp_frozen_remote_only.py
+(results/whatsapp_frozen_remote_only.txt) rereads WhatsApp's three calls.
+
+Ours, seconds (s/min of the ~183 s window):
+
+| Call | Start freeze | Frozen after the picture | Total s/min |
+|---|---|---|---|
+| e5mp1-3 | 15.32, 14.35, 14.92 | 6.90, 5.33, 8.20 | 7.28, 6.45, 7.59 |
+| e5np1-3 | 15.45, 14.89, 14.92 | 0.93, 0, 0.50 | 5.36, 4.89, 5.06 |
+| e5def1-3 | 14.21, 13.95, 14.13 | 5.69, 1.07, 0.50 | 6.53, 4.93, 4.80 |
+
+The start is setup (~3 s) plus the guard's hold (video at 11 s after
+connect). e5def1's 5.69 s is three freezes 11.8-17.4 s after connect, just
+after video started (Bob bandwidth-limited, target 157 kbit/s); E5 matched
+had the same in all three calls. Why it came back in e5def1 and not in
+e5def2-3 or e5np1-3 is not measured (e5np started video at 12 s, e5def at
+11 s; one call is not a finding).
+
+WhatsApp's reference crop (whatsapp_frozen_check.py, x 0-360, y 60-1040)
+counts its start as moving: while it rings, the caller's own camera fills the
+screen, and for the first seconds after connect the large self-view, the
+call timer and the buttons sit inside the crop (stills). Its P2 start freeze
+is 0.04 s. Ours counts the same seconds as frozen, because our screen shows
+nothing until Bob's picture comes. Read like ours (frozen from tap until the
+remote picture first shows, read from stills every 0.25 s; then freezedetect
+on a box holding only remote picture, checked on stills across each call):
+
+| Profile | Reference (as used) | Tap to remote picture | Frozen after the picture | Like ours, s/min | Ours now (e5def) |
+|---|---|---|---|---|---|
+| P1 | 11.68 | 8.42 s | 34.33 s | 14.14 | 60 (Gate 5 policy) |
+| P2 | 4.14 | 7.29 s | 20.09 s | 6.13 | 6.53, 4.93, 4.80 |
+| P3 | 5.61 | 4.16 s | 17.53 s | 6.93 | 5.42, 5.40, 6.03 |
+
+Against the like-for-like numbers, P2 and P3 pass in all three calls each.
+Our picture comes ~14 s after the tap against WhatsApp's 4-7 s (the guard's
+10 s hold), and after that we freeze less (P2: 0.16-1.87 s/min against 4.5).
+Caveats: each WhatsApp number is one call, of a real face, 268 s (P2), 181 s
+(P1) and 188 s (P3) long; ours are 183 s of a test pattern; a fixed start
+cost weighs more in a shorter window. The E5 bar in table.py still uses the
+reference numbers; changing it is Grey's call.

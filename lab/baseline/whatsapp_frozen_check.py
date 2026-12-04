@@ -45,16 +45,17 @@ def report(prof, label, txt, start, dur, a, b):
     print(prof, label, f"| window {a:.1f}-{b:.1f} s ({b-a:.0f} s) | per minute", mins,
           "| whole", round(overlap(sp, a, b) / (b - a) * 60, 2), flush=True)
 
-for prof, mkv, txt, call, hang in CASES:
-    p = os.path.join(R, mkv)
-    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p],
-                               capture_output=True, text=True).stdout)
-    start = os.path.getmtime(p) - dur
-    a, b = first_t(call) - start, first_t(hang) - start
-    cropped = txt.replace(".freeze.txt", ".cropped.freeze.txt")
-    if not os.path.exists(os.path.join(R, cropped)):
-        with open(os.path.join(R, cropped), "w") as f:
-            subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", p, "-vf", CROP, "-map", "0:v", "-f", "null", "-"],
-                           stderr=f, check=True)
-    for label, fname in (("committed file", txt), ("cropped to remote video", cropped)):
-        report(prof, label, fname, start, dur, a, b)
+if __name__ == "__main__":
+    for prof, mkv, txt, call, hang in CASES:
+        p = os.path.join(R, mkv)
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p],
+                                   capture_output=True, text=True).stdout)
+        start = os.path.getmtime(p) - dur
+        a, b = first_t(call) - start, first_t(hang) - start
+        cropped = txt.replace(".freeze.txt", ".cropped.freeze.txt")
+        if not os.path.exists(os.path.join(R, cropped)):
+            with open(os.path.join(R, cropped), "w") as f:
+                subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", p, "-vf", CROP, "-map", "0:v", "-f", "null", "-"],
+                               stderr=f, check=True)
+        for label, fname in (("committed file", txt), ("cropped to remote video", cropped)):
+            report(prof, label, fname, start, dur, a, b)
