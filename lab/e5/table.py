@@ -21,13 +21,17 @@ SETUP_DEADLINE_S = 90
 # - Voice: GATE1.md's P1 690-696 ms is unsupported: its only click pair falls
 #   26 s before the call's first media (lab/baseline/p1_voice_check.py,
 #   results/p1_voice_check.txt). P2 and P3 had none.
-# - Frozen: GATE1.md's 14.2 / 3.4 / 6.0 come from no script and P1's
-#   headline does not match its own minutes. Used here: the recomputation
-#   from the kept recordings, call tap to hang-up, cropped to the remote
-#   picture (lab/baseline/whatsapp_frozen_check.py,
-#   results/whatsapp_frozen_check.txt). Each is ONE call.
-WA = {"P1": {"voice_ms": None, "frozen": 11.68}, "P2": {"voice_ms": None, "frozen": 4.14},
-      "P3": {"voice_ms": None, "frozen": 5.61}}
+# - Frozen: GATE1.md's 14.2 / 3.4 / 6.0 come from no script. Used here:
+#   WhatsApp's kept recordings read the way ours are read, call tap to
+#   hang-up: frozen until the remote picture first shows, then only remote
+#   picture (lab/baseline/whatsapp_frozen_remote_only.py,
+#   results/whatsapp_frozen_remote_only.txt). The earlier crop
+#   (whatsapp_frozen_check.py: 11.68 / 4.14 / 5.61) counted WhatsApp's own
+#   camera, self-view, timer and buttons as motion at the start, which ours
+#   cannot (lab/e5/RESULTS-video-start.md, 2026-12-04). Each is ONE call.
+_WA_FROZEN = {r["profile"]: r["frozen_s_per_min"] for r in map(json.loads, open(os.path.join(
+    HERE, "..", "baseline", "results", "whatsapp_frozen_remote_only.txt")))}
+WA = {p: {"voice_ms": None, "frozen": _WA_FROZEN[p]} for p in ("P1", "P2", "P3")}
 WA_VOICE_NOTE = ("no WhatsApp number: GATE1.md's P1 click pair precedes the call's media "
                  "(lab/baseline/results/p1_voice_check.txt)")
 ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked"]

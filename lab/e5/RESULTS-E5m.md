@@ -60,3 +60,6 @@ measured here); so on P3 the verdict turns on that gap.
 4. e5mp1's first try left Bob's pattern running between profiles; his app
    found two windows and refused to call (4 of 6 lost, kept as
    `e5mp1-incomplete-20261128213749`). Fixed; pass rerun whole.
+
+**2026-12-04: WhatsApp frozen references changed to 14.14 / 6.13 / 6.93** (P1 / P2 / P3). The 11.68 / 4.14 / 5.61 crop counted WhatsApp's own ringing camera, self-view, timer and buttons as motion before its remote picture came; ours count that time as frozen. Reread like ours: lab/baseline/whatsapp_frozen_remote_only.py, lab/e5/RESULTS-video-start.md (last sections). table.py reads the new numbers; every E5 table was rebuilt. Verdicts above are as judged at the time.
+Against them: E5 matched P2 (7.28) still fails; P3 (5.75) passes.

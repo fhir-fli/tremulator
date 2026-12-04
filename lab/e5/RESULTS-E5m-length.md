@@ -63,3 +63,6 @@ verdict ("weak") came 6-20 s after connecting in 46 of 135 phone-calls, and
 in 89 it started video instead (all runs, all arrangements; in the E5
 shape-only-Alice runs, Alice's guard 18 of 49 and Bob's 0 of 7). P4's 19 of
 51 calls ending held are not examined.
+
+**2026-12-04: WhatsApp frozen references changed to 14.14 / 6.13 / 6.93** (P1 / P2 / P3). The 11.68 / 4.14 / 5.61 crop counted WhatsApp's own ringing camera, self-view, timer and buttons as motion before its remote picture came; ours count that time as frozen. Reread like ours: lab/baseline/whatsapp_frozen_remote_only.py, lab/e5/RESULTS-video-start.md (last sections). table.py reads the new numbers; every E5 table was rebuilt. Verdicts above are as judged at the time.
+Against them: P2 4.90 and 5.09 pass, the 59.97 call fails (median 5.09, pass); P3 5.68-5.73 pass.

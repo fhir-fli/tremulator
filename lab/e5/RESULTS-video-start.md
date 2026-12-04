@@ -217,5 +217,8 @@ Our picture comes ~14 s after the tap against WhatsApp's 4-7 s (the guard's
 10 s hold), and after that we freeze less (P2: 0.16-1.87 s/min against 4.5).
 Caveats: each WhatsApp number is one call, of a real face, 268 s (P2), 181 s
 (P1) and 188 s (P3) long; ours are 183 s of a test pattern; a fixed start
-cost weighs more in a shorter window. The E5 bar in table.py still uses the
-reference numbers; changing it is Grey's call.
+cost weighs more in a shorter window. table.py now uses the like-for-like numbers
+(Grey, 2026-12-04: compare only equivalent runs); every E5 table rebuilt
+(results/rebuild_2026-12-04.log). Tables earlier in this file keep the verdicts
+as judged then: on the new numbers e5np P2 and P3 pass, E5 matched P2 fails
+and P3 passes, e5def P2 and P3 pass.
