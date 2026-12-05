@@ -197,3 +197,17 @@ scs11), as in vr.
 Stuck video for a whole call has been seen only with no field trials or
 loss v2 off. On the shipped settings what remains is video held or paused
 for seconds near the start (7 of 24 vr calls over 3 s; scs5 27 s).
+
+### Late starts on the shipped settings go with a small probe in the hold
+
+vr1-23, vr25 and scs1-24 (48 calls), Bob's libwebrtc log before the
+allocation counts video. 8 calls sent a probe cluster at 108,800 bit/s
+(twice sound's 54,400, the cap while only sound is allocated) 0.69-2.66 s
+after connect, besides the two at connect every call sends. Of those 8, 7
+had an estimate under 200 kbit/s when video was let in (70,662-179,880;
+vr19 110,714, scs20 kept 300,000) and 4 first ran video after 13 s (vr13
+18.5, scs5 38.5, scs10 14.6, scs20 15.5). Of the 40 without it: 2 low
+(vr22 81,057, scs13 179,797) and 1 late (vr22 15.9). The same shape as vap
+(probes capped near twice sound's rate measure low and pull the estimate
+down). An association in 48 calls; which rule in probe_controller.cc sends
+that probe is not yet read.
