@@ -57,7 +57,7 @@ bytes/s; Alice's transport feedback kept coming (17-20 per second).
 This is read from the source and matched to the logs; the cap and the
 threshold were not logged directly (info level does not print them).
 
-## Test (running: lab/e5/vr_then_alr.sh)
+## Test (lab/e5/vr_then_alr.sh; result below)
 
 Baseline vr1-24: 24 calls as video_stall.sh, current defaults. Arm vap1-24:
 the same plus WebRTC-VideoRateControl/alr_probing:true/, one change.
@@ -67,3 +67,31 @@ pauses (vs4 12 s, vs9 19 s) shorten. Risk to measure: the probes (2x the
 estimate) are bursts on a 300 kbit/s link, the kind that tripped the
 delay back-off at video start; frozen time on Alice's screen is compared
 too.
+
+## Result: probing while application-limited, discarded (vap_compare.py, vap_compare.jsonl)
+
+24 calls each, 60 s, P2-blocked. vr24 never connected (Bob's pattern window
+never mapped, a lab setup failure); vr25 took its place.
+
+| | Defaults (vr) | alr_probing (vap) |
+|---|---|---|
+| Stuck to the end | 0 of 24 | 0 of 24 |
+| Video paused after it first ran | 17 of 24; 5 over 3 s (5.4-8.4 s) | 0 of 24 |
+| libwebrtc first lets video run, s after connect (median; range) | 11.1 (11.1-18.6) | 15.8 (11.1-34.8) |
+| Alice frozen, placed window, s/min (median) | 18.74 | 20.67 |
+| Frozen after the picture first moved, s (median; worst) | 1.39; 8.17 | 1.14; 19.93 |
+
+The change is applied (vap1: 8 probe clusters on Bob's phone against 3 in
+vr1), and it does lift a stuck estimate (vap1: a probe at 20.1 s, then
+"Resuming observer ... current allocation 122044"). But it also probes
+during the guard's sound-only hold, when only sound is sent: those probes
+are capped near twice the sound's rate (108,800-121,600 bit/s), measure
+about 85-90 kbit/s, and the estimate drops from 300 to about 85 kbit/s
+before video is switched on (vap1, vap10). Video then starts paused and
+waits for a later probe: 34.8 s and 33.8 s after connect in vap10 and
+vap22. Worse start, more frozen time: not kept.
+
+Stuck calls on libwebrtc's estimator settings are now 1 in 99 (e5mlP2r2
+only). The mechanism stands; a fix must lift the estimate only once video
+is paused, not during the hold. The loss-based v2 off arm stuck 3 of 4 and
+is a test bed that reproduces it.
