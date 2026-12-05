@@ -95,3 +95,45 @@ Stuck calls on libwebrtc's estimator settings are now 1 in 99 (e5mlP2r2
 only). The mechanism stands; a fix must lift the estimate only once video
 is paused, not during the hold. The loss-based v2 off arm stuck 3 of 4 and
 is a test bed that reproduces it.
+
+## Result: probing only while paused (vas_run.sh, 2026-12-05; vap_compare.py, vap_compare.jsonl)
+
+Change: alr_probing plus skip_if_est_larger_than_fraction_of_max:0.25 in
+WebRTC-Bwe-ProbingConfiguration (with the shipped probe_max_allocation:false
+in the same trial string). The first try (two calls) reached libwebrtc split
+at the comma by the lab app's option parser: discarded and rerun after the
+fix (0f2f2d1a, app/test/lab_options_test.dart); no earlier run had a split
+trial (1,353 phone logs read).
+
+| | Defaults (vr) | alr_probing (vap) | Probe when paused (vas) | Loss v2 off (vlbb) | Loss v2 off + probe when paused (vls) |
+|---|---|---|---|---|---|
+| Calls | 24 | 24 | 24 | 8 | 8 |
+| Stuck to the end | 0 | 0 | 0 | 1 (vlbb6) | 0 |
+| Paused over 3 s | 5 (5.4-8.4 s) | 0 | 9 (5.4-10.7 s) | 0 | 3 (4.75-4.79 s) |
+| Video first runs, s after connect (median) | 11.1 | 15.8 | 11.1 | 11.1 | 11.1 |
+| Alice frozen, placed window, s/min (median) | 18.74 | 20.67 | 19.92 | 17.01 | 16.84 |
+
+- vlbb6 is the defect again, on today's defaults with loss v2 off: estimate
+  fixed at 124,756 bit/s from about 20 s to the end, padding asked
+  74,947 bit/s, so resume needed 54,400 + 74,947 = 129,347.
+- With the change, a pause on that bed ended after 4.75-4.79 s in all three
+  long ones: one probe interval (5 s). 0 of 8 stuck against 1 of 8; too few
+  calls to call that a difference on its own; the mechanism is shown by the
+  pause lengths.
+- On the shipped defaults it is worse: every one of the 9 long pauses in vas
+  follows a probe at 515-533 kbit/s fired within 1.5 s of video starting (19
+  of 24 calls had one; none of the 5 without one paused long). The skip rule
+  did not stop it: at that moment the video is still configured at 1280x720
+  and what is allocated is 2,554,400 bit/s (vlbb6's log), a quarter of which
+  is far above the 266-300 kbit/s estimate; it falls to 654,400 within about
+  0.5 s when the encoder steps down to 320x180, and that is where it sits
+  during a pause.
+- No fraction separates the two with that allocation: skipping at start
+  needs under 0.104 (266k / 2,554k), probing in a pause needs 0.191 or more
+  (125k / 654k). Not kept.
+
+Stuck calls on the shipped settings: 1 in 99 before this, 0 in 24 more
+(vr), so 1 in 123. A fix by probing needs what is allocated at video start
+to be what it is a moment later (the video's top rate capped from the
+start); that cap changes every call's quality on good links and is the next
+measurement.

@@ -11,7 +11,7 @@ windows), with the part after the picture first moved (start freeze
 split off as in p2_frozen_where.py). One JSON line per call, then one
 summary line per arm.
 
-    python3 lab/e5/vap_compare.py > lab/e5/vap_compare.jsonl
+    python3 lab/e5/vap_compare.py [ARM...] > OUT.jsonl
 """
 import json
 import re
@@ -24,7 +24,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RES = HERE.parent / "gate2" / "results"
 ARMS = {"defaults": [f"vr{i}" for i in list(range(1, 24)) + [25]],
-        "alr_probing": [f"vap{i}" for i in range(1, 25)]}
+        "alr_probing": [f"vap{i}" for i in range(1, 25)],
+        # vas_run.sh: probing only while paused (alr_probing + skip a probe
+        # when the estimate is over a quarter of what is allocated).
+        "probe_when_paused": [f"vas{i}" for i in range(1, 25)],
+        "lossv2_off": [f"vlbb{i}" for i in range(1, 9)],
+        "lossv2_off_probe_when_paused": [f"vls{i}" for i in range(1, 9)]}
+if len(sys.argv) > 1:
+    ARMS = {k: v for k, v in ARMS.items() if k in sys.argv[1:]}
 CLUSTER = re.compile(r"Probe cluster \(bitrate_bps:min bytes:min packets\): \((\S+ \S+?):")
 
 
