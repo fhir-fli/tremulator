@@ -1,0 +1,246 @@
+0: : Listener address to use: 172.18.0.3
+0: : Listener address to use: 172.18.0.3
+0: : Relay address to use: 172.18.0.3
+0: : White listing: 172.18.0.0-172.18.255.255
+0: : 
+RFC 3489/5389/5766/5780/6062/6156 STUN/TURN Server
+Version Coturn-4.6.1 'Gorst'
+0: : 
+Max number of open files/sockets allowed for this process: 524288
+0: : 
+Due to the open files/sockets limitation,
+max supported number of TURN Sessions possible is: 262000 (approximately)
+0: : 
+
+==== Show him the instruments, Practical Frost: ====
+
+0: : TLS supported
+0: : DTLS supported
+0: : DTLS 1.2 supported
+0: : TURN/STUN ALPN supported
+0: : Third-party authorization (oAuth) supported
+0: : GCM (AEAD) supported
+0: : OpenSSL compile-time version: OpenSSL 3.0.13 30 Jan 2024 (0x300000d0)
+0: : 
+0: : SQLite supported, default database location is /var/lib/turn/turndb
+0: : Redis supported
+0: : PostgreSQL supported
+0: : MySQL supported
+0: : MongoDB is not supported
+0: : 
+0: : Default Net Engine version: 3 (UDP thread per CPU core)
+
+=====================================================
+
+0: : Domain name: 
+0: : Default realm: tremulator.lab
+Cannot create pid file: /var/run/turnserver.pid: Permission denied
+0: : Cannot create pid file: /var/run/turnserver.pid
+0: : pid file created: /var/tmp/turnserver.pid
+0: : IO method (main listener thread): epoll (with changelist)
+0: : WARNING: I cannot support STUN CHANGE_REQUEST functionality because only one IP address is provided
+0: : Wait for relay ports initialization...
+0: :   relay 172.18.0.3 initialization...
+0: :   relay 172.18.0.3 initialization done
+0: : Relay ports initialization done
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=0 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=1 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=2 created
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : turn server id=3 created
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=4 created
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : turn server id=5 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : turn server id=6 created
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : turn server id=7 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : turn server id=8 created
+0: : turn server id=9 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : turn server id=10 created
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=13 created
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=15 created
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IO method (general relay thread): epoll (with changelist)
+0: : turn server id=12 created
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : turn server id=14 created
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : turn server id=11 created
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. SCTP listener opened on : 172.18.0.3:3478
+0: : IPv4. UDP listener opened on: 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : IPv4. TCP listener opened on : 172.18.0.3:3478
+0: : Total General servers: 16
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : ERROR: Cannot open SQLite DB connection: </var/lib/turn/turndb>, runtime error:
+  unable to open database file
+  (If your intention is to use an SQLite database for the TURN server, then
+  check and fix, if necessary, the effective permissions of the TURN server
+  process and of the DB directory and then re-start the TURN server)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (auth thread): epoll (with changelist)
+0: : IO method (admin thread): epoll (with changelist)
+12: : session 012000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+12: : session 004000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+12: : session 013000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+13: : session 012000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+13: : session 004000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+13: : session 013000000000000001: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+13: : IPv4. Local relay addr: 172.18.0.3:49799
+13: : session 012000000000000001: new, realm=<tremulator.lab>, username=<lab>, lifetime=600
+13: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet ALLOCATE processed, success
+13: : IPv4. Local relay addr: 172.18.0.3:49288
+13: : session 004000000000000001: new, realm=<tremulator.lab>, username=<lab>, lifetime=600
+13: : session 004000000000000001: realm <tremulator.lab> user <lab>: incoming packet ALLOCATE processed, success
+13: : IPv4. Local relay addr: 172.18.0.3:49378
+13: : session 013000000000000001: new, realm=<tremulator.lab>, username=<lab>, lifetime=600
+13: : session 013000000000000001: realm <tremulator.lab> user <lab>: incoming packet ALLOCATE processed, success
+17: : session 004000000000000002: realm <tremulator.lab> user <>: incoming packet message processed, error 401: Unauthorized
+17: : IPv4. Local relay addr: 172.18.0.3:49977
+17: : session 004000000000000002: new, realm=<tremulator.lab>, username=<lab>, lifetime=600
+17: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet ALLOCATE processed, success
+17: : session 004000000000000002: peer 172.18.0.4 lifetime updated: 300
+17: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+17: : session 004000000000000002: peer 172.18.0.3 lifetime updated: 300
+17: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+17: : session 004000000000000002: peer 172.18.0.4 lifetime updated: 600
+17: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CHANNEL_BIND processed, success
+20: : session 004000000000000001: refreshed, realm=<tremulator.lab>, username=<lab>, lifetime=0
+20: : session 004000000000000001: realm <tremulator.lab> user <lab>: incoming packet REFRESH processed, success
+20: : session 013000000000000001: refreshed, realm=<tremulator.lab>, username=<lab>, lifetime=0
+20: : session 013000000000000001: realm <tremulator.lab> user <lab>: incoming packet REFRESH processed, success
+20: : session 012000000000000001: peer 172.18.0.5 lifetime updated: 300
+20: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+20: : session 012000000000000001: peer 172.18.0.3 lifetime updated: 300
+20: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+21: : session 004000000000000001: usage: realm=<tremulator.lab>, username=<lab>, rp=6, rb=296, sp=6, sb=544
+21: : session 004000000000000001: peer usage: realm=<tremulator.lab>, username=<lab>, rp=0, rb=0, sp=0, sb=0
+21: : session 004000000000000001: closed (2nd stage), user <lab> realm <tremulator.lab> origin <>, local 172.18.0.3:3478, remote 172.18.0.4:46629, reason: allocation timeout
+21: : session 004000000000000001: delete: realm=<tremulator.lab>, username=<lab>
+21: : session 013000000000000001: usage: realm=<tremulator.lab>, username=<lab>, rp=6, rb=296, sp=6, sb=544
+21: : session 013000000000000001: peer usage: realm=<tremulator.lab>, username=<lab>, rp=0, rb=0, sp=0, sb=0
+21: : session 013000000000000001: closed (2nd stage), user <lab> realm <tremulator.lab> origin <>, local 172.18.0.3:3478, remote 172.18.0.4:39157, reason: allocation timeout
+21: : session 013000000000000001: delete: realm=<tremulator.lab>, username=<lab>
+34: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1063, rb=89419, sp=992, sb=86870
+34: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=985, rb=82250, sp=1056, sb=83971
+44: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1066, rb=203424, sp=983, sb=186840
+44: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=982, rb=182832, sp=1065, sb=199144
+54: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1064, rb=273344, sp=985, sb=249132
+54: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=984, rb=245116, sp=1063, sb=269072
+64: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1054, rb=259450, sp=995, sb=267836
+64: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=994, rb=263780, sp=1053, sb=255218
+73: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1073, rb=276013, sp=976, sb=239279
+73: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=975, rb=235299, sp=1072, sb=271705
+83: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1057, rb=258091, sp=992, sb=267878
+83: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=991, rb=263834, sp=1056, sb=253847
+92: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1026, rb=237133, sp=1023, sb=265951
+92: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1022, rb=261783, sp=1025, sb=233013
+102: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1061, rb=267553, sp=988, sb=256900
+102: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=987, rb=252872, sp=1060, sb=263293
+112: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1049, rb=291266, sp=1000, sb=280028
+112: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=999, rb=275952, sp=1048, sb=287054
+121: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1080, rb=280315, sp=969, sb=257579
+121: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=968, rb=253627, sp=1079, sb=275979
+131: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1066, rb=274846, sp=983, sb=231912
+131: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=982, rb=227904, sp=1065, sb=270566
+141: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1041, rb=279294, sp=1008, sb=272650
+141: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1007, rb=268542, sp=1040, sb=275114
+150: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1067, rb=293511, sp=982, sb=242366
+150: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=981, rb=238362, sp=1066, sb=289227
+159: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1049, rb=262985, sp=1000, sb=266127
+159: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=999, rb=262051, sp=1048, sb=258773
+169: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1044, rb=254356, sp=1005, sb=279178
+169: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1004, rb=275082, sp=1043, sb=250164
+178: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1057, rb=275901, sp=992, sb=268409
+178: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=991, rb=264365, sp=1056, sb=271657
+188: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1056, rb=270972, sp=993, sb=252259
+188: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=992, rb=248211, sp=1055, sb=266732
+198: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1065, rb=264199, sp=984, sb=261372
+198: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=983, rb=257360, sp=1064, sb=259923
+207: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1054, rb=274494, sp=994, sb=269695
+207: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=994, rb=265719, sp=1054, sb=270278
+217: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1067, rb=273691, sp=982, sb=252747
+217: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=981, rb=248743, sp=1066, sb=269407
+226: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1026, rb=231524, sp=1023, sb=275565
+226: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1022, rb=271397, sp=1025, sb=227404
+236: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1051, rb=271005, sp=998, sb=267070
+236: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=997, rb=263002, sp=1050, sb=266785
+246: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1067, rb=268827, sp=982, sb=255825
+246: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=981, rb=251821, sp=1066, sb=264543
+255: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1053, rb=271335, sp=996, sb=243216
+255: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=995, rb=239156, sp=1052, sb=267107
+257: : session 004000000000000002: peer 172.18.0.4 lifetime updated: 300
+257: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+257: : session 004000000000000002: peer 172.18.0.3 lifetime updated: 300
+257: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+257: : session 004000000000000002: peer 172.18.0.4 lifetime updated: 600
+257: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet CHANNEL_BIND processed, success
+260: : session 012000000000000001: peer 172.18.0.5 lifetime updated: 300
+260: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+260: : session 012000000000000001: peer 172.18.0.3 lifetime updated: 300
+260: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet CREATE_PERMISSION processed, success
+265: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1048, rb=258905, sp=1004, sb=273264
+265: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1000, rb=268980, sp=1044, sb=254389
+275: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1047, rb=261894, sp=1002, sb=257378
+275: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=1001, rb=253294, sp=1046, sb=257690
+284: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=1051, rb=273693, sp=998, sb=273663
+284: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=997, rb=269595, sp=1050, sb=269473
+289: : session 004000000000000002: refreshed, realm=<tremulator.lab>, username=<lab>, lifetime=0
+289: : session 004000000000000002: realm <tremulator.lab> user <lab>: incoming packet REFRESH processed, success
+290: : session 012000000000000001: refreshed, realm=<tremulator.lab>, username=<lab>, lifetime=0
+290: : session 012000000000000001: realm <tremulator.lab> user <lab>: incoming packet REFRESH processed, success
+290: : session 004000000000000002: usage: realm=<tremulator.lab>, username=<lab>, rp=577, rb=120368, sp=604, sb=159735
+290: : session 004000000000000002: peer usage: realm=<tremulator.lab>, username=<lab>, rp=602, rb=157171, sp=575, sb=117948
+290: : session 004000000000000002: closed (2nd stage), user <lab> realm <tremulator.lab> origin <>, local 172.18.0.3:3478, remote 172.18.0.5:46204, reason: allocation timeout
+290: : session 004000000000000002: delete: realm=<tremulator.lab>, username=<lab>
+290: : session 004000000000000002: peer 172.18.0.4 deleted
+290: : session 004000000000000002: peer 172.18.0.3 deleted
+291: : session 012000000000000001: usage: realm=<tremulator.lab>, username=<lab>, rp=47, rb=1684, sp=47, sb=3864
+291: : session 012000000000000001: peer usage: realm=<tremulator.lab>, username=<lab>, rp=42, rb=3968, sp=2, sb=200
+291: : session 012000000000000001: closed (2nd stage), user <lab> realm <tremulator.lab> origin <>, local 172.18.0.3:3478, remote 172.18.0.4:37010, reason: allocation timeout
+291: : session 012000000000000001: delete: realm=<tremulator.lab>, username=<lab>
+291: : session 012000000000000001: peer 172.18.0.5 deleted
+291: : session 012000000000000001: peer 172.18.0.3 deleted

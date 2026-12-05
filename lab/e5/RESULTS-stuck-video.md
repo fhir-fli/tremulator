@@ -179,3 +179,21 @@ never ran: the lab's server image builds FROM fhirant:latest, rebuilt
 (lab/e5/vcap_check.log). The lab server image of 2026-12-04 23:40 is
 intact; runs must use --keep-server until the lab's Dockerfile.server no
 longer depends on fhirant's runtime image.
+
+## Census on the shipped settings (stuck_census.sh, stuck_census.jsonl, 2026-12-05)
+
+24 P2-blocked calls of 265 s (e5mlP2r2's length), shipped trials only
+(opus-asked: min_packet_size:0, probe_max_allocation:false), libwebrtc log
+at info, app and server images of 2026-12-04 23:40. Stuck: 0 of 24. With
+the earlier 31, 0 of 55 on these settings: by the rule of three the rate is
+under 3/55, about 1 in 18, at 95%.
+
+Video first ran 11.1-11.5 s after connect in 23 calls; scs5's ran at
+38.5 s (held about 27 s at start, then ran to the end): its frozen time is
+the worst of the 24, 10.52 s/min. Alice frozen, placed window: median 4.28
+s/min (4.03-10.52). Two calls paused about 7 s just after start (scs1,
+scs11), as in vr.
+
+Stuck video for a whole call has been seen only with no field trials or
+loss v2 off. On the shipped settings what remains is video held or paused
+for seconds near the start (7 of 24 vr calls over 3 s; scs5 27 s).
