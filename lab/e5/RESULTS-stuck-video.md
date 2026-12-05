@@ -209,5 +209,16 @@ vr19 110,714, scs20 kept 300,000) and 4 first ran video after 13 s (vr13
 18.5, scs5 38.5, scs10 14.6, scs20 15.5). Of the 40 without it: 2 low
 (vr22 81,057, scs13 179,797) and 1 late (vr22 15.9). The same shape as vap
 (probes capped near twice sound's rate measure low and pull the estimate
-down). An association in 48 calls; which rule in probe_controller.cc sends
-that probe is not yet read.
+down). Which rule sends it, read from the log and the source: in all 8 the line
+before it is "Detected big bandwidth drop, start probing."
+(probe_controller.cc 394, RequestProbe). goog_cc calls it when the
+delay-based estimator recovers from overuse while the sender is
+application-limited (goog_cc_network_control.cc 521-526); it probes at 0.85
+of the estimate before the drop, but every probe is capped at twice what
+is allocated (probe_controller.cc 565-573, no field trial), and in the
+sound-only hold that is 2 x 54,400 = 108,800. The probe is received at
+about 84-86 kbit/s (vr13, scs5: 461 bytes in 44 ms = 83.8 kbit/s) and the
+estimate settles near it (vr13 85,776, scs5 86,776), under what video
+needs to start. The same probe fired in 29 more of the 48 calls, all at
+12.2-12.9 s, after video was counted, so capped far higher; it fired in
+the hold in exactly these 8.
