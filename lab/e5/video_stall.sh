@@ -22,7 +22,12 @@ N=${1:-24}
 PREFIX=${2:-vs}
 LEVEL=${3:-info}
 TRIAL=${4:-}
-M="--profiles P2-blocked --call-s 60 --shape-only alice --clicks-from bob --alice-speech --split-screen --bob-video --webrtc-log $LEVEL ${EXTRA:-}"
+# --keep-server: every stall run from here uses the lab server image built
+# 2026-12-04 23:40 (the one vas ran on), to keep fhirant out of the
+# comparison. Rebuilding it failed on 2026-12-05 (lab/e5/vcap_check.log:
+# apt-get "unable to find user root" in Dockerfile.server, which builds
+# FROM fhirant:latest, rebuilt that day on an empty base by fhirant #140).
+M="--keep-server --profiles P2-blocked --call-s 60 --shape-only alice --clicks-from bob --alice-speech --split-screen --bob-video --webrtc-log $LEVEL ${EXTRA:-}"
 code=0
 done_() { [ -s "lab/gate2/results/$1.jsonl" ] && grep -q '"clicks_sent"' "lab/gate2/results/$1.jsonl"; }
 build=${BUILD:-1}  # BUILD=0: the app is already built from this tree
