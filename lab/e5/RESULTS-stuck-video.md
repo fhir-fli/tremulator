@@ -8,9 +8,12 @@ call; his estimate sat at 121,281 bit/s on a 300 kbit/s link.
 
 Every P2-blocked call on disk (139; 79 started video), read for a run of
 no new frames that lasts to the end of the call (20 s or more): 4 stuck.
-e5mlP2r2 (defaults of the day) and vlb2, vlb3, vlb4 (the loss-based
-estimator v2 switched off, RESULTS-video-start.md, 3 of 4 calls). So 1 in
-75 calls with libwebrtc's own estimator settings. The reader was checked
+e5mlP2r2 and vlb2, vlb3, vlb4 (the loss-based estimator v2 switched off,
+RESULTS-video-start.md, 3 of 4 calls). e5mlP2r2 ran with no field trials
+at all (its opus-asked line: "webrtc-field-trials":[]), before the
+2026-12-03 defaults; the 75 calls with loss v2 on mix four probing-trial
+sets. (Corrected 2026-12-05 after review: this said "1 in 75 calls with
+libwebrtc's own estimator settings" as if they were one setting.) The reader was checked
 both ways: it flags e5mlP2r2 (252 s, 5 frames) and passes e5mlP2r1,
 vs1, vs2 and vdef1.
 
@@ -21,14 +24,16 @@ vlb2-4, Bob: libwebrtc paused the video 0.5-0.8 s after it started (as in
 ("total_requested_padding_bitrate"), and its estimate ("Current BWE") then
 climbed to 118-125 kbit/s and stayed there to the end, to the bit for
 tens of seconds (vlb2: 118,329 from 34.8 s to 59.0 s). In vs4 and vs9 the
-same pause ended at 25.1 s and 32.4 s; vs9 sat at 119.8-120.3 kbit/s for
-10 s first.
+same pause ended at 24.29 s and 31.57 s after connect (vr_stalls.py's zero;
+first written 25.1 and 32.4); vs9 sat at 119.8-120.3 kbit/s for 10 s first.
 
 e5mlP2r2's capture of Bob's side (stuck_video_pcap.py,
 stuck_video_pcap_e5mlP2r2_bob.jsonl) shows the same state on the wire for
-the whole call: audio (pt 111, 50 packets/s) plus about 14 packets/s of
-293-byte packets on the video stream with no picture in them, 4,102
-bytes/s; Alice's transport feedback kept coming (17-20 per second).
+the whole call: audio (pt 111, 50 packets/s) plus 293-byte packets with no
+picture in them on the video's retransmission stream (pt 97, ssrc
+d09750ae; not the video's own pt 119), median 12 per second (mostly 14 or
+7; first written as a steady 14 on "the video stream"), 4,102 bytes/s at
+14/s; Alice's transport feedback kept coming (17-20 per second).
 
 ## Why it cannot come back on its own: libwebrtc's rules (branch-heads/7871)
 
@@ -88,11 +93,17 @@ during the guard's sound-only hold, when only sound is sent: those probes
 are capped near twice the sound's rate (108,800-121,600 bit/s), measure
 about 85-90 kbit/s, and the estimate drops from 300 to about 85 kbit/s
 before video is switched on (vap1, vap10). Video then starts paused and
-waits for a later probe: 34.8 s and 33.8 s after connect in vap10 and
-vap22. Worse start, more frozen time: not kept.
+first runs 34.8 s and 33.8 s after connect in vap10 and vap22, with no
+probe before it: each logged 4 probe clusters in all (900k and 1,800k at
+connect, 108,800 twice in the hold) and none after 9.5 s, while libwebrtc
+refused probes 921 and 483 times ("Not sending probe in bandwidth limited
+state. 1": the loss-based estimator limiting). (Corrected after review:
+this said they "waited for a later probe".) Worse start, more frozen time:
+not kept.
 
-Stuck calls on libwebrtc's estimator settings are now 1 in 99 (e5mlP2r2
-only). The mechanism stands; a fix must lift the estimate only once video
+Stuck calls with the loss-based estimator v2 on: e5mlP2r2 only, on no
+field trials. (The "1 in 99" first written here mixed settings; see the
+review section.) The mechanism stands; a fix must lift the estimate only once video
 is paused, not during the hold. The loss-based v2 off arm stuck 3 of 4 and
 is a test bed that reproduces it.
 
@@ -105,35 +116,66 @@ at the comma by the lab app's option parser: discarded and rerun after the
 fix (0f2f2d1a, app/test/lab_options_test.dart); no earlier run had a split
 trial (1,353 phone logs read).
 
+"Held or paused over 3 s" counts both video held before it first ran (from
+the moment libwebrtc's allocation counts video to its first "not
+suspended") and paused after; the first version of this table counted only
+the second and missed 2 calls in vr and 4 in vas (review, 2026-12-05).
+
 | | Defaults (vr) | alr_probing (vap) | Probe when paused (vas) | Loss v2 off (vlbb) | Loss v2 off + probe when paused (vls) |
 |---|---|---|---|---|---|
 | Calls | 24 | 24 | 24 | 8 | 8 |
 | Stuck to the end | 0 | 0 | 0 | 1 (vlbb6) | 0 |
-| Paused over 3 s | 5 (5.4-8.4 s) | 0 | 9 (5.4-10.7 s) | 0 | 3 (4.75-4.79 s) |
+| Held or paused over 3 s | 7 | 20 | 13 | 0 | 3 (4.75-4.79 s) |
 | Video first runs, s after connect (median) | 11.1 | 15.8 | 11.1 | 11.1 | 11.1 |
 | Alice frozen, placed window, s/min (median) | 18.74 | 20.67 | 19.92 | 17.01 | 16.84 |
 
-- vlbb6 is the defect again, on today's defaults with loss v2 off: estimate
-  fixed at 124,756 bit/s from about 20 s to the end, padding asked
-  74,947 bit/s, so resume needed 54,400 + 74,947 = 129,347.
-- With the change, a pause on that bed ended after 4.75-4.79 s in all three
-  long ones: one probe interval (5 s). 0 of 8 stuck against 1 of 8; too few
-  calls to call that a difference on its own; the mechanism is shown by the
-  pause lengths.
-- On the shipped defaults it is worse: every one of the 9 long pauses in vas
-  follows a probe at 515-533 kbit/s fired within 1.5 s of video starting (19
-  of 24 calls had one; none of the 5 without one paused long). The skip rule
-  did not stop it: at that moment the video is still configured at 1280x720
-  and what is allocated is 2,554,400 bit/s (vlbb6's log), a quarter of which
-  is far above the 266-300 kbit/s estimate; it falls to 654,400 within about
-  0.5 s when the encoder steps down to 320x180, and that is where it sits
-  during a pause.
-- No fraction separates the two with that allocation: skipping at start
-  needs under 0.104 (266k / 2,554k), probing in a pause needs 0.191 or more
-  (125k / 654k). Not kept.
+- vlbb6 is the defect again, on the 2026-12-03 defaults with loss v2 off:
+  estimate 123,230 at 20.9 s, then fixed at 124,756 from 31.4 s to the end;
+  padding asked 74,947 bit/s, so resume needed 54,400 + 74,947 = 129,347.
+- With loss v2 off, probing while paused works as meant: each of vls's
+  three long pauses ended about 0.3 s after a probe near 16.05 s, and vls
+  logged no refused probe. 0 of 8 stuck against 1 of 8: too few calls to
+  call that a difference alone.
+- With loss v2 on (the shipped setting) it cannot work. libwebrtc refuses
+  to probe while the loss-based estimator is limiting ("Not sending probe
+  in bandwidth limited state. 1", kLossLimitedBwe; probe_controller.cc
+  576-582; goog_cc_network_control.cc 76-81 maps both kDecreasing and
+  kIncreaseUsingPadding to it): 808 refusals across 10 vas calls, 0 in vls.
+  8 of vas's 9 long pauses had refusals from about 16 s to the resume; only
+  vas22 got a probe out. So the two ways out of a pause shut each other
+  out: when loss v2 is raising padding, probes are refused.
+- The start probe is the periodic application-limited probe, overdue: a
+  skipped probe returns before its timer is reset (probe_controller.cc
+  547-561, 615), so at video start one fires at 2x the estimate, 0.01-0.06
+  s after the allocation counts video (2,554,400 at 1280x720), in 22 of 24
+  calls; 19 at 495,390-606,832 bit/s. It does not explain the long holds
+  and pauses: 9 of those 19 had one, and 4 of the other 5 too (vas2, vas9,
+  vas14 after small probes of 134,800-155,600; vas21 after none). First
+  written as "every one of the 9 long pauses follows a 515-533 kbit/s probe;
+  none of the 5 without one paused long": wrong on the range and on the 5.
+- Not kept.
 
-Stuck calls on the shipped settings: 1 in 99 before this, 0 in 24 more
-(vr), so 1 in 123. A fix by probing needs what is allocated at video start
-to be what it is a moment later (the video's top rate capped from the
-start); that cap changes every call's quality on good links and is the next
-measurement.
+## Review (2026-12-05) and what it changes
+
+An independent read of this file against the raw logs and libwebrtc's
+source found the errors corrected above, and confirmed: the stuck rule
+(flags exactly e5mlP2r2, vlb2-4, vlbb6), the census (139/79/4),
+vap_compare's frozen totals against calls.py on all 88 calls, and the
+mechanism (bitrate_allocator.cc resume = min + max(10%, 20k) raised by
+protection, padding the same; aimd_rate_control.cc 1.5 x throughput +
+10 kbit/s). vap_compare.py now counts holds at start and the start probe.
+
+Stuck on the shipped settings (2026-12-03 defaults, loss v2 on, no other
+change): 0 of 31 calls (vr 24; e5def and e5np 7). Every stuck call so far
+ran either no field trials (e5mlP2r2) or loss v2 off (vlb2-4, vlbb6).
+
+The planned next test (video top rate capped at 600 kbit/s from the start,
+so the skip rule would spare the start but probe in a pause) is not run:
+on the shipped settings the probes it would let through in a pause are
+the ones the loss-based estimator refuses. Its code stays (04b84650,
+Calls.videoMaxBitrate, tested both ways). Its one trial call (vcap1)
+never ran: the lab's server image builds FROM fhirant:latest, rebuilt
+2026-12-05 12:26 on an empty base by fhirant #140, and apt-get fails in it
+(lab/e5/vcap_check.log). The lab server image of 2026-12-04 23:40 is
+intact; runs must use --keep-server until the lab's Dockerfile.server no
+longer depends on fhirant's runtime image.

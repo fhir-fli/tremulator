@@ -5,7 +5,13 @@ RESULTS-stuck-video.md. 60 s P2-blocked calls (video_stall.sh).
 
 Per call: stuck (vr_stalls.py's rule), seconds Bob's video was paused by
 libwebrtc after it first ran (pauses ended by hang-up not counted),
-probe clusters libwebrtc created on Bob's phone after video started, and
+seconds it was held before it first ran (from the moment libwebrtc's
+allocation first counts video, "total_requested_max_bitrate" 300,000
+over sound's 54,400, to the first "not suspended"; review 2026-12-05: the pause sum
+alone missed vr13, vr22, vas2, vas9, vas14, vas21), probe clusters
+libwebrtc created on Bob's phone from that same moment (the app's
+video-sending event comes 0.2-0.57 s later and missed the start probe), the
+rate of the first of them, and
 Alice's frozen time of Bob's picture (calls.py, placed and connected
 windows), with the part after the picture first moved (start freeze
 split off as in p2_frozen_where.py). One JSON line per call, then one
@@ -32,7 +38,12 @@ ARMS = {"defaults": [f"vr{i}" for i in list(range(1, 24)) + [25]],
         "lossv2_off_probe_when_paused": [f"vls{i}" for i in range(1, 9)]}
 if len(sys.argv) > 1:
     ARMS = {k: v for k, v in ARMS.items() if k in sys.argv[1:]}
-CLUSTER = re.compile(r"Probe cluster \(bitrate_bps:min bytes:min packets\): \((\S+ \S+?):")
+CLUSTER = re.compile(r"Probe cluster \(bitrate_bps:min bytes:min packets\): \((\d+) bps")
+LIMITS = re.compile(r"total_requested_max_bitrate: (\d+) bps")
+# Sound alone counts 54,400 (60,800 for a moment at connect); video adds its
+# top rate, 2,500,000 at 1280x720 and 600,000 at 320x180 in these logs, so
+# anything 300,000 over sound's is video counted.
+VIDEO_COUNTED = 54400 + 300000
 
 
 def when(t):
@@ -83,19 +94,29 @@ for arm, labels in ARMS.items():
         tot, after = freezes(RES / label / "P2-blocked" / "alice_screen_freezedetect.txt", a, b)
         pr = s["libwebrtc_pause_resume_s"]
         paused = sum(pr[i + 1][0] - pr[i][0] for i in range(len(pr) - 1) if pr[i][1] == "paused")
-        t0 = video = None
+        t0 = None
         for r in lines(RES / label / "P2-blocked" / "bob.jsonl"):
             if r.get("event") == "connected" and t0 is None:
                 t0 = when(r["t"])
-        probes = []
+        probes, counted, first_run = [], None, None
         for r in lines(RES / label / "P2-blocked" / "bob.jsonl.webrtc.jsonl"):
-            m = CLUSTER.search(r.get("webrtc", ""))
-            if m and t0 is not None and s["video_on_s"] is not None and when(r["t"]) - t0 > s["video_on_s"]:
-                probes.append(m.group(1))
+            txt = r.get("webrtc", "")
+            m = LIMITS.search(txt)
+            if m and counted is None and int(m.group(1)) > VIDEO_COUNTED:
+                counted = when(r["t"])
+            if "suspend state changed to: not suspended" in txt and first_run is None:
+                first_run = when(r["t"])
+            m = CLUSTER.search(txt)
+            if m and counted is not None:
+                probes.append(int(m.group(1)))
+        held = round(first_run - counted, 2) if counted and first_run else None
         row = {"arm": arm, "label": label, "stuck": s["stuck"],
                "first_run_s": pr[0][0] if pr else None,
                "paused_after_start_s": round(paused, 2),
+               "held_at_start_s": held,
+               "held_or_paused_over_3s": paused > 3 or (held or 0) > 3,
                "probe_clusters_after_video": len(probes),
+               "first_probe_after_video_bps": probes[0] if probes else None,
                "frozen_placed_s_per_min": w["placed-to-hangup"]["frozen_s_per_min"],
                "frozen_connected_s_per_min": w["connected-to-first-end"]["frozen_s_per_min"],
                "frozen_after_picture_s": round(after, 2),
@@ -108,6 +129,8 @@ for arm, rs in rows.items():
     med = lambda k: statistics.median(r[k] for r in rs if r[k] is not None)
     print(json.dumps({"arm": arm, "calls": len(rs), "stuck": sum(r["stuck"] for r in rs),
                       "paused_calls_over_3s": sum(r["paused_after_start_s"] > 3 for r in rs),
+                      "held_or_paused_calls_over_3s": sum(r["held_or_paused_over_3s"] for r in rs),
+                      "held_at_start_s": sorted(r["held_at_start_s"] for r in rs if r["held_at_start_s"] is not None),
                       "paused_after_start_s": sorted(r["paused_after_start_s"] for r in rs),
                       "median_paused_s": med("paused_after_start_s"),
                       "median_first_run_s": med("first_run_s"),

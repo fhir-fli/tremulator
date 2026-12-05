@@ -1,0 +1,47 @@
+Traceback (most recent call last):
+  File "/home/grey/dev/fhir/tremulator/lab/gate2/calls.py", line 1225, in <module>
+    build()
+    ~~~~~^^
+  File "/home/grey/dev/fhir/tremulator/lab/gate2/calls.py", line 332, in build
+    build_server()
+    ~~~~~~~~~~~~^^
+  File "/home/grey/dev/fhir/tremulator/lab/gate2/labkit.py", line 209, in build_server
+    sh(["docker", "build", "-t", SRV_IMG, "-f", os.path.join(HERE, "Dockerfile.server"), HERE],
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+       check=True, timeout=1200)
+       ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/grey/dev/fhir/tremulator/lab/gate2/labkit.py", line 52, in sh
+    raise RuntimeError(f"{' '.join(cmd)}: {r.stderr.strip()}")
+RuntimeError: docker build -t tremulator-g2-server:latest -f /home/grey/dev/fhir/tremulator/lab/gate2/Dockerfile.server /home/grey/dev/fhir/tremulator/lab/gate2: #0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile.server
+#1 transferring dockerfile: 495B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/fhirant:latest
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/library/fhirant:latest@sha256:968bddd153acfbd03cbbd65a6c515c66f33061533713f0eec4a2ed5a1b806209
+#4 resolve docker.io/library/fhirant:latest@sha256:968bddd153acfbd03cbbd65a6c515c66f33061533713f0eec4a2ed5a1b806209
+#4 resolve docker.io/library/fhirant:latest@sha256:968bddd153acfbd03cbbd65a6c515c66f33061533713f0eec4a2ed5a1b806209 0.0s done
+#4 DONE 0.1s
+
+#5 [2/3] RUN apt-get update && apt-get install -y --no-install-recommends       iproute2 tcpdump procps sqlite3  && rm -rf /var/lib/apt/lists/*
+#5 ERROR: process "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends       iproute2 tcpdump procps sqlite3  && rm -rf /var/lib/apt/lists/*" did not complete successfully: unable to find user root: no matching entries in passwd file
+------
+ > [2/3] RUN apt-get update && apt-get install -y --no-install-recommends       iproute2 tcpdump procps sqlite3  && rm -rf /var/lib/apt/lists/*:
+------
+Dockerfile.server:6
+--------------------
+   5 |     USER root
+   6 | >>> RUN apt-get update && apt-get install -y --no-install-recommends \
+   7 | >>>       iproute2 tcpdump procps sqlite3 \
+   8 | >>>  && rm -rf /var/lib/apt/lists/*
+   9 |     RUN mkdir -p /data/empty-spec /out && chown -R 1000:1000 /data /out
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends       iproute2 tcpdump procps sqlite3  && rm -rf /var/lib/apt/lists/*" did not complete successfully: unable to find user root: no matching entries in passwd file
+video_stall.sh vcap1: done (code so far 1) bob video-held events , last 
