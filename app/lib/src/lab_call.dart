@@ -87,6 +87,10 @@ class LabOptions {
       )
       ..addMultiOption(
         'webrtc-field-trial',
+        // A trial's value can hold several "name:value" pairs joined by
+        // commas; args splits on commas by default and broke
+        // "Key/a:1,b:2/" into two malformed trials (vas1, 2026-12-04).
+        splitCommas: false,
         help:
             'a libwebrtc field trial, whole ("Key/Value/"), given to '
             'WebRTC.initialize before anything else touches the plugin, '
