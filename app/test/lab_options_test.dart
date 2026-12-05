@@ -20,4 +20,18 @@ void main() {
     ]);
     expect(o.fieldTrials, [trial, 'WebRTC-VideoRateControl/alr_probing:true/']);
   });
+
+  test('--video-max-kbps is the video top rate in bit/s; unset is null', () {
+    const base = [
+      '--server=http://s:1',
+      '--name=bob',
+      '--state=/s',
+      '--out=/o',
+    ];
+    expect(LabOptions.parse(base).videoMaxBitrate, isNull);
+    expect(
+      LabOptions.parse([...base, '--video-max-kbps', '600']).videoMaxBitrate,
+      600000,
+    );
+  });
 }

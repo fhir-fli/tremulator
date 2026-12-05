@@ -78,6 +78,12 @@ class LabOptions {
             "the video's lowest rate in kbit/s (Calls.videoMinBitrate); "
             "unset keeps libwebrtc's own",
       )
+      ..addOption(
+        'video-max-kbps',
+        help:
+            "the video's highest rate in kbit/s (Calls.videoMaxBitrate); "
+            "unset keeps libwebrtc's own",
+      )
       ..addFlag(
         'default-field-trials',
         defaultsTo: true,
@@ -206,6 +212,12 @@ class LabOptions {
   /// The video's lowest rate in bit/s, or null for libwebrtc's own.
   int? get videoMinBitrate {
     final v = _a['video-min-kbps'] as String?;
+    return v == null ? null : int.parse(v) * 1000;
+  }
+
+  /// The video's highest rate in bit/s, or null for libwebrtc's own.
+  int? get videoMaxBitrate {
+    final v = _a['video-max-kbps'] as String?;
     return v == null ? null : int.parse(v) * 1000;
   }
 
@@ -375,6 +387,7 @@ Future<void> _run(
     'separate-streams': o.separateStreams,
     'suspend-video': o.suspendVideo,
     'video-min-bitrate': o.videoMinBitrate,
+    'video-max-bitrate': o.videoMaxBitrate,
     'webrtc-field-trials': o.fieldTrials,
     'plant-changed-fingerprint': o.plantChangedFingerprint,
   });
@@ -394,6 +407,7 @@ Future<void> _run(
     separateStreams: o.separateStreams,
     suspendVideoBelowMinimum: o.suspendVideo,
     videoMinBitrate: o.videoMinBitrate,
+    videoMaxBitrate: o.videoMaxBitrate,
     // ignore: invalid_use_of_visible_for_testing_member, the lab's planted defect is a test; the hook exists for it.
     alterRemoteSdp: o.plantChangedFingerprint ? _changeFingerprint : null,
     report: log.call,

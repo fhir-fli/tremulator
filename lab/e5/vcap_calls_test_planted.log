@@ -1,0 +1,81 @@
+00:00 +0: loading /home/grey/dev/fhir/tremulator/packages/tremulator_calls/example/integration_test/calls_test.dart
+Building Linux application...                                   
+CMake Warning at flutter/ephemeral/.plugin_symlinks/flutter_webrtc/linux/CMakeLists.txt:88 (message):
+  flutter_webrtc: libpulse NOT found -- Linux system-audio loopback capture
+  disabled (getDisplayMedia({audio:true}) yields no audio track).  Install
+  the libpulse dev package to enable it.
+
+
+✓ Built build/linux/x64/debug/bundle/tremulator_calls_example
+00:00 +0: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, held and sent with the guard
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following StateError was thrown running a test:
+Bad state: setParameters(active: false, minBitrate: 10000, maxBitrate: 600000) did not take:
+{transactionId: f295a0ef-7e46-4292-890c-cb4597125a80, rtcp: {cname: , reducedSize: false},
+headerExtensions: [], encodings: [{active: false, maxBitrate: 0, maxFramerate: 0, minBitrate: 10000,
+scaleResolutionDownBy: 1.0, scalabilityMode: , ssrc: 0, priority: low, networkPriority: low}],
+codecs: [], degradationPreference: balanced}
+
+When the exception was thrown, this was the stack:
+#0      _setVideoActive (package:tremulator_calls/src/calls.dart:1317:5)
+<asynchronous suspension>
+#1      Call._open (package:tremulator_calls/src/calls.dart:532:11)
+<asynchronous suspension>
+#2      Calls.start (package:tremulator_calls/src/calls.dart:223:5)
+<asynchronous suspension>
+#3      main.<anonymous closure> (file:///home/grey/dev/fhir/tremulator/packages/tremulator_calls/example/integration_test/calls_test.dart:693:22)
+<asynchronous suspension>
+#4      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#5      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1953:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+The test description was:
+  videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, held
+  and sent with the guard
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:01 +0 -1: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, held and sent with the guard [E]
+  Test failed. See exception logs above.
+  The test description was: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, held and sent with the guard
+  
+00:01 +0 -1: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, with no guard
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following StateError was thrown running a test:
+Bad state: setParameters(active: true, minBitrate: 10000, maxBitrate: 600000) did not take:
+{transactionId: fd8bf826-a97f-46af-a522-75574b530231, rtcp: {cname: , reducedSize: false},
+headerExtensions: [], encodings: [{active: true, maxBitrate: 0, maxFramerate: 0, minBitrate: 10000,
+scaleResolutionDownBy: 1.0, scalabilityMode: , ssrc: 0, priority: low, networkPriority: low}],
+codecs: [], degradationPreference: balanced}
+
+When the exception was thrown, this was the stack:
+#0      _setVideoActive (package:tremulator_calls/src/calls.dart:1317:5)
+<asynchronous suspension>
+#1      Call._open (package:tremulator_calls/src/calls.dart:535:11)
+<asynchronous suspension>
+#2      Calls.start (package:tremulator_calls/src/calls.dart:223:5)
+<asynchronous suspension>
+#3      main.<anonymous closure> (file:///home/grey/dev/fhir/tremulator/packages/tremulator_calls/example/integration_test/calls_test.dart:693:22)
+<asynchronous suspension>
+#4      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#5      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1953:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+The test description was:
+  videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, with
+  no guard
+════════════════════════════════════════════════════════════════════════════════════════════════════
+00:01 +0 -2: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, with no guard [E]
+  Test failed. See exception logs above.
+  The test description was: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, with no guard
+  
+00:01 +0 -2: (tearDownAll)
+00:01 +0 -2: Some tests failed.
+
+Failing tests:
+  /home/grey/dev/fhir/tremulator/packages/tremulator_calls/example/integration_test/calls_test.dart: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, held and sent with the guard
+  /home/grey/dev/fhir/tremulator/packages/tremulator_calls/example/integration_test/calls_test.dart: videoMinBitrate and videoMaxBitrate are the lowest and highest rates on every video encoding, with no guard

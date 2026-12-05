@@ -657,16 +657,20 @@ void main() {
 
   for (final guarded in [true, false]) {
     testWidgets(
-      'videoMinBitrate is the lowest rate on every video encoding, '
+      'videoMinBitrate and videoMaxBitrate are the lowest and highest '
+      'rates on every video encoding, '
       '${guarded ? 'held and sent with the guard' : 'with no guard'}',
       (_) async {
         // E5e: libwebrtc's own lowest rate (an encoder target of 30,000
         // bit/s) and the sound overfilled P1's 50 kbit/s link
         // (lab/e5/RESULTS-E5e.md). Read back from the plugin, fresh.
         const min = 10000;
+        // The stuck-video test's cap (lab/e5/RESULTS-stuck-video.md).
+        const max = 600000;
         final aliceCalls = Calls(
           alice,
           videoMinBitrate: min,
+          videoMaxBitrate: max,
           videoGuard: guarded
               ? () => VideoGuard(startHold: const Duration(seconds: 2))
               : null,
@@ -697,6 +701,7 @@ void main() {
           expect(encodings, isNotEmpty, reason: when);
           for (final e in encodings) {
             expect(e.minBitrate, min, reason: when);
+            expect(e.maxBitrate, max, reason: when);
           }
         }
 

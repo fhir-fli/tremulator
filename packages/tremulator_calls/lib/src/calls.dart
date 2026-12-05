@@ -49,6 +49,7 @@ class Calls {
     this.separateStreams = true,
     this.suspendVideoBelowMinimum = true,
     this.videoMinBitrate,
+    this.videoMaxBitrate,
     this.videoGuard = VideoGuard.new,
     this.guardEvery = const Duration(seconds: 1),
     this.heldAfter = const Duration(seconds: 3),
@@ -167,6 +168,17 @@ class Calls {
   /// 30,000 on P1, which with the sound overfilled the 50 kbit/s link
   /// (lab/e5/RESULTS-E5e.md). The lab's E5f tests a lower one.
   final int? videoMinBitrate;
+
+  /// The video's highest rate, in bit/s, on each encoding of this phone's
+  /// video (RTCRtpEncodingParameters max_bitrate_bps in libwebrtc;
+  /// flutter_webrtc passes it as `maxBitrate`). libwebrtc copies it into
+  /// the encoder's layer settings (webrtc_video_engine.cc, branch-heads/7871,
+  /// "simulcast_layers[i].max_bitrate_bps"). Null keeps libwebrtc's own,
+  /// which follows the picture size: the lab logged 2,554,400 bit/s as the
+  /// most the call could use at 1280x720 and 654,400 at 320x180, sound's
+  /// 54,400 included ("total_requested_max_bitrate", vlbb6). The lab tests
+  /// a cap set from the start (lab/e5/RESULTS-stuck-video.md).
+  final int? videoMaxBitrate;
 
   /// Makes the guard that stops this phone's video when the link cannot
   /// carry it (one per call); null sends video whatever the link.
@@ -517,9 +529,10 @@ class Call {
           // Sound first: the video is held back until the guard starts it
           // (VideoGuard.startSending). The sender, its track, and the video
           // in the offer or answer, stay.
-          await _setVideoActive(pc, sender, false, _calls.videoMinBitrate);
-        } else if (_calls.videoMinBitrate != null) {
-          await _setVideoActive(pc, sender, true, _calls.videoMinBitrate);
+          await _setVideoActive(pc, sender, false, _calls);
+        } else if (_calls.videoMinBitrate != null ||
+            _calls.videoMaxBitrate != null) {
+          await _setVideoActive(pc, sender, true, _calls);
         }
       }
     }
@@ -1221,7 +1234,7 @@ class Call {
   Future<void> _sendVideo(bool sending, double? rtt, String by) =>
       _videoSends = _videoSends.then((_) async {
         for (final sender in _videoSenders) {
-          await _setVideoActive(_pc!, sender, sending, _calls.videoMinBitrate);
+          await _setVideoActive(_pc!, sender, sending, _calls);
         }
         _calls.report({
           'event': 'video-sending',
@@ -1243,14 +1256,17 @@ class Call {
 }
 
 /// Sets every encoding of [sender] to [active] (and its lowest rate to
-/// [minBitrate], unless null), and reads it back from [pc]; throws if the
+/// [Calls.videoMinBitrate] and its highest to [Calls.videoMaxBitrate],
+/// each unless null), and reads it back from [pc]; throws if the
 /// plugin refuses, the sender has no encodings, or the change did not take
 /// (flutter_webrtc 1.6.2+hotfix.4 accepted `active` and kept the encodings
 /// active: calls_test, 2026-10-18).
 ///
-/// Only `active`, the lowest rate if given, and each encoding's rid (which
-/// says which encoding it is) are sent; flutter_peerconnection.cc in
-/// flutter_webrtc 1.6.3 reads `minBitrate` into set_min_bitrate_bps.
+/// Only `active`, the lowest and highest rates if given, and each encoding's
+/// rid (which says which encoding it is) are sent; flutter_peerconnection.cc
+/// in flutter_webrtc 1.6.3 reads `minBitrate` into set_min_bitrate_bps and
+/// `maxBitrate` into set_max_bitrate_bps (read in
+/// third_party/flutter_webrtc/common/cpp/src/flutter_peerconnection.cc).
 /// flutter_webrtc 1.6.3 on Linux reads back unset values as zeros and empty
 /// strings (maxBitrate 0, maxFramerate 0, scalabilityMode "",
 /// ssrc 0), and sending them all back was refused (calls_test, 2026-11-22;
@@ -1260,8 +1276,10 @@ Future<void> _setVideoActive(
   RTCPeerConnection pc,
   RTCRtpSender sender,
   bool active,
-  int? minBitrate,
+  Calls calls,
 ) async {
+  final minBitrate = calls.videoMinBitrate;
+  final maxBitrate = calls.videoMaxBitrate;
   final read = sender.parameters;
   final encodings = read.encodings;
   if (encodings == null || encodings.isEmpty) {
@@ -1275,6 +1293,7 @@ Future<void> _setVideoActive(
           rid: (e.rid?.isEmpty ?? true) ? null : e.rid,
           active: active,
           minBitrate: minBitrate,
+          maxBitrate: maxBitrate,
           numTemporalLayers: null,
           scaleResolutionDownBy: null,
         ),
@@ -1292,11 +1311,13 @@ Future<void> _setVideoActive(
   if (now.encodings?.any(
         (e) =>
             e.active != active ||
-            (minBitrate != null && e.minBitrate != minBitrate),
+            (minBitrate != null && e.minBitrate != minBitrate) ||
+            (maxBitrate != null && e.maxBitrate != maxBitrate),
       ) ??
       true) {
     throw StateError(
-      'setParameters(active: $active, minBitrate: $minBitrate) did not take: '
+      'setParameters(active: $active, minBitrate: $minBitrate, '
+      'maxBitrate: $maxBitrate) did not take: '
       '${now.toMap()}',
     );
   }

@@ -173,6 +173,12 @@ if not opus["suspend-video"]:
 opus["video-min-kbps"] = argval("--video-min-kbps", None)
 if opus["video-min-kbps"] is not None:
     opus_args += f"--video-min-kbps {opus['video-min-kbps']} "
+# `--video-max-kbps K`: the video's highest rate, K kbit/s
+# (Calls.videoMaxBitrate; the stuck-video test, lab/e5/RESULTS-stuck-video.md).
+# Unset keeps libwebrtc's own. Both phones pass it; only the sender's matters.
+opus["video-max-kbps"] = argval("--video-max-kbps", None)
+if opus["video-max-kbps"] is not None:
+    opus_args += f"--video-max-kbps {opus['video-max-kbps']} "
 # `--webrtc-field-trial T` (repeatable): a whole libwebrtc field trial,
 # "Key/Value/", given to WebRTC.initialize on both phones (E5g:
 # WebRTC-Bwe-LossBasedBweV2/PaddingDuration:0ms/, lab/e5/PADDING.md).
