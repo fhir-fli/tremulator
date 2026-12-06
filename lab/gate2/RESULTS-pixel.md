@@ -18,10 +18,14 @@ raw: results/px1, px1-plant, pxv, pxe1-3.
   unshaped 60-74 ms; P2 229 (profile +200), P1 517 (+400), P3 764 (+700).
 - Relay forced (`-blocked`), as E5 matched's video rows: Bob drops what
   arrives from the Pixel's address. Every call reported host→relay.
-- The Pixel's screen is recorded with Android's screenrecord. scrcpy 4.0,
-  which Gate 1 used, segfaults on this phone whatever the options, and
-  screenrecord has no sound: Bob's clicks were sent but NOT timed at the
-  Pixel. Voice delay on the real phone is unmeasured.
+- The Pixel's screen is recorded with Android's screenrecord, which has no
+  sound: Bob's clicks were sent but NOT timed at the Pixel. Voice delay on
+  the real phone is unmeasured. Corrected 2026-12-06: scrcpy 4.0 does not
+  crash because of the phone. The crash is in scrcpy's own `--time-limit`
+  timer on the laptop (gdb: SIGSEGV in run_timeout, thread
+  "scrcpy-timeout"); every attempt on 2026-12-05 passed --time-limit. Without
+  it, scrcpy recorded the Pixel's screen (1080x2400 h264) and sound (opus)
+  for 9.7 s, stopped by SIGINT.
 - Frozen video: Gate 1's freezedetect (n=-60dB, d=0.5) on the band of the
   Pixel's screen that shows Bob's picture, call placed to hang-up, the
   window WhatsApp's numbers were recomputed over. Bob's view of the Pixel

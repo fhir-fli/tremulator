@@ -19,7 +19,8 @@ published, telling clients the laptop's address), Bob (split screen: his
 moving pattern on the right half, sent as his picture; the app on the left,
 recorded: what arrived from the Pixel). The Pixel's own screen and sound
 are recorded by Android's screenrecord over USB (what arrived from Bob;
-no sound: scrcpy, which records sound, crashes on this phone). Bob plays the
+no sound; scrcpy works on this phone only without --time-limit, whose timer
+crashes it, RESULTS-pixel.md). Bob plays the
 coded click track into his microphone once the Pixel connects, as in E5
 matched (--clicks-from bob).
 
@@ -340,9 +341,9 @@ def main():
         f"-f x11grab -framerate 30 -video_size 1280x720 -i :0 -t {rec_s} -c:v libx264 "
         f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/bob_screen.mp4 > {d}/bob_record.log 2>&1"])
     # The Pixel: fresh state, and its screen recorded from before the call
-    # by Android's own screenrecord (scrcpy 4.0, which Gate 1 used on the
-    # OnePlus, segfaults on this Pixel with Android 17 whatever the options,
-    # 2026-12-05). screenrecord has no sound, so Bob's clicks are not timed
+    # by Android's own screenrecord (scrcpy 4.0 crashed here on 2026-12-05
+    # because of its own --time-limit timer, not the phone; RESULTS-pixel.md).
+    # screenrecord has no sound, so Bob's clicks are not timed
     # at the Pixel. Its start is stamped on the Pixel's clock just before it
     # starts.
     adb("shell", f"am force-stop {PKG}; rm -rf {FILES}/state {FILES}/alice.jsonl "
