@@ -222,3 +222,45 @@ estimate settles near it (vr13 85,776, scs5 86,776), under what video
 needs to start. The same probe fired in 29 more of the 48 calls, all at
 12.2-12.9 s, after video was counted, so capped far higher; it fired in
 the hold in exactly these 8.
+
+### Black frames through the hold (Calls.holdCountsVideo): not kept
+
+Hypothesis: if libwebrtc counts video during the guard's sound-only hold,
+the probe it sends after a drop there is no longer capped at 108,800, and
+fewer calls start video late or on a low estimate. Change: through the
+start hold the video encoding stays active with the track disabled (black
+frames) instead of inactive (b6adc9ab; off by default, lab
+`--hold-counts-video`; integration test fails with the option planted off
+and with the track left enabled). vhc1-48 (hcv_run.sh): 60 s P2-blocked,
+shipped settings plus the option, against the 48 shipped calls (vr1-23,
+vr25, scs1-24). Read by late_start.py (late_start.jsonl), which is now the
+measure for both arms: estimate at the app's video-sending (its stats line
+each second), late = picture first encoding after 13 s from connect.
+
+| | shipped (48) | black hold (48) | Fisher p |
+|---|---|---|---|
+| drop probe in the hold | 8 | 31 | <0.001 |
+| estimate under 200k at video start | 11 | 24 | 0.010 |
+| late start (>13 s) | 5 | 11 | 0.17 |
+| stuck all call | 0 | 2 (vhc13, vhc45) | 0.49 |
+
+The mechanism worked: video was counted from before connect
+(total_requested_max_bitrate 1,760,800) and the drop probes in the hold
+went at 104,154-233,148, not 108,800. But the hold now sent black frames
+and libwebrtc asked for padding up to 30,000-75,130 bit/s (median of each
+call's highest, 50,000) while it lasted, and the estimate dropped in the
+hold in 31 calls instead of 8. Both stuck calls paused video in the hold
+(1.69 s, 2.75 s) and the estimate never rose again (vhc13 117,822, vhc45
+89,724 for the rest of the call), the shape of e5mlP2r2. Frozen time in
+the 60 s calls: median 17.92 s/min placed, 10.10 connected, against vr's
+18.74 and 11.11; the 265 s scs calls are left out of that comparison, as
+their per-minute figures are diluted by length.
+
+Correction from this script: on the definition above, 8 of 8 hold-probe
+calls were low at video start (the earlier count, 7 of 8, read the
+estimate when libwebrtc first counted video: scs20 was 300,000 then and
+80,172 at video-sending), and 3 of the other 40 (vr2 66,817 added).
+
+The P1 and P3 cost check planned for the option was not run: with P2
+worse on every count, its cost elsewhere decides nothing. The option stays
+in Calls, off, for reproduction.

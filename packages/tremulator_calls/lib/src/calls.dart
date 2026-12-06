@@ -196,8 +196,11 @@ class Calls {
   /// estimate in 7 (lab/e5/RESULTS-stuck-video.md). A stop by the guard
   /// after the start, or at the start on a weak link, still sets the
   /// encodings inactive. The cost: black frames, and libwebrtc's padding
-  /// up to the video's lowest rate, during the hold. Off by default; the
-  /// lab tests it.
+  /// up to the video's lowest rate, during the hold. Off by default: in 48
+  /// lab calls on P2 it made things worse (estimate low at video start in
+  /// 24 against 11 of 48 shipped, late starts 11 against 5, video stuck
+  /// all call in 2 against 0; lab/e5/RESULTS-stuck-video.md). Kept for the
+  /// lab's reproduction.
   final bool holdCountsVideo;
 
   /// Makes the guard that stops this phone's video when the link cannot
