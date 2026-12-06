@@ -144,7 +144,10 @@ scrcpy's default sound source ("output", as Gate 1 used) forwards the
 phone's whole output and turns playback off on the phone. Test (Grey
 allowed one click): scrcpy recording, then a 15 s unshaped call with one
 click from Bob (pxa1: connected, 1 click sent). scrcpy's sound track,
-54.8 s, peaked at 0: completely silent. The call's sound is not in
-"output" on this phone; why is unmeasured. Whether the click still played
-aloud is Grey's to say (he was in the room).
+54.8 s, peaked at 0: completely silent. Not a finding about scrcpy:
+Grey had turned the phone's sound down after the beeps (read after the test:
+media 0 of 25, notifications 0, alarm 1, call 5 of 15), so the empty track
+may be the muting. Voice delay needs the phone to play the click, as
+Gate 1's phone played WhatsApp's; that test is set up only when Grey says
+the noise is acceptable.
 Recording: scratchpad only (sca.mkv), not kept.
