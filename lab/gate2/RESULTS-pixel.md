@@ -81,3 +81,36 @@ both phones (pxd1-6, 2026-12-06). None connected: Bob's app took 13.7 s to
 gather and never answered ("Failed to respond to a message"); the logging
 itself broke the call. Data deleted; info level is the most this set-up
 takes.
+
+## How often Bob's video sticks with the Pixel: 0 of 24 (pxs1-24, 2026-12-06)
+
+pixel_stuck_census.sh: 24 x 265 s P2-blocked calls, the Linux lab census's
+call (lab/e5/stuck_census.sh), Pixel as Alice. Raw: results/pxs1-24;
+stuck rule: lab/e5/pixel_stuck_census.jsonl (vr_stalls.py; it flags pxe2,
+the known positive, and not pxe1 or pxe3).
+
+Changed from pxe1-3, all at once (not separable from these runs):
+- No clicks from Bob (`--no-clicks`): Grey 2026-12-06, the Pixel's loudspeaker
+  beeped through the room. The call can't go to the earpiece: the plugin
+  prefers the loudspeaker (third_party/flutter_webrtc AudioSwitchManager.java
+  lines 136-140), and call volume was already at its floor (1 of 15).
+- The Pixel was factory reset by Grey before these runs; the profile APK was
+  rebuilt from HEAD (79817569) and reinstalled; pxr1 (60 s, no shaping)
+  proved it both ways.
+- 265 s calls, not 180 s.
+
+Results: all 24 connected and ended by hang-up; 0 stuck (longest no-frames
+run 8 s, pxs21). 23 relayed; pxs11 went direct (Alice prflx→host, Bob
+host→prflx) though Bob's drop filter was in place: the Pixel's packets
+reached Bob from an address other than the Pixel's, so the filter missed
+them (why: unmeasured).
+
+Frozen on the Pixel, placed to hang-up (window 275-277 s; WhatsApp's P2 call
+was 268 s): median 5.20 s/min, 4.83-7.05; 20 of 24 under WhatsApp's 6.13
+(over: pxs2 6.36, pxs8 6.52, pxs15 6.44, pxs21 7.05). The same calls cut to
+pxe's 192 s window: median 7.44, 6.93-10.13, all 24 over 6.13
+(pixel_stuck_census_window.txt): the start freeze (~23 s) weighs more in a
+shorter window, so call length decides the verdict near the bar.
+
+On the Pixel, then: stuck 1 of 27 P2 calls (pxe2, with clicks); Linux lab
+0 of 55.
