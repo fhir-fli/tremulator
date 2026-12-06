@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The lab's mailbox server speaks plain http on the laptop
+         (lab/gate2/pixel_call.py); what it carries is already encrypted
+         (MLS). Profile builds only, which the lab installs. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

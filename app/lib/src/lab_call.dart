@@ -27,6 +27,18 @@ class LabOptions {
       ..addOption('peer', help: 'call this device name')
       ..addOption('call-s', defaultsTo: '60', help: 'how long the call lasts')
       ..addFlag('video', help: 'send this screen as the picture')
+      ..addFlag(
+        'camera',
+        help:
+            'with --video, send the front camera instead of the screen '
+            '(the Android phone in lab/gate2/pixel_call.py)',
+      )
+      ..addFlag(
+        'speaker',
+        help:
+            'play the call on the loudspeaker (Android plays a call on the '
+            'earpiece by default; Gate 1 had the field phone on speaker)',
+      )
       ..addOption(
         'video-window',
         help:
@@ -160,6 +172,12 @@ class LabOptions {
 
   /// Send a picture.
   bool get video => _a['video'] as bool;
+
+  /// Send the front camera rather than the screen.
+  bool get camera => _a['camera'] as bool;
+
+  /// Play the call on the loudspeaker.
+  bool get speaker => _a['speaker'] as bool;
 
   /// The title of the window to send as the picture, or null for the
   /// whole screen.
@@ -444,6 +462,10 @@ Future<void> _run(
   // No timeout of its own: the call's setup deadline (90 s) bounds this.
   // A 60 s one here cut setup short of it (calls11 P4-blocked).
   await call.connected;
+  if (o.speaker) {
+    await Helper.setSpeakerphoneOn(true);
+    log({'event': 'speaker-on'});
+  }
   log({
     'event': 'connected',
     'call': call.id,
@@ -581,7 +603,31 @@ Future<MediaStream?> _media(LabOptions o, LabSink log) async {
       'settings': stream.getAudioTracks().first.getSettings(),
     });
   }
-  if (o.video) {
+  if (o.video && o.camera) {
+    // W3C Media Capture and Streams: facingMode "user" is the camera
+    // facing the person. 1280x720 at 30 frames, the size the lab's Linux
+    // phones send their pattern window at (--split-screen).
+    final camera = await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {
+        'facingMode': 'user',
+        'width': 1280,
+        'height': 720,
+        'frameRate': 30,
+      },
+    });
+    log({
+      'event': 'camera-settings',
+      'settings': camera.getVideoTracks().first.getSettings(),
+    });
+    if (stream == null) {
+      stream = camera;
+    } else {
+      for (final t in camera.getVideoTracks()) {
+        await stream.addTrack(t);
+      }
+    }
+  } else if (o.video) {
     // A browser picks the screen itself (the lab starts Chrome with
     // --auto-select-desktop-capture-source) and takes standard constraints
     // (W3C Screen Capture); the Linux plugin wants the screen's id.
