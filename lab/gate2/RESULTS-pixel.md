@@ -145,6 +145,6 @@ phone's whole output and turns playback off on the phone. Test (Grey
 allowed one click): scrcpy recording, then a 15 s unshaped call with one
 click from Bob (pxa1: connected, 1 click sent). scrcpy's sound track,
 54.8 s, peaked at 0: completely silent. The call's sound is not in
-"output" on this phone (Android routes call audio past that capture), so
-nothing was silenced either: the click played on the loudspeaker.
+"output" on this phone; why is unmeasured. Whether the click still played
+aloud is Grey's to say (he was in the room).
 Recording: scratchpad only (sca.mkv), not kept.
