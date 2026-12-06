@@ -100,10 +100,29 @@ Changed from pxe1-3, all at once (not separable from these runs):
 - 265 s calls, not 180 s.
 
 Results: all 24 connected and ended by hang-up; 0 stuck (longest no-frames
-run 8 s, pxs21). 23 relayed; pxs11 went direct (Alice prflx→host, Bob
-host→prflx) though Bob's drop filter was in place: the Pixel's packets
-reached Bob from an address other than the Pixel's, so the filter missed
-them (why: unmeasured).
+run 8 s, pxs21). All 24 relayed (below): pxs11's reported route,
+prflx→host, was a mislabel.
+
+## Every Pixel call went through the relay; pxs11's "direct" was a label
+
+pixel_relay_check.py reads the relay's own log (coturn's "peer usage" bytes
+per allocation) instead of the app's route label. All 35 Pixel calls (px1,
+pxr1, pxe1-3, pxs1-24) relayed; the allocation that carried each call moved
+1.6 MB or more, the other at most 1.0 MB (pxe2 P1, 90 kB at P1's low
+rates; pxs11 3.5 kB). Results: lab/e5/pixel_relay_check.jsonl.
+
+pxs11: coturn relayed 13.2 MB for the Pixel's allocation. Bob, who shares
+the relay's Docker network, reached that allocation's address
+(172.18.0.3:30044) from his host candidate; libwebrtc learned it from the
+incoming packets and named it peer-reflexive (prflx), not relay, so the
+app's label, which reads candidate types, said direct. In the other 23 the
+media went through Bob's own allocation and the label said relay.
+
+Also from this check: px1 and pxr1, with no block, relayed too. With Bob in
+Docker the Pixel has no direct path to him at all, so on this set-up the
+`-blocked` profiles and the plain ones are the same, and a direct Pixel
+call cannot be tested (it needs Bob on an address the Pixel can reach, as
+Gate 1's hotspot gave).
 
 Frozen on the Pixel, placed to hang-up (window 275-277 s; WhatsApp's P2 call
 was 268 s): median 5.20 s/min, 4.83-7.05; 20 of 24 under WhatsApp's 6.13
