@@ -21,6 +21,15 @@ void main() {
     expect(o.fieldTrials, [trial, 'WebRTC-VideoRateControl/alr_probing:true/']);
   });
 
+  test('--hold-counts-video is off unless given', () {
+    const base = ['--server=http://s:1', '--name=bob', '--state=/s'];
+    expect(LabOptions.parse(base).holdCountsVideo, isFalse);
+    expect(
+      LabOptions.parse([...base, '--hold-counts-video']).holdCountsVideo,
+      isTrue,
+    );
+  });
+
   test('--video-max-kbps is the video top rate in bit/s; unset is null', () {
     const base = [
       '--server=http://s:1',

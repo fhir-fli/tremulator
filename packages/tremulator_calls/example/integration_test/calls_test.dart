@@ -566,6 +566,132 @@ void main() {
   );
 
   testWidgets(
+    'holdCountsVideo: through the start hold the video encoding stays '
+    'active and keeps encoding (black frames), then the picture starts; '
+    'a stop by the guard still sets it inactive, and a tap brings it back',
+    (_) async {
+      // libwebrtc counts a video stream in the most the call may use only
+      // while it is active and its encoder has produced a frame in the last
+      // 2 s (video_send_stream_impl.cc, branch-heads/7871,
+      // SignalEncoderTimedOut); a disabled track renders black frames (W3C
+      // Media Capture and Streams). So: active, and frames encoded across
+      // more than 2 s of the hold, with no video-sending event yet.
+      var slow = false;
+      final aliceCalls = Calls(
+        alice,
+        holdCountsVideo: true,
+        videoGuard: () => VideoGuard(startHold: const Duration(seconds: 8)),
+        guardEvery: const Duration(milliseconds: 200),
+        roundTrip: (_) async => slow ? 9.0 : 0.4,
+      );
+      final bobCalls = Calls(bob, videoGuard: null);
+      final screen = await navigator.mediaDevices.getDisplayMedia({
+        'video': {
+          'deviceId': {'exact': '0'},
+          'mandatory': {'frameRate': 30.0},
+        },
+        'audio': false,
+      });
+      final bobsCall = Completer<Call>();
+      bobCalls.ringing.listen((c) async {
+        await c.answer();
+        bobsCall.complete(c);
+      });
+      final call = await aliceCalls.start(conversation, media: screen);
+      await call.connected.timeout(const Duration(seconds: 30));
+      final answered = await bobsCall.future;
+      await answered.connected.timeout(const Duration(seconds: 30));
+
+      Future<num> outbound(String key) async {
+        num n = 0;
+        for (final r in await call.stats()) {
+          if (r.type == 'outbound-rtp' && r.values['kind'] == 'video') {
+            n += (r.values[key] as num?) ?? 0;
+          }
+        }
+        return n;
+      }
+
+      Future<List<bool?>> active() async => [
+        for (final s in await call.connection!.getSenders())
+          if (s.track?.kind == 'video')
+            for (final e in s.parameters.encodings ?? <RTCRtpEncoding>[])
+              e.active,
+      ];
+
+      bool started() => aliceLog.any((e) => e['event'] == 'video-sending');
+
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await active(), [true], reason: 'active in the hold');
+      final frames0 = await outbound('framesEncoded');
+      final bytes0 = await outbound('bytesSent');
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      final frames1 = await outbound('framesEncoded');
+      final bytes1 = await outbound('bytesSent');
+      expect(started(), isFalse, reason: 'still held when measured');
+      expect(frames1, greaterThan(frames0), reason: 'encoding in the hold');
+      expect(
+        await _videoFrames(answered),
+        greaterThan(0),
+        reason: 'the black frames reach Bob',
+      );
+
+      await _until(started);
+      expect(
+        aliceLog.where((e) => e['event'] == 'video-sending').single,
+        allOf(containsPair('sending', true), containsPair('by', 'guard')),
+      );
+      final bytes2 = await outbound('bytesSent');
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      final bytes3 = await outbound('bytesSent');
+      // ignore: avoid_print
+      print(
+        'holdCountsVideo bytes in 3.5 s: hold ${bytes1 - bytes0}, '
+        'after start ${bytes3 - bytes2}; frames in hold ${frames1 - frames0}',
+      );
+      expect(await active(), [true], reason: 'active once started');
+      // Black frames cost less than the picture: 5,484 bytes against
+      // 14,281 over 3.5 s on the test's screen (lab/e5/hcv_calls_test.log).
+      expect(
+        bytes1 - bytes0,
+        lessThan(bytes3 - bytes2),
+        reason: 'black frames in the hold',
+      );
+
+      slow = true;
+      await _until(
+        () =>
+            aliceLog.lastWhere(
+              (e) => e['event'] == 'video-sending',
+            )['sending'] ==
+            false,
+      );
+      expect(await active(), [false], reason: 'inactive after a stop');
+
+      slow = false;
+      await call.retryVideo();
+      expect(await active(), [true], reason: 'active after a tap');
+      final frames = await _videoFrames(answered);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(
+        await _videoFrames(answered),
+        greaterThan(frames),
+        reason: 'video back',
+      );
+      expect(
+        aliceLog.where((e) => e['event'] == 'video-guard-failed'),
+        isEmpty,
+      );
+
+      await aliceCalls.close();
+      await bobCalls.close();
+      for (final t in screen.getTracks()) {
+        await t.stop();
+      }
+    },
+  );
+
+  testWidgets(
     'video that is not sent sends no packets at all, padding included, '
     'before it starts and after it stops',
     (_) async {

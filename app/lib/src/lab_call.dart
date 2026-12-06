@@ -85,6 +85,12 @@ class LabOptions {
             "unset keeps libwebrtc's own",
       )
       ..addFlag(
+        'hold-counts-video',
+        help:
+            "through the guard's start hold, send black frames instead of "
+            'no video, so libwebrtc counts the video (Calls.holdCountsVideo)',
+      )
+      ..addFlag(
         'default-field-trials',
         defaultsTo: true,
         help:
@@ -220,6 +226,9 @@ class LabOptions {
     final v = _a['video-max-kbps'] as String?;
     return v == null ? null : int.parse(v) * 1000;
   }
+
+  /// Whether the guard's start hold sends black frames (Calls.holdCountsVideo).
+  bool get holdCountsVideo => _a['hold-counts-video'] as bool;
 
   /// libwebrtc's log level for `<out>.webrtc.jsonl`, or null for none.
   String? get webrtcLog => _a['webrtc-log'] as String?;
@@ -388,6 +397,7 @@ Future<void> _run(
     'suspend-video': o.suspendVideo,
     'video-min-bitrate': o.videoMinBitrate,
     'video-max-bitrate': o.videoMaxBitrate,
+    'hold-counts-video': o.holdCountsVideo,
     'webrtc-field-trials': o.fieldTrials,
     'plant-changed-fingerprint': o.plantChangedFingerprint,
   });
@@ -408,6 +418,7 @@ Future<void> _run(
     suspendVideoBelowMinimum: o.suspendVideo,
     videoMinBitrate: o.videoMinBitrate,
     videoMaxBitrate: o.videoMaxBitrate,
+    holdCountsVideo: o.holdCountsVideo,
     // ignore: invalid_use_of_visible_for_testing_member, the lab's planted defect is a test; the hook exists for it.
     alterRemoteSdp: o.plantChangedFingerprint ? _changeFingerprint : null,
     report: log.call,

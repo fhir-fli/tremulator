@@ -50,6 +50,7 @@ class Calls {
     this.suspendVideoBelowMinimum = true,
     this.videoMinBitrate,
     this.videoMaxBitrate,
+    this.holdCountsVideo = false,
     this.videoGuard = VideoGuard.new,
     this.guardEvery = const Duration(seconds: 1),
     this.heldAfter = const Duration(seconds: 3),
@@ -179,6 +180,25 @@ class Calls {
   /// 54,400 included ("total_requested_max_bitrate", vlbb6). The lab tests
   /// a cap set from the start (lab/e5/RESULTS-stuck-video.md).
   final int? videoMaxBitrate;
+
+  /// Whether, while the [videoGuard] holds video back at the start of a
+  /// call, each video encoding stays active with the track disabled (W3C
+  /// Media Capture and Streams: a disabled video track renders black
+  /// frames) instead of each encoding being set inactive. libwebrtc counts a
+  /// video stream in the most the call may use only while the stream is
+  /// active and its encoder has produced a frame in the last 2 s
+  /// (video_send_stream_impl.cc, branch-heads/7871, StartupVideoSendStream
+  /// and SignalEncoderTimedOut), and caps every speed test it sends at twice
+  /// that most (probe_controller.cc). With video inactive the most is
+  /// sound's 54,400 bit/s, and the speed test libwebrtc sends after a drop
+  /// in its estimate during the hold was capped at 108,800: in 8 of 48 lab
+  /// calls it measured about 85 kbit/s and video then started on too low an
+  /// estimate in 7 (lab/e5/RESULTS-stuck-video.md). A stop by the guard
+  /// after the start, or at the start on a weak link, still sets the
+  /// encodings inactive. The cost: black frames, and libwebrtc's padding
+  /// up to the video's lowest rate, during the hold. Off by default; the
+  /// lab tests it.
+  final bool holdCountsVideo;
 
   /// Makes the guard that stops this phone's video when the link cannot
   /// carry it (one per call); null sends video whatever the link.
@@ -525,7 +545,15 @@ class Call {
           continue;
         }
         _videoSenders.add(sender);
-        if (guarded) {
+        if (guarded && _calls.holdCountsVideo) {
+          // Sound first, with the video's frames black and still sent, so
+          // libwebrtc counts the video (Calls.holdCountsVideo).
+          // flutter_webrtc's setter sends mediaStreamTrackSetEnable and
+          // does not wait; the platform channel keeps it before the
+          // setParameters below.
+          t.enabled = false;
+          await _setVideoActive(pc, sender, true, _calls);
+        } else if (guarded) {
           // Sound first: the video is held back until the guard starts it
           // (VideoGuard.startSending). The sender, its track, and the video
           // in the offer or answer, stay.
@@ -1234,6 +1262,11 @@ class Call {
   Future<void> _sendVideo(bool sending, double? rtt, String by) =>
       _videoSends = _videoSends.then((_) async {
         for (final sender in _videoSenders) {
+          final track = sender.track;
+          if (sending && _calls.holdCountsVideo && track != null) {
+            // Frames again after the hold's black ones.
+            track.enabled = true;
+          }
           await _setVideoActive(_pc!, sender, sending, _calls);
         }
         _calls.report({

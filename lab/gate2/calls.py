@@ -179,6 +179,13 @@ if opus["video-min-kbps"] is not None:
 opus["video-max-kbps"] = argval("--video-max-kbps", None)
 if opus["video-max-kbps"] is not None:
     opus_args += f"--video-max-kbps {opus['video-max-kbps']} "
+# `--hold-counts-video`: through the guard's start hold the video sends
+# black frames instead of nothing, so libwebrtc counts it in the most the
+# call may use (Calls.holdCountsVideo; lab/e5/RESULTS-stuck-video.md, the
+# late-start test). Both phones pass it; only the sender's matters.
+opus["hold-counts-video"] = "--hold-counts-video" in sys.argv
+if opus["hold-counts-video"]:
+    opus_args += "--hold-counts-video "
 # `--webrtc-field-trial T` (repeatable): a whole libwebrtc field trial,
 # "Key/Value/", given to WebRTC.initialize on both phones (E5g:
 # WebRTC-Bwe-LossBasedBweV2/PaddingDuration:0ms/, lab/e5/PADDING.md).
