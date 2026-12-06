@@ -264,3 +264,11 @@ estimate when libwebrtc first counted video: scs20 was 300,000 then and
 The P1 and P3 cost check planned for the option was not run: with P2
 worse on every count, its cost elsewhere decides nothing. The option stays
 in Calls, off, for reproduction.
+
+### Closed (Grey, 2026-12-05)
+
+Late-start work on P2 closed on the shipped settings: 0 of 55 calls stuck,
+5 of 48 started video after 13 s (late_start.py), P2 passes against
+WhatsApp (RESULTS-video-start.md). Open from this file: the lab server
+image builds FROM fhirant:latest, now an empty base, so runs use
+--keep-server until Dockerfile.server is fixed.
