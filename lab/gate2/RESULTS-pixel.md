@@ -1,0 +1,65 @@
+# The app on a real phone: Pixel 7 as the field phone (2026-12-05/06)
+
+Gate 2 order step 4 (docs/GATE2-CALLS-PLAN.md), on Grey's Pixel 7 (Android
+17; the OnePlus was in use). Script: pixel_call.py; batch: pixel_e5.sh;
+raw: results/px1, px1-plant, pxv, pxe1-3.
+
+## Set-up, and where it differs from Gate 1
+
+- Pixel = Alice, the field phone: front camera (pointed at the ceiling),
+  microphone, loudspeaker. Bob = the lab's Linux app in Docker on the
+  laptop, sending his moving pattern. Server and relay in Docker too,
+  ports published on the laptop.
+- Only the Pixel's traffic is shaped, both ways, on the laptop, with Gate
+  1's numbers. Gate 1's Android was on the laptop's own hotspot; the laptop
+  has no Ethernet now, so the hotspot would cut its only uplink. The Pixel
+  stays on the home Wi-Fi and the laptop shapes packets to and from its
+  address (one more radio hop). Checked with pings (results/pxv.jsonl):
+  unshaped 60-74 ms; P2 229 (profile +200), P1 517 (+400), P3 764 (+700).
+- Relay forced (`-blocked`), as E5 matched's video rows: Bob drops what
+  arrives from the Pixel's address. Every call reported host→relay.
+- The Pixel's screen is recorded with Android's screenrecord. scrcpy 4.0,
+  which Gate 1 used, segfaults on this phone whatever the options, and
+  screenrecord has no sound: Bob's clicks were sent but NOT timed at the
+  Pixel. Voice delay on the real phone is unmeasured.
+- Frozen video: Gate 1's freezedetect (n=-60dB, d=0.5) on the band of the
+  Pixel's screen that shows Bob's picture, call placed to hang-up, the
+  window WhatsApp's numbers were recomputed over. Bob's view of the Pixel
+  is recorded but not a measure: the camera films a still ceiling.
+
+## Proof first
+
+- px1 (no shaping, 60 s): connected, Bob's pattern on the Pixel (960x540
+  decoded, 1,344 frames), the Pixel's camera on Bob (1280x720, 1,178).
+- px1-plant: the Pixel reads Bob's description with one fingerprint digit
+  changed: "connection failed", both phones end as failed, no media.
+
+## Nine calls, 3 minutes, relayed (pxe1-3)
+
+| | call 1 | call 2 | call 3 | WhatsApp | Linux lab (e5def) |
+|---|---|---|---|---|---|
+| P2 frozen s/min | 7.80 | 59.85 | 7.56 | 6.13 | 6.53, 4.93, 4.80 |
+| P3 frozen s/min | 29.39 | 8.68 | 8.45 | 6.93 | 5.42, 5.40, 6.03 |
+| P1 | video off, said so | same | same | 14.14 | video off |
+| connect s (P2, P3, P1) | 12.1, 14.6, 16.0 | 12.1, 13.2, 16.3 | 11.9, 14.0, 16.5 | no number | |
+
+All 9 connected and ended by hang-up. On P1 the guard stopped video on
+both phones (6-10 s after connect) and the Pixel showed "Their video is
+off: weak connection. Sound continues." (still at 90 s, pxe1 P1).
+
+P2 and P3 fail against WhatsApp on every call, including the good ones
+(7.56-8.68). Two calls were far worse, both Bob's video toward the Pixel
+held back by Bob's libwebrtc:
+- pxe2 P2: stuck all call. Bob's estimate fixed at 104,168 bit/s from
+  about 12 s to the end; video paused just after it started and never
+  resumed (13 frames reached the Pixel). The e5mlP2r2 shape, seen 0 of 55
+  times between two Linux phones on the shipped settings.
+- pxe1 P3: Bob's video held 80 s after the start, then flowed.
+What differs from the Linux lab: the receiver is Android's libwebrtc (its
+feedback drives Bob's estimate), and the Wi-Fi hop. Which one causes it is
+unmeasured.
+
+Not done here: voice delay (above); P4's outage and P5/P0 (P5 and P0 need
+the phone cut off from the internet, which the home Wi-Fi cannot do
+without cutting the laptop's too); the Pixel as the caller's camera
+picture quality.

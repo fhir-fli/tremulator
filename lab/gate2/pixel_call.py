@@ -63,7 +63,9 @@ SRV, TURN, BOB = "g2c-srv", "g2c-turn", "g2c-bob"
 WIFI = "wlp2s0"
 IFB = "ifb1"  # not shape.sh's ifb0
 TURN_PORT = 3478
-RELAY_PORTS = (49152, 49199)
+# Outside Linux's ephemeral range (32768-60999 here): 49152-49199 collided
+# with a port the laptop already held (pxe1 P1-blocked, 49167/udp).
+RELAY_PORTS = (30000, 30047)
 SCREEN = "2560x720"
 PATTERN_X = 1280
 ALICE_CROP = "1080:600:0:900"
@@ -89,7 +91,11 @@ if base != "none" and base not in ("P1", "P2", "P3"):
 outroot = os.path.join(HERE, "results", label)
 host_d = os.path.join(outroot, profile)
 d = f"/out/{profile}"
-os.makedirs(host_d, exist_ok=True)
+if os.path.exists(host_d):
+    # A call that ended before its summary line: kept aside, never mixed
+    # with the new one's files.
+    os.rename(host_d, f"{host_d}-incomplete-{time.strftime('%Y%m%d%H%M%S')}")
+os.makedirs(host_d)
 summary = open(os.path.join(HERE, "results", f"{label}.jsonl"), "a")
 
 
@@ -294,11 +300,19 @@ def main():
     if base != "none":
         rate, rtt, loss, _internal = PROFILES[base]
         netem = shape(phone, rate, rtt, loss)
+    block = None
     if blocked:
-        for chain, flag in (("OUTPUT", "-d"), ("INPUT", "-s")):
-            r = dx(BOB, "iptables", "-A", chain, flag, phone, "-j", "DROP", user="0")
+        # calls.py block_direct's way (the phone image has no iptables): Bob
+        # silently drops what arrives from the Pixel's address, as a NAT or
+        # firewall between them would; the relay's packets come from its
+        # own address and pass. The proof is the route each phone reports.
+        for cmd in (["tc", "qdisc", "add", "dev", "eth0", "handle", "ffff:", "ingress"],
+                    ["tc", "filter", "add", "dev", "eth0", "parent", "ffff:", "protocol", "ip", "prio", "1",
+                     "u32", "match", "ip", "src", f"{phone}/32", "action", "drop"]):
+            r = dx(BOB, *cmd, user="0")
             if r.returncode:
-                raise RuntimeError(f"block: {r.stderr}")
+                raise RuntimeError(f"block: {' '.join(cmd)}: {r.stderr.strip()}")
+        block = dx(BOB, "tc", "filter", "show", "dev", "eth0", "ingress", user="0").stdout.count("drop")
     start_server(SRV, profile, port)
     turn_ip = start_relay(laptop)
     dx(BOB, "sh", "-c", f"rm -rf /tmp/state; mkdir -p /tmp/state {d}")
@@ -402,7 +416,7 @@ def main():
     start_file = os.path.join(host_d, "alice_record.start")
     rec_start = float(open(start_file).read()) - offset if os.path.exists(start_file) else None
     turn_log = os.path.join(host_d, "turn.log")
-    log({"profile": profile, "phone": phone, "laptop": laptop, "netem_each_way": netem, "blocked": blocked,
+    log({"profile": profile, "phone": phone, "laptop": laptop, "netem_each_way": netem, "blocked": blocked, "bob_drop_filters": block,
          "planted_changed_fingerprint": plant, "clock_offset_s": offset, "clock_offset_rtt_s": offset_rtt,
          "alice_wall_s": alice_wall, "clicks_sent": clicks if connected else 0,
          "relay_allocations": open(turn_log, errors="replace").read().count("ALLOCATE processed, success")
