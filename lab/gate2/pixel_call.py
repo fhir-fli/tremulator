@@ -27,7 +27,7 @@ matched (--clicks-from bob).
         [--serial 29081FDH2000E6] [--webrtc-log info]
     python3 lab/gate2/pixel_call.py --label pxv --profile P2 --validate
 (`--validate`: pings to the Pixel unshaped, shaped, unshaped; no call.)
-(`--earpiece`: the Pixel plays the call on its earpiece, not its loudspeaker.)
+(`--no-clicks`: Bob plays no click track; the call carries silence.)
 
 `--profile`: none, P1, P2, P3 (labkit.PROFILES numbers), each optionally
 `-blocked` (Bob drops packets to and from the Pixel's address, so the call
@@ -83,10 +83,13 @@ call_s = int(arg("--call-s", "60"))
 serial = arg("--serial", "29081FDH2000E6")
 webrtc_log = arg("--webrtc-log")
 plant = "--plant-changed-fingerprint" in sys.argv
-# The call on the earpiece, not the loudspeaker (Grey 2026-12-06: Bob's clicks
-# beeped through the room). Nothing measured hears them: screenrecord records
-# no sound. What each phone sends over the network is the same.
-earpiece = "--earpiece" in sys.argv
+# No clicks from Bob (Grey 2026-12-06: they beeped through the room). The
+# Pixel plays the call on its loudspeaker whatever the app asks: the plugin
+# prefers the loudspeaker to the earpiece (third_party/flutter_webrtc
+# AudioSwitchManager.java, lines 136-140), so --earpiece was dropped. Nothing
+# measured hears the clicks (screenrecord records no sound); Bob then sends
+# silence, not clicks, the one difference from the lab's census.
+no_clicks = "--no-clicks" in sys.argv
 if not label:
     raise SystemExit(__doc__)
 base = profile.removesuffix("-blocked")
@@ -352,7 +355,7 @@ def main():
     time.sleep(2)
     args = ["--lab", "--server", f"http://{laptop}:{port}", "--name", "alice", "--state", "{files}/state",
             "--out", "{files}/alice.jsonl", "--peer", "bob", "--video", "--camera", "--audio",
-            *([] if earpiece else ["--speaker"]), "--turn", f"turn:{laptop}:{TURN_PORT}?transport=udp", "--turn-user", "lab",
+            "--speaker", "--turn", f"turn:{laptop}:{TURN_PORT}?transport=udp", "--turn-user", "lab",
             "--turn-pass", "lab", "--call-s", str(call_s)]
     if webrtc_log:
         args += ["--webrtc-log", webrtc_log]
@@ -371,7 +374,7 @@ def main():
             break
         time.sleep(1)
     clicks = 0
-    if connected:
+    if connected and not no_clicks:
         clicks = max(1, call_s // 10 - 1)
         call_track(os.path.join(host_d, "click_track.wav"), clicks)
         sh(["docker", "exec", "-d", BOB, "sh", "-c", f"paplay --device=mic {d}/click_track.wav > {d}/click.log 2>&1"])
@@ -421,7 +424,7 @@ def main():
     start_file = os.path.join(host_d, "alice_record.start")
     rec_start = float(open(start_file).read()) - offset if os.path.exists(start_file) else None
     turn_log = os.path.join(host_d, "turn.log")
-    log({"profile": profile, "phone": phone, "laptop": laptop, "netem_each_way": netem, "blocked": blocked, "earpiece": earpiece, "bob_drop_filters": block,
+    log({"profile": profile, "phone": phone, "laptop": laptop, "netem_each_way": netem, "blocked": blocked, "no_clicks": no_clicks, "bob_drop_filters": block,
          "planted_changed_fingerprint": plant, "clock_offset_s": offset, "clock_offset_rtt_s": offset_rtt,
          "alice_wall_s": alice_wall, "clicks_sent": clicks if connected else 0,
          "relay_allocations": open(turn_log, errors="replace").read().count("ALLOCATE processed, success")
