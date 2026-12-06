@@ -18,12 +18,15 @@ published), the relay (coturn in the phone image; 3478 and its relay ports
 published, telling clients the laptop's address), Bob (split screen: his
 moving pattern on the right half, sent as his picture; the app on the left,
 recorded: what arrived from the Pixel). The Pixel's own screen and sound
-are recorded with scrcpy over USB (what arrived from Bob). Bob plays the
+are recorded by Android's screenrecord over USB (what arrived from Bob;
+no sound: scrcpy, which records sound, crashes on this phone). Bob plays the
 coded click track into his microphone once the Pixel connects, as in E5
 matched (--clicks-from bob).
 
     python3 lab/gate2/pixel_call.py --label px1 --profile none [--call-s 60]
         [--serial 29081FDH2000E6] [--webrtc-log info]
+    python3 lab/gate2/pixel_call.py --label pxv --profile P2 --validate
+(`--validate`: pings to the Pixel unshaped, shaped, unshaped; no call.)
 
 `--profile`: none, P1, P2, P3 (labkit.PROFILES numbers), each optionally
 `-blocked` (Bob drops packets to and from the Pixel's address, so the call
@@ -63,6 +66,7 @@ TURN_PORT = 3478
 RELAY_PORTS = (49152, 49199)
 SCREEN = "2560x720"
 PATTERN_X = 1280
+ALICE_CROP = "1080:600:0:900"
 PATTERN_BOB = "testsrc2=size=1280x720:rate=30,hue=h=180"
 
 
@@ -255,9 +259,32 @@ def frozen(mp4, start_wall, t0, t1, crop=None):
             "frozen_s_per_min": round(total / (b - a) * 60, 2) if b > a else None}
 
 
+def validate(phone):
+    """The instrument under a known condition: 20 pings from the laptop to
+    the Pixel with no shaping, then with the profile's (expect about the
+    profile's round trip more, and its loss each way), then none again."""
+    def ping():
+        out = sh(["ping", "-c", "20", "-i", "0.5", "-W", "3", phone], timeout=120).stdout
+        m = re.search(r"(\d+)% packet loss.*?(?:= [\d.]+/([\d.]+)/)?", out, re.S)
+        rtt = re.search(r"= [\d.]+/([\d.]+)/", out)
+        return {"loss_pct": int(m.group(1)) if m else None, "avg_rtt_ms": float(rtt.group(1)) if rtt else None}
+    unshape()
+    before = ping()
+    rate, rtt, loss, _internal = PROFILES[base]
+    netem = shape(phone, rate, rtt, loss)
+    shaped = ping()
+    unshape()
+    after = ping()
+    log({"validate": profile, "phone": phone, "netem_each_way": netem, "profile_rtt_ms": rtt,
+         "profile_loss_pct_each_way": loss, "unshaped": before, "shaped": shaped, "unshaped_after": after})
+
+
 def main():
     laptop = address(sh(["ip", "-4", "addr", "show", WIFI]).stdout)
     phone = address(adb("shell", "ip -4 addr show wlan0").stdout)
+    if "--validate" in sys.argv:
+        validate(phone)
+        return
     if adb("shell", "settings get global mobile_data").stdout.strip() != "0":
         raise RuntimeError("the Pixel's mobile data is on: it could leave the shaped path")
     offset, offset_rtt = clock_offset()
@@ -290,28 +317,20 @@ def main():
         f"date -u +%Y-%m-%dT%H:%M:%S.%NZ > {d}/bob_record.start; exec ffmpeg -y -loglevel error "
         f"-f x11grab -framerate 30 -video_size 1280x720 -i :0 -t {rec_s} -c:v libx264 "
         f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/bob_screen.mp4 > {d}/bob_record.log 2>&1"])
-    # The Pixel: fresh state, its screen and sound recorded from before the
-    # call. scrcpy's start is stamped by the laptop when scrcpy says the
-    # recording started.
-    adb("shell", f"am force-stop {PKG}; rm -rf {FILES}/state {FILES}/alice.jsonl {FILES}/alice.jsonl.webrtc.jsonl")
-    mkv = os.path.join(host_d, "alice_screen.mkv")
-    scr_log = open(os.path.join(host_d, "alice_scrcpy.log"), "w")
-    scr = subprocess.Popen(["scrcpy", "-s", serial, "--no-playback", "--no-window", "--record", mkv,
-                            "--time-limit", str(rec_s), "-V", "info"],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    scr_start = None
-    t_end = time.time() + 30
-    while time.time() < t_end:
-        line = scr.stdout.readline()
-        if not line:
-            break
-        scr_log.write(f"{time.time():.4f} {line}")
-        scr_log.flush()
-        if "Recording started" in line:
-            scr_start = time.time()
-            break
-    if scr_start is None:
-        raise RuntimeError("scrcpy never said the recording started")
+    # The Pixel: fresh state, and its screen recorded from before the call
+    # by Android's own screenrecord (scrcpy 4.0, which Gate 1 used on the
+    # OnePlus, segfaults on this Pixel with Android 17 whatever the options,
+    # 2026-12-05). screenrecord has no sound, so Bob's clicks are not timed
+    # at the Pixel. Its start is stamped on the Pixel's clock just before it
+    # starts.
+    adb("shell", f"am force-stop {PKG}; rm -rf {FILES}/state {FILES}/alice.jsonl "
+                 f"{FILES}/alice.jsonl.webrtc.jsonl {FILES}/alice_screen.mp4 {FILES}/alice_record.start")
+    mp4 = os.path.join(host_d, "alice_screen.mp4")
+    scr_log = open(os.path.join(host_d, "alice_screenrecord.log"), "w")
+    scr = subprocess.Popen(["adb", "-s", serial, "shell",
+                            f"date +%s.%N > {FILES}/alice_record.start; exec screenrecord --time-limit 0 "
+                            f"{FILES}/alice_screen.mp4"], stdout=scr_log, stderr=subprocess.STDOUT)
+    time.sleep(2)
     args = ["--lab", "--server", f"http://{laptop}:{port}", "--name", "alice", "--state", "{files}/state",
             "--out", "{files}/alice.jsonl", "--peer", "bob", "--video", "--camera", "--audio",
             "--speaker", "--turn", f"turn:{laptop}:{TURN_PORT}?transport=udp", "--turn-user", "lab",
@@ -344,10 +363,9 @@ def main():
         time.sleep(1)
     alice_wall = round(time.time() - t_launch, 1)
     time.sleep(3)
-    scr.terminate()
+    adb("shell", "pkill -INT screenrecord")
     try:
-        rest, _ = scr.communicate(timeout=30)
-        scr_log.write(rest or "")
+        scr.wait(timeout=30)
     except subprocess.TimeoutExpired:
         scr.kill()
     scr_log.close()
@@ -357,7 +375,7 @@ def main():
             break
         time.sleep(1)
     dx(BOB, "sh", "-c", "pkill -INT ffmpeg; true")
-    for name in ("alice.jsonl", "alice.jsonl.webrtc.jsonl"):
+    for name in ("alice.jsonl", "alice.jsonl.webrtc.jsonl", "alice_screen.mp4", "alice_record.start"):
         adb("pull", f"{FILES}/{name}", os.path.join(host_d, name), timeout=120)
     stop_server(SRV, profile, port)
     dx(TURN, "sh", "-c", f"kill -INT $(cat {d}/turn.pid); true")
@@ -379,8 +397,10 @@ def main():
         return None if t is None else t - shift
 
     # The Pixel's times are on its clock; less the offset they are the
-    # laptop's, as scrcpy's stamp and Bob's are.
+    # laptop's, as Bob's are.
     placed, hung = first("alice", "call-started", offset), first("alice", "call-ended", offset)
+    start_file = os.path.join(host_d, "alice_record.start")
+    rec_start = float(open(start_file).read()) - offset if os.path.exists(start_file) else None
     turn_log = os.path.join(host_d, "turn.log")
     log({"profile": profile, "phone": phone, "laptop": laptop, "netem_each_way": netem, "blocked": blocked,
          "planted_changed_fingerprint": plant, "clock_offset_s": offset, "clock_offset_rtt_s": offset_rtt,
@@ -388,7 +408,10 @@ def main():
          "relay_allocations": open(turn_log, errors="replace").read().count("ALLOCATE processed, success")
          if os.path.exists(turn_log) else None,
          "alice": phones.get("alice"), "bob": phones.get("bob"),
-         "frozen_alice_view_placed_to_hangup": frozen(mkv, scr_start, placed, hung),
+         # Only the picture's band: the status bar's clock and icons move
+         # (px1: Bob's 16:9 picture fills y 888-1504 of the 1080x2400
+         # portrait screen; this crop lies inside it).
+         "frozen_alice_view_placed_to_hangup": frozen(mp4, rec_start, placed, hung, crop=ALICE_CROP),
          "frozen_bob_view_placed_to_hangup": frozen(
              os.path.join(host_d, "bob_screen.mp4"),
              utc(open(os.path.join(host_d, "bob_record.start")).read()) if os.path.exists(

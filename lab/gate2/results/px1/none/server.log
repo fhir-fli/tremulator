@@ -1,29 +1,148 @@
-{"timestamp":"2026-12-06T04:11:10.809147","level":"INFO","message":"FHIRANT_JWT_SECRET not set; using a generated secret persisted at /data/none/.jwt_secret. Never give two servers the same secret.","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:10.809319","level":"WARNING","message":"Using the publicly known default encryption key (--allow-public-key). Set FHIRANT_ENCRYPTION_KEY for any real deployment.","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:10.809336","level":"INFO","message":"Initializing database at /data/none","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.520988","level":"INFO","message":"Database initialized successfully","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.521116","level":"INFO","message":"Loading FHIR R4 spec canonical resources from /data/empty-spec","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.521458","level":"INFO","message":"Spec resources already loaded (0 files), skipping","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.521533","level":"WARNING","message":"Dev mode enabled — authentication is disabled. Do not use in production.","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.522603","level":"INFO","message":"Server started at http://0.0.0.0:8086","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.522628","level":"WARNING","message":"WARNING: Dev mode enabled — authentication is disabled","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.522659","level":"INFO","message":"HTTP server running on port 8086","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:11.522670","level":"INFO","message":"Server running. Press Ctrl+C to stop.","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:13.790973","level":"INFO","message":"GET /health - 200 (0ms) from 127.0.0.1","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:13.839679","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:13.912425","level":"INFO","message":"GET /Device?_summary=[redacted]&_format=[redacted] - 200 (73ms) from 127.0.0.1","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.246788","level":"INFO","message":"Resource of type Device saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.247020","level":"INFO","message":"POST /Device?_format=[redacted] - 201 (10ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.446432","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.446904","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.460456","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.460656","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.471228","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.471527","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.484028","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.484584","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (11ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.495583","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.495729","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.532403","level":"INFO","message":"Resource of type Subscription saved successfully with ID: {id}","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.533996","level":"INFO","message":"POST /Subscription?_format=[redacted] - 201 (27ms) from 172.18.0.4","error":null,"stackTrace":null}
-{"timestamp":"2026-12-06T04:11:15.541405","level":"INFO","message":"Websocket bound 80a6f124-68c9-408c-a874-3a88de63ad85","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:17.458326","level":"INFO","message":"FHIRANT_JWT_SECRET not set; using a generated secret persisted at /data/none/.jwt_secret. Never give two servers the same secret.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:17.458554","level":"WARNING","message":"Using the publicly known default encryption key (--allow-public-key). Set FHIRANT_ENCRYPTION_KEY for any real deployment.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:17.458578","level":"INFO","message":"Initializing database at /data/none","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.111","level":"INFO","message":"Database initialized successfully","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.111364","level":"INFO","message":"Loading FHIR R4 spec canonical resources from /data/empty-spec","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.111601","level":"INFO","message":"Spec resources already loaded (0 files), skipping","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.111673","level":"WARNING","message":"Dev mode enabled — authentication is disabled. Do not use in production.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.112552","level":"INFO","message":"Server started at http://0.0.0.0:8086","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.112583","level":"WARNING","message":"WARNING: Dev mode enabled — authentication is disabled","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.112601","level":"INFO","message":"HTTP server running on port 8086","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:18.112611","level":"INFO","message":"Server running. Press Ctrl+C to stop.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:20.426923","level":"INFO","message":"GET /health - 200 (0ms) from 127.0.0.1","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:20.485612","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:20.551155","level":"INFO","message":"GET /Device?_summary=[redacted]&_format=[redacted] - 200 (65ms) from 127.0.0.1","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:21.883859","level":"INFO","message":"Resource of type Device saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:21.884145","level":"INFO","message":"POST /Device?_format=[redacted] - 201 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.068785","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.069403","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (11ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.082368","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.082816","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.093842","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.094","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (8ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.104929","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.105157","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.115346","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.115519","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (8ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.132901","level":"INFO","message":"Resource of type Subscription saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.133051","level":"INFO","message":"POST /Subscription?_format=[redacted] - 201 (8ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:22.145660","level":"INFO","message":"Websocket bound 171e7db3-2b88-49ed-9380-ab5374deb31e","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.756330","level":"INFO","message":"Resource of type Device saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.756660","level":"INFO","message":"POST /Device?_format=[redacted] - 201 (19ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.823614","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.823907","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.861095","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.861375","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.882435","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.882994","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.900427","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.900741","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.921982","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.922310","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (10ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.946433","level":"INFO","message":"Resource of type Subscription saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.946632","level":"INFO","message":"POST /Subscription?_format=[redacted] - 201 (8ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:26.974873","level":"INFO","message":"Websocket bound 8210d9b7-8b19-43c0-9f0f-8c49ee14b466","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.479046","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.479843","level":"INFO","message":"Successfully fetched 1 resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.480021","level":"INFO","message":"GET /Device?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.490275","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.492366","level":"INFO","message":"Successfully fetched 5 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.492676","level":"INFO","message":"GET /Communication?sender=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (2ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.526085","level":"INFO","message":"Resource of type Communication with ID: {id} deleted successfully.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.526487","level":"INFO","message":"DELETE /Communication/{id}?_format=[redacted] - 204 (19ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.557690","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.558020","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (11ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.561880","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.563408","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.563623","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.596158","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.596563","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (16ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.631394","level":"INFO","message":"Resource of type Communication with ID: {id} deleted successfully.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.631792","level":"INFO","message":"DELETE /Communication/{id}?_format=[redacted] - 204 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.636216","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.637055","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.637382","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.643877","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.645375","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.645705","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (2ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.647484","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.648902","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.649093","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.652212","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.652828","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.653039","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (0ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.658286","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.658755","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:27.658895","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (0ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.767795","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.768741","level":"INFO","message":"Successfully fetched 1 resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.768955","level":"INFO","message":"GET /Device?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.809327","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.809779","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (19ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.812959","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.814174","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.814435","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.869118","level":"INFO","message":"Resource of type Communication with ID: {id} deleted successfully.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:32.869295","level":"INFO","message":"DELETE /Communication/{id}?_format=[redacted] - 204 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.197591","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.198390","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.198621","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.267426","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.268621","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:33.268890","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.341527","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.342439","level":"INFO","message":"Successfully fetched 1 resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.342586","level":"INFO","message":"GET /Device?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.352857","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.353621","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (9ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.412343","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.415608","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.415900","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (3ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.479321","level":"INFO","message":"Resource of type Communication with ID: {id} deleted successfully.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.479499","level":"INFO","message":"DELETE /Communication/{id}?_format=[redacted] - 204 (9ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.492368","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.493179","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.493402","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.512222","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.512938","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:32:36.513158","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.687732","level":"INFO","message":"Resource of type Communication saved successfully with ID: {id}","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.687988","level":"INFO","message":"POST /Communication?_format=[redacted] - 201 (11ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.966502","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.967997","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.968144","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.984512","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.985319","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:36.985476","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.005124","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.006700","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.007106","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (2ms) from 192.168.8.224","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.154088","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.155276","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.155453","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.211173","level":"INFO","message":"Resource of type Communication with ID: {id} deleted successfully.","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.211347","level":"INFO","message":"DELETE /Communication/{id}?_format=[redacted] - 204 (10ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.214986","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.215627","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.215833","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (0ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.220153","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.240322","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:37.240539","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (20ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.696990","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.699376","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.699715","level":"INFO","message":"GET /Communication?recipient=[redacted]&status=[redacted]&category=[redacted]&_sort=[redacted]&_count=[redacted]&_format=[redacted] - 200 (2ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.703200","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.704128","level":"INFO","message":"Successfully fetched 1 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.704394","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.709814","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.710625","level":"INFO","message":"Successfully fetched 0 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:41.710898","level":"INFO","message":"GET /Communication?identifier=[redacted]&_count=[redacted]&_format=[redacted] - 200 (1ms) from 172.18.0.4","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.643192","level":"INFO","message":"Fetching resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.644059","level":"INFO","message":"Successfully fetched 10 resources of type: Communication","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.644346","level":"INFO","message":"GET /Communication?_count=[redacted]&_format=[redacted] - 200 (1ms) from 127.0.0.1","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.699383","level":"INFO","message":"Fetching resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.699868","level":"INFO","message":"Successfully fetched 2 resources of type: Device","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.700045","level":"INFO","message":"GET /Device?_count=[redacted]&_format=[redacted] - 200 (0ms) from 127.0.0.1","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.756987","level":"INFO","message":"Shutting down server...","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.766026","level":"INFO","message":"Server stopped","error":null,"stackTrace":null}
+{"timestamp":"2026-12-06T04:33:43.777312","level":"INFO","message":"Server stopped successfully","error":null,"stackTrace":null}
