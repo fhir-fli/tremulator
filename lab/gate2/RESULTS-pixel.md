@@ -63,3 +63,21 @@ Not done here: voice delay (above); P4's outage and P5/P0 (P5 and P0 need
 the phone cut off from the internet, which the home Wi-Fi cannot do
 without cutting the laptop's too); the Pixel as the caller's camera
 picture quality.
+
+## Why pxe2 P2 stuck (Bob's libwebrtc log at info)
+
+Video started 15.5 s after Bob's log began; 0.5 s later Bob's estimate was
+62,808 bit/s and libwebrtc paused the video ("Pausing observer ... current
+estimate of 62808"). A drop probe went at 225,415, loss-based v2 held the
+estimate at 54-99k for 10 s, then the estimate settled at 104,168 and
+stayed there to the end: 1.5 x 62.8k + 10k, the cap on the delay-based
+estimate while only sound flows (aimd_rate_control.cc, the trap in
+lab/e5/RESULTS-stuck-video.md), below what resuming video needs. No later
+probe and no probe refusal in the log. The same trap as e5mlP2r2; what
+makes the pause at start more frequent with the Pixel is unmeasured.
+
+Tried and dropped: six more P2 calls with libwebrtc's log at verbose on
+both phones (pxd1-6, 2026-12-06). None connected: Bob's app took 13.7 s to
+gather and never answered ("Failed to respond to a message"); the logging
+itself broke the call. Data deleted; info level is the most this set-up
+takes.
