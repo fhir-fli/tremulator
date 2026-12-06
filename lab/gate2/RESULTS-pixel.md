@@ -137,3 +137,14 @@ shorter window, so call length decides the verdict near the bar.
 
 On the Pixel, then: stuck 1 of 27 P2 calls (pxe2, with clicks); Linux lab
 0 of 55.
+
+## Can scrcpy record the Pixel's call sound silently? Not with its default (pxa1, 2026-12-06)
+
+scrcpy's default sound source ("output", as Gate 1 used) forwards the
+phone's whole output and turns playback off on the phone. Test (Grey
+allowed one click): scrcpy recording, then a 15 s unshaped call with one
+click from Bob (pxa1: connected, 1 click sent). scrcpy's sound track,
+54.8 s, peaked at 0: completely silent. The call's sound is not in
+"output" on this phone (Android routes call audio past that capture), so
+nothing was silenced either: the click played on the loudspeaker.
+Recording: scratchpad only (sca.mkv), not kept.
