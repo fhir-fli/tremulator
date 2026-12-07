@@ -117,6 +117,11 @@ ACOUSTIC_QUIET_FRACTION = 0.25
 # their tone (a 30 ms Goertzel sweep, 2026-12-06); 8 keeps them and leaves
 # the hiss's own peaks (~3 times the median) out.
 ACOUSTIC_FLOOR_X = 8
+# A beep through the air must be this many times the loudest other band at
+# the same instant: a tone fills one band, a room sound (a knock, a voice)
+# all of them. pxvo2 (2026-12-07): its four clicks stood 3.4-4.9 times the
+# next band, its 13 room sounds 1.1-1.7, all within 35-55 s of the call.
+ACOUSTIC_TONAL_X = 2.5
 QUIET_WINDOWS = ((-0.5, -0.15), (0.2, 0.5))
 
 
@@ -331,6 +336,9 @@ def coded(path, start, sent_peaks=None, quiet_in_band=False):
                 # as a beep (pxvo1), so the quiet around a beep is looked for in
                 # the beep's own band; inside a phone, in the full sound, where
                 # speech shows (the rule above).
+                if quiet_in_band and level < ACOUSTIC_TONAL_X * max(
+                        level_at(other, t) for i, other in enumerate(bands) if i != code):
+                    continue
                 quiet = wav if quiet_in_band else full
                 beep = level_at(quiet, t)
                 around = max(level_at(quiet, t + a, b - a) for a, b in QUIET_WINDOWS)
@@ -527,16 +535,27 @@ def self_check(d, speech=False):
         print(json.dumps({"self_check": "pass" if ok else "FAIL", "got": got, "want": want}), flush=True)
         return ok
     # Through the air (acoustic): the heard copy as the laptop's microphone
-    # gave it in pxvo1: at 4% of its level, on an offset of +7,038 with
-    # noise of standard deviation ~330, opening on a full-scale pop. It must
-    # read as the clean copy does.
+    # gave it: on an offset of +7,038 with noise of standard deviation ~330
+    # (pxvo1), opening on a full-scale pop, with a room sound after each
+    # click (pxvo2), at 7% of its level. Real beeps stood 14-38 times their
+    # band's noise floor in pxvo1 and 15-40 in pxvo2; 7% puts a full beep
+    # at about 14. At 4% (until 2026-12-07) a full beep stood exactly at the
+    # 8-times bar, and adding the room sounds moved the floor enough to lose
+    # click 4 (2,485 against a bar of 2,488). It must read as the clean
+    # copy does.
     with wave.open(edited) as w:
         clean = array("h", w.readframes(w.getnframes()))
     seed, room = 12345, array("h")
     for i, x in enumerate(clean):
         seed = (seed * 1103515245 + 12345) % 2**31
         noise = sum(((seed >> k) & 0xFF) for k in (0, 8, 16)) - 3 * 127.5
-        v = 32767 if i < 240 else round(0.04 * x + 7038 + 2.6 * noise)
+        v = 32767 if i < 240 else round(0.07 * x + 7038 + 2.6 * noise)
+        # A room sound (pxvo2): a 30 ms broadband burst ten times a beep's peak
+        # (in a tone's band it then stands about as high as a beep),
+        # 3 s after each click, in quiet; a tone rule that reads it as a
+        # beep shows it unpaired or pairs it.
+        if any(0 <= i - round((10 * k - 5 + 3) * rate) < round(BEEP_S * rate) for k in range(1, 10)):
+            v += round(0.7 * 26210 * (noise / 383))
         room.append(max(-32768, min(32767, v)))
     air_wav = os.path.join(d, "air.wav")
     with wave.open(air_wav, "wb") as w:
