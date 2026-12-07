@@ -104,6 +104,19 @@ BAND = "bandpass=f={}:t=q:w=8"
 # fitted to those runs; the self-check holds each case as a known condition.
 CLICK_FRACTION = 0.25
 QUIET_FRACTION = 0.1
+# acoustic_wav: what a room microphone needs before the bands read it.
+ACOUSTIC_HIGHPASS_HZ = 300
+ACOUSTIC_MUTE_S = 1.0
+ACOUSTIC_PEAK = 26210
+# The room's hiss in a beep's own band, after acoustic_wav, reaches 7-15% of
+# the beep (self-check's air copy, made to pxvo1's noise); speech-free, so
+# the bar is CLICK_FRACTION's, not QUIET_FRACTION's.
+ACOUSTIC_QUIET_FRACTION = 0.25
+# A beep through the air must reach this many times its band's noise floor
+# (noise_floor). pxvo1's beeps stood 14-38 times the band's median level at
+# their tone (a 30 ms Goertzel sweep, 2026-12-06); 8 keeps them and leaves
+# the hiss's own peaks (~3 times the median) out.
+ACOUSTIC_FLOOR_X = 8
 QUIET_WINDOWS = ((-0.5, -0.15), (0.2, 0.5))
 
 
@@ -230,6 +243,14 @@ def to_wav(path, into, band=None):
     return wav
 
 
+def noise_floor(wav, span=BEEP_S + 0.02):
+    """The median over the recording of `level_at`'s peak per `span`."""
+    with wave.open(wav) as w:
+        a = array("h", w.readframes(w.getnframes()))
+        n = int(span * w.getframerate())
+    return statistics.median(max((abs(x) for x in a[i:i + n]), default=0) for i in range(0, len(a), n))
+
+
 def peak(wav):
     with wave.open(wav) as w:
         a = array("h", w.readframes(w.getnframes()))
@@ -274,7 +295,7 @@ def level_at(wav, t, span=BEEP_S + 0.02):
     return max((abs(x) for x in a), default=0)
 
 
-def coded(path, start, sent_peaks=None):
+def coded(path, start, sent_peaks=None, quiet_in_band=False):
     """(time, code) for every beep in the recording at `path`, in time order,
     from its onsets in each tone's band, by the rule above CLICK_FRACTION;
     and each band's peak. Levels are fractions of one full beep through its
@@ -296,13 +317,24 @@ def coded(path, start, sent_peaks=None):
             # The detector's own bar is half the band's peak in this recording,
             # so a beep at a third of a louder one in its band was never an
             # onset (the self-check's click 2).
-            for t in onsets(wav, min(1.0, CLICK_FRACTION * ref[code] / max(peaks[code], 1))):
+            # Through the air the bar is the band's own noise floor times
+            # ACOUSTIC_FLOOR_X: a room sound louder than every beep (pxvo1,
+            # 1100 Hz band, before the call) set a fraction-of-peak bar above
+            # the beeps.
+            bar = (ACOUSTIC_FLOOR_X * noise_floor(wav) if quiet_in_band
+                   else max(SILENT_PEAK, CLICK_FRACTION * ref[code]))
+            for t in onsets(wav, min(1.0, bar / max(peaks[code], 1))):
                 level = level_at(wav, t)
-                if level < max(SILENT_PEAK, CLICK_FRACTION * ref[code]):
+                if level < bar:
                     continue
-                beep = level_at(full, t)
-                around = max(level_at(full, t + a, b - a) for a, b in QUIET_WINDOWS)
-                if around <= QUIET_FRACTION * max(beep, 1):
+                # Through the air the room's hiss fills the whole band as loud
+                # as a beep (pxvo1), so the quiet around a beep is looked for in
+                # the beep's own band; inside a phone, in the full sound, where
+                # speech shows (the rule above).
+                quiet = wav if quiet_in_band else full
+                beep = level_at(quiet, t)
+                around = max(level_at(quiet, t + a, b - a) for a, b in QUIET_WINDOWS)
+                if around <= (ACOUSTIC_QUIET_FRACTION if quiet_in_band else QUIET_FRACTION) * max(beep, 1):
                     found.append((t, code, level / ref[code]))
     kept = [(t, code) for t, code, f in found
             if not any(abs(t2 - t) <= BEEP_S and f2 > f for t2, _, f2 in found)]
@@ -324,14 +356,49 @@ def pair(sent, heard):
     return out
 
 
-def measure(sent_path, heard_path, out_path, speech=False):
+def acoustic_wav(path, into):
+    """A heard recording made through the air (a microphone in the room
+    hearing a phone's loudspeaker: pixel_call.py --voice, Gate 1's clap
+    test) made comparable with one made inside the phone: high-passed at
+    ACOUSTIC_HIGHPASS_HZ (the laptop's microphone sits at +7,038 of
+    32,767 with a 331 standard deviation, pxvo1), its first ACOUSTIC_MUTE_S
+    silenced (each recording opens on a full-scale pop), then scaled so its
+    loudest sample is ACOUSTIC_PEAK (the level a beep has in a recording
+    made inside the phone, 26,210). The level then says nothing about the
+    sound's loudness in the room, only its shape; the timing is untouched
+    (no samples added or removed)."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    flat = os.path.join(into, stem + "_air.wav")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", "48000", "-af",
+        f"highpass=f={ACOUSTIC_HIGHPASS_HZ},volume=enable='lt(t,{ACOUSTIC_MUTE_S})':volume=0",
+        "-c:a", "pcm_s16le", flat])
+    top = peak(flat)
+    if top == 0:
+        return flat
+    out = os.path.join(into, stem + "_air_scaled.wav")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", flat, "-af", f"volume={ACOUSTIC_PEAK / top:.6f}",
+        "-c:a", "pcm_s16le", out])
+    return out
+
+
+def measure(sent_path, heard_path, out_path, speech=False, acoustic=False):
     """`speech` is recorded in the result; the bands do the same work with
-    or without it."""
+    or without it. `acoustic`: the heard recording was made through the
+    air (acoustic_wav)."""
+    if acoustic and speech:
+        raise RuntimeError("acoustic with speech: speech can read as a beep (self_check)")
     t_sent, t_heard = start_time(sent_path), start_time(heard_path)
     # A stamp that is not a wall-clock time means the instrument is broken.
     for path, t in ((sent_path, t_sent), (heard_path, t_heard)):
         if t < 1e9:
             raise RuntimeError(f"{os.path.basename(path)} starts at {t}: no wall-clock stamp")
+    with scratch(heard_path) as air:
+        if acoustic:
+            heard_path = acoustic_wav(heard_path, air)
+        return _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard)
+
+
+def _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard):
     with scratch(heard_path) as tmp:
         heard_peak = peak(to_wav(heard_path, tmp))
     sent_on, sent_peaks = coded(sent_path, t_sent)
@@ -340,7 +407,10 @@ def measure(sent_path, heard_path, out_path, speech=False):
         # What went into the microphone must read back as the track made.
         raise RuntimeError(f"{os.path.basename(sent_path)}: codes {[c for _, c in sent_on]}: "
                            "not a coded click track")
-    heard_on, _ = ([], None) if heard_peak < SILENT_PEAK else coded(heard_path, t_heard, sent_peaks)
+    heard_on, _ = ([], None) if heard_peak < SILENT_PEAK else coded(
+        # Through the air a beep's level is the room's, not the sender's: the
+        # bar is a fraction of the heard recording's own loudest band.
+        heard_path, t_heard, None if acoustic else sent_peaks, acoustic)
     pairs = pair(sent_on, heard_on)
     with open(out_path, "w") as f:
         for s, d in pairs:
@@ -349,7 +419,7 @@ def measure(sent_path, heard_path, out_path, speech=False):
     delays = sorted(d * 1000 for _, d in pairs if d is not None)
     return {"sent_start": round(t_sent, 4), "heard_start": round(t_heard, 4),
             "clicks_sent": len(sent_on), "clicks_heard": len(delays),
-            "speech": speech, "heard_peak": heard_peak, "heard_beeps": len(heard_on),
+            "speech": speech, "acoustic": acoustic, "heard_peak": heard_peak, "heard_beeps": len(heard_on),
             "heard_unpaired": len(heard_on) - len(delays),
             "delay_median_ms": round(statistics.median(delays)) if delays else None,
             "delay_min_ms": round(delays[0]) if delays else None,
@@ -450,6 +520,46 @@ def self_check(d, speech=False):
         logged(none, t + 0.3)
         got["all_clicks_removed"] = measure(sent, none, os.path.join(d, "pairs_none.jsonl"), True)
         ok = ok and got["all_clicks_removed"]["clicks_heard"] == 0
+    if speech:
+        # Through the air the quiet is looked for in the beep's band only, so
+        # a beep made of speech (this check's 1500 Hz beep at 28 s) reads as
+        # a click (2026-12-06: paired 3,299 ms late); measure refuses it.
+        print(json.dumps({"self_check": "pass" if ok else "FAIL", "got": got, "want": want}), flush=True)
+        return ok
+    # Through the air (acoustic): the heard copy as the laptop's microphone
+    # gave it in pxvo1: at 4% of its level, on an offset of +7,038 with
+    # noise of standard deviation ~330, opening on a full-scale pop. It must
+    # read as the clean copy does.
+    with wave.open(edited) as w:
+        clean = array("h", w.readframes(w.getnframes()))
+    seed, room = 12345, array("h")
+    for i, x in enumerate(clean):
+        seed = (seed * 1103515245 + 12345) % 2**31
+        noise = sum(((seed >> k) & 0xFF) for k in (0, 8, 16)) - 3 * 127.5
+        v = 32767 if i < 240 else round(0.04 * x + 7038 + 2.6 * noise)
+        room.append(max(-32768, min(32767, v)))
+    air_wav = os.path.join(d, "air.wav")
+    with wave.open(air_wav, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(room.tobytes())
+    air = os.path.join(d, "air.mkv")
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", air_wav, air])
+    logged(air, t + 0.3)
+    got["acoustic"] = measure(sent, air, os.path.join(d, "pairs_air.jsonl"), speech, acoustic=True)
+    # Every full beep read at exactly 300 ms, none invented. Click 2, the weak
+    # beep (0.35 of full, its leak at 0.28), sits at the room's noise level
+    # through the air: lost without speech, read with it (2026-12-06; the
+    # speech sets the scaling). Through the air a weak beep may count as
+    # lost, so acoustic loss counts are not in-phone ones.
+    air_d = [json.loads(l)["delay_ms"] for l in open(os.path.join(d, "pairs_air.jsonl"))]
+    ok = (ok and got["acoustic"]["heard_unpaired"] == 0
+          # the bar sits lower on a beep's rise than the sent side's: 302-306
+          # when this was written; Gate 1's clap test held to ~10 ms.
+          and all(air_d[i] is not None and abs(air_d[i] - 300) <= 10 for i in (0, 3, 4, 6, 7))
+          and all(air_d[i] is None for i in (2, 5, 8))
+          and (air_d[1] is None or abs(air_d[1] - 300) <= 10))
     print(json.dumps({"self_check": "pass" if ok else "FAIL", "got": got, "want": want}), flush=True)
     return ok
 
@@ -459,4 +569,7 @@ if __name__ == "__main__":
         sys.exit(0 if self_check(sys.argv[2]) else 1)
     if sys.argv[1:2] == ["--self-check-speech"]:
         sys.exit(0 if self_check(sys.argv[2], speech=True) else 1)
+    if sys.argv[1:2] == ["--acoustic"]:
+        print(json.dumps(measure(*sys.argv[2:5], acoustic=True)), flush=True)
+        sys.exit(0)
     print(json.dumps(measure(*sys.argv[1:4])), flush=True)

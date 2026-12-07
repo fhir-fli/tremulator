@@ -151,3 +151,22 @@ may be the muting. Voice delay needs the phone to play the click, as
 Gate 1's phone played WhatsApp's; that test is set up only when Grey says
 the noise is acceptable.
 Recording: scratchpad only (sca.mkv), not kept.
+
+## Voice delay at the Pixel, Gate 1's way: first call (pxvo1, 2026-12-06)
+
+Grey agreed to the noise. pixel_call.py --voice: the laptop's own
+microphone hears the Pixel's loudspeaker (Gate 1's clap test: the laptop's
+microphone heard the Android's loudspeaker); Bob's microphone input is
+"sent". Both recorded on the laptop's clock. voice_delay.py gained an
+acoustic mode for a recording made through the air (high-pass, the opening
+pop silenced, a bar from the band's noise floor, the quiet around a beep
+looked for in its own band); the self-check's air copy, made to the
+laptop microphone's measured noise, reads every full beep at 302-306 ms of
+a known 300 and invents none. Acoustic mode refuses speech: there a beep
+made of speech read as a click.
+
+pxvo1 (no shaping, 60 s, call volume 10 of 15): all 5 clicks reached the
+Pixel (its received sound energy rose every 10 s), but at the laptop's
+microphone the beeps stood only about 5 times the room's noise in their
+band; 0 clicks read, 4 room sounds taken as beeps and left unpaired. Next:
+volume 15 and the Pixel beside the laptop's microphone.

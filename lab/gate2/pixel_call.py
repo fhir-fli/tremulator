@@ -29,6 +29,8 @@ matched (--clicks-from bob).
     python3 lab/gate2/pixel_call.py --label pxv --profile P2 --validate
 (`--validate`: pings to the Pixel unshaped, shaped, unshaped; no call.)
 (`--no-clicks`: Bob plays no click track; the call carries silence.)
+(`--voice`: time Bob's clicks to the Pixel's loudspeaker with the laptop's
+microphone; the phone makes noise.)
 
 `--profile`: none, P1, P2, P3 (labkit.PROFILES numbers), each optionally
 `-blocked` (Bob drops packets to and from the Pixel's address, so the call
@@ -45,12 +47,13 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
 
 from labkit import PORTS, PROFILES, REPO, dx, freeze_spans, ip_of, sh, start_server, stop_server, utc
-from voice_delay import call_track
+from voice_delay import call_track, measure as voice_measure, record_cmd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUMMARY = os.path.join(HERE, "calls_summary.py")
@@ -91,6 +94,17 @@ plant = "--plant-changed-fingerprint" in sys.argv
 # measured hears the clicks (screenrecord records no sound); Bob then sends
 # silence, not clicks, the one difference from the lab's census.
 no_clicks = "--no-clicks" in sys.argv
+# Voice delay at the Pixel, Gate 1's way (lab/baseline/README.md, clap test):
+# the laptop's microphone hears the Pixel's loudspeaker. Sent = what went
+# into Bob's microphone (his mic.monitor), heard = the laptop's microphone;
+# both recorded by voice_delay.record_cmd on this machine's clock (Bob's
+# container shares it), read by voice_delay.measure. The phone plays sound:
+# run only when Grey has said the noise is acceptable (2026-12-06).
+voice = "--voice" in sys.argv
+# The Pixel's call volume during a --voice call (of 15), set back after.
+VOICE_VOLUME = 15
+# pxvo1 at 10: the beeps stood ~5 times the room's noise at the laptop's
+# microphone, too few to read (RESULTS-pixel.md).
 if not label:
     raise SystemExit(__doc__)
 base = profile.removesuffix("-blocked")
@@ -294,6 +308,28 @@ def validate(phone):
          "profile_loss_pct_each_way": loss, "unshaped": before, "shaped": shaped, "unshaped_after": after})
 
 
+def laptop_mic():
+    """The laptop's own microphone (Gate 1 used it), by name, not the
+    default source, which can follow a Bluetooth device."""
+    return next(l.split()[1] for l in sh(["pactl", "list", "short", "sources"]).stdout.splitlines()
+                if "Mic1__source" in l)
+
+
+def call_volume():
+    out = adb("shell", "cmd media_session volume --stream 0 --get").stdout
+    return int(re.search(r"volume is (\d+)", out).group(1))
+
+
+def voice_result(host_d):
+    sent, heard = (os.path.join(host_d, f) for f in ("bob_sent.mkv", "alice_heard.mkv"))
+    if not (os.path.exists(sent) and os.path.exists(heard)):
+        return {"missing": [os.path.basename(p) for p in (sent, heard) if not os.path.exists(p)]}
+    try:
+        return voice_measure(sent, heard, os.path.join(host_d, "voice_delay.jsonl"), acoustic=True)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return {"error": str(e)[:500]}
+
+
 def main():
     laptop = address(sh(["ip", "-4", "addr", "show", WIFI]).stdout)
     phone = address(adb("shell", "ip -4 addr show wlan0").stdout)
@@ -340,6 +376,13 @@ def main():
         f"date -u +%Y-%m-%dT%H:%M:%S.%NZ > {d}/bob_record.start; exec ffmpeg -y -loglevel error "
         f"-f x11grab -framerate 30 -video_size 1280x720 -i :0 -t {rec_s} -c:v libx264 "
         f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/bob_screen.mp4 > {d}/bob_record.log 2>&1"])
+    heard_rec, old_volume = None, None
+    if voice:
+        sh(["docker", "exec", "-d", BOB, "sh", "-c", record_cmd("mic.monitor", f"{d}/bob_sent", rec_s)])
+        heard_rec = subprocess.Popen(["sh", "-c", record_cmd(laptop_mic(), os.path.join(host_d, "alice_heard"),
+                                                             rec_s)])
+        old_volume = call_volume()
+        adb("shell", f"cmd media_session volume --stream 0 --set {VOICE_VOLUME}")
     # The Pixel: fresh state, and its screen recorded from before the call
     # by Android's own screenrecord (scrcpy 4.0 crashed here on 2026-12-05
     # because of its own --time-limit timer, not the phone; RESULTS-pixel.md).
@@ -398,6 +441,10 @@ def main():
             break
         time.sleep(1)
     dx(BOB, "sh", "-c", "pkill -INT ffmpeg; true")
+    if heard_rec:
+        heard_rec.send_signal(signal.SIGINT)
+        heard_rec.wait(timeout=30)
+        adb("shell", f"cmd media_session volume --stream 0 --set {old_volume}")
     for name in ("alice.jsonl", "alice.jsonl.webrtc.jsonl", "alice_screen.mp4", "alice_record.start"):
         adb("pull", f"{FILES}/{name}", os.path.join(host_d, name), timeout=120)
     stop_server(SRV, profile, port)
@@ -431,6 +478,8 @@ def main():
          "relay_allocations": open(turn_log, errors="replace").read().count("ALLOCATE processed, success")
          if os.path.exists(turn_log) else None,
          "alice": phones.get("alice"), "bob": phones.get("bob"),
+         "voice_bob_to_pixel": voice_result(host_d) if voice else None,
+         "pixel_call_volume": VOICE_VOLUME if voice else None,
          # Only the picture's band: the status bar's clock and icons move
          # (px1: Bob's 16:9 picture fills y 888-1504 of the 1080x2400
          # portrait screen; this crop lies inside it).
