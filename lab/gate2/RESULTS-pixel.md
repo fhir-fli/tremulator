@@ -224,3 +224,34 @@ and the Linux lab timed the sound inside the phone. The unshaped call
 buffer; how much of it is the loudspeaker is unmeasured. No WhatsApp voice
 number exists to compare with (Gate 1's only one, P1, was withdrawn
 2026-11-25, its clicks before the call's media).
+
+## Do Bob's clicks add frozen video? (pxk1-6, 2026-12-07)
+
+Question: pxe1-3 (3-minute P2-blocked calls, clicks) froze 7.80/59.85/7.56
+s/min against the census's 5.20 (pxs, 265 s, silent, after the factory
+reset). One variable: clicks on or off, everything else as pxe
+(pixel_clicks_ab.sh, order c s s c c s, call volume 1 in both arms, read
+as 1 during every call, 5 after; Grey agreed to the faint clicks).
+
+| Arm | Frozen s/min, placed to hang-up | Median |
+|---|---|---|
+| clicks | pxk1 14.35, pxk4 15.54, pxk5 9.09 | 14.35 |
+| silent | pxk2 9.56, pxk3 7.84, pxk6 7.31 | 7.84 |
+
+The two high click calls are not the clicks' doing as far as measured:
+- pxk1 took 33.3 s from placing to connected; the other 32 Pixel P2 calls
+  took 10.4-12.1 s. Clicks start only after connect, so they cannot cause
+  it. Once connected, Bob sent video all call (estimate 168-284 kbit/s)
+  and the Pixel decoded from ~15 s. Why the connection was slow is
+  unmeasured.
+- pxk4: Bob's estimate fell to 54 kbit/s at ~70 s, video paused 64-83 s
+  (pxk_bob_timeline.txt). None of the silent calls paused mid-call, but
+  1 of 3 against 0 of 3 says nothing.
+
+Silent 3-minute calls (7.31-9.56) sit where the census does when cut to
+its first 192 s (6.93-10.13, pixel_stuck_census_window.txt). So the gap
+between pxe and the census is call length (the start's frozen seconds
+spread over fewer minutes) and pxe2's stuck call, not shown to be clicks.
+Every 3-minute P2 call on the Pixel, clicks or not, is over WhatsApp's
+6.13: the frozen time is the start (the guard's hold, then video's
+first seconds), as in the Linux lab.
