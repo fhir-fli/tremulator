@@ -188,8 +188,9 @@ at info, app and server images of 2026-12-04 23:40. Stuck: 0 of 24. With
 the earlier 31, 0 of 55 on these settings: by the rule of three the rate is
 under 3/55, about 1 in 18, at 95%.
 
-Video first ran 11.1-11.5 s after connect in 23 calls; scs5's ran at
-38.5 s (held about 27 s at start, then ran to the end): its frozen time is
+Video first ran 11.1-11.5 s after connect in 20 calls, scs7 at 11.82,
+scs10 at 14.64, scs20 at 15.47 (corrected 2026-12-07: first written "in
+23 calls"); scs5's ran at 38.5 s (held about 27 s at start, then ran to the end): its frozen time is
 the worst of the 24, 10.52 s/min. Alice frozen, placed window: median 4.28
 s/min (4.03-10.52). Two calls paused about 7 s just after start (scs1,
 scs11), as in vr.
@@ -203,29 +204,46 @@ for seconds near the start (7 of 24 vr calls over 3 s; scs5 27 s).
 vr1-23, vr25 and scs1-24 (48 calls), Bob's libwebrtc log before the
 allocation counts video. 8 calls sent a probe cluster at 108,800 bit/s
 (twice sound's 54,400, the cap while only sound is allocated) 0.69-2.66 s
-after connect, besides the two at connect every call sends. Of those 8, 7
-had an estimate under 200 kbit/s when video was let in (70,662-179,880;
-vr19 110,714, scs20 kept 300,000) and 4 first ran video after 13 s (vr13
-18.5, scs5 38.5, scs10 14.6, scs20 15.5). Of the 40 without it: 2 low
-(vr22 81,057, scs13 179,797) and 1 late (vr22 15.9). The same shape as vap
-(probes capped near twice sound's rate measure low and pull the estimate
-down). Which rule sends it, read from the log and the source: in all 8 the line
+after connect, besides the two at connect every call sends. Of those 8,
+all 8 had an estimate under 200 kbit/s when video was let in (80,172-198,493
+by late_start.py; vr19 137,770, scs20 80,172; first written "7 of 8,
+70,662-179,880", stale log lines, corrected below and 2026-12-07) and 4
+first ran video after 13 s (vr13 18.5, scs5 38.5, scs10 14.6, scs20 15.5).
+Of the 40 without it: 3 low (vr2 66,817, vr22 81,057, scs13 179,797) and
+1 late (vr22 15.9). The 200 kbit/s and 13 s cut-offs are this file's
+choices, no outside source; at 130k (the resume point measured here,
+124-129k) 6 of the 8 are low, and scs9 counts as low at 198,493. Which rule sends it, read from the log and the source: in all 8 the line
 before it is "Detected big bandwidth drop, start probing."
-(probe_controller.cc 394, RequestProbe). goog_cc calls it when the
+(the binary logs probe_controller.cc:394; the source copy read, not the
+running revision, has it at 408; RequestProbe). goog_cc calls it when the
 delay-based estimator recovers from overuse while the sender is
 application-limited (goog_cc_network_control.cc 521-526); it probes at 0.85
 of the estimate before the drop, but every probe is capped at twice what
-is allocated (probe_controller.cc 565-573, no field trial), and in the
-sound-only hold that is 2 x 54,400 = 108,800. The probe is received at
-about 84-86 kbit/s (vr13, scs5: 461 bytes in 44 ms = 83.8 kbit/s) and the
-estimate settles near it (vr13 85,776, scs5 86,776), under what video
-needs to start. The same probe fired in 29 more of the 48 calls, all at
+is allocated (probe_controller.cc, about 565-573 in the copy read, which
+is not the running revision; the cap is confirmed by the data: 108,800
+exactly, twice the logged 54,400, in all 8), and in the sound-only hold
+that is 2 x 54,400 = 108,800. The probe is received at about 84-86 kbit/s
+(vr13, scs5: 461 bytes in 44 ms = 83.8 kbit/s).
+
+Corrected 2026-12-07 (independent review): this section said the capped
+probe "measures low and pulls the estimate down". The logs do not show
+that. In the 6 of the 8 calls with an app stats line just before the
+probe, the estimate had already fallen (vr19 65,800, scs5 67,800, scs7
+57,072, scs9 69,800, scs10 67,800, scs16 55,210), and the probe raised it
+(vr19 to 110,714, scs16 to 107,932); in 4 (vr19, scs7, scs9, scs10) the
+estimate sits at libwebrtc's loss-based "Switch to HOLD. Bounded BWE"
+value, not at what the probe measured; vr22 had the same low estimate
+with no probe. The drop probe and late starts go together; the earlier
+fall in the estimate, which triggers the probe, is the likelier common
+cause, unmeasured. The same probe fired in 29 more of the 48 calls, all at
 12.2-12.9 s, after video was counted, so capped far higher; it fired in
 the hold in exactly these 8.
 
 ### Black frames through the hold (Calls.holdCountsVideo): not kept
 
-Hypothesis: if libwebrtc counts video during the guard's sound-only hold,
+Built on the probe-cap hypothesis above, which the 2026-12-07 review found
+unsupported (the estimate fell before the probe). Hypothesis: if libwebrtc
+counts video during the guard's sound-only hold,
 the probe it sends after a drop there is no longer capped at 108,800, and
 fewer calls start video late or on a low estimate. Change: through the
 start hold the video encoding stays active with the track disabled (black
@@ -237,19 +255,26 @@ vr25, scs1-24). Read by late_start.py (late_start.jsonl), which is now the
 measure for both arms: estimate at the app's video-sending (its stats line
 each second), late = picture first encoding after 13 s from connect.
 
-| | shipped (48) | black hold (48) | Fisher p |
-|---|---|---|---|
-| drop probe in the hold | 8 | 31 | <0.001 |
-| estimate under 200k at video start | 11 | 24 | 0.010 |
-| late start (>13 s) | 5 | 11 | 0.17 |
-| stuck all call | 0 | 2 (vhc13, vhc45) | 0.49 |
+| | shipped (48) | shipped 60 s only (vr, 24) | black hold (48) | Fisher p, two-sided: vs 48 / vs vr 24 |
+|---|---|---|---|---|
+| drop probe in the hold | 8 | 2 | 31 | <0.001 / <0.001 |
+| estimate under 200k at video start | 11 | 4 | 24 | 0.010 / 0.0096 |
+| late start (>13 s) | 5 | 2 | 11 | 0.17 / 0.20 |
+| stuck all call | 0 | 0 | 2 (vhc13, vhc45) | 0.49 / 0.55 |
+
+Not like for like in the 48 shipped: 24 calls of 60 s (vr, 2026-12-04,
+before the 23:40 app and server builds) and 24 of 265 s (scs); vhc was 60 s
+on a fresh build at b6adc9ab. The vr-only column (shipped60 in
+late_start.jsonl) is the closer match in length; the direction holds.
+(Column and two-sided labels added 2026-12-07.)
 
 The mechanism worked: video was counted from before connect
 (total_requested_max_bitrate 1,760,800) and the drop probes in the hold
 went at 104,154-233,148, not 108,800. But the hold now sent black frames
 and libwebrtc asked for padding up to 30,000-75,130 bit/s (median of each
-call's highest, 50,000) while it lasted, and the estimate dropped in the
-hold in 31 calls instead of 8. Both stuck calls paused video in the hold
+call's highest, 50,000) while it lasted, and the drop probe fired in the hold in 31 calls instead
+of 8 (first written "the estimate dropped", which counts probes; calls
+whose estimate fell under 200k in the hold: 35 of 48 against 11 of 48). Both stuck calls paused video in the hold
 (1.69 s, 2.75 s) and the estimate never rose again (vhc13 117,822, vhc45
 89,724 for the rest of the call), the shape of e5mlP2r2. Frozen time in
 the 60 s calls: median 17.92 s/min placed, 10.10 connected, against vr's
@@ -261,8 +286,16 @@ calls were low at video start (the earlier count, 7 of 8, read the
 estimate when libwebrtc first counted video: scs20 was 300,000 then and
 80,172 at video-sending), and 3 of the other 40 (vr2 66,817 added).
 
-The P1 and P3 cost check planned for the option was not run: with P2
-worse on every count, its cost elsewhere decides nothing. The option stays
+The P1 and P3 cost check planned for the option was not run, on the
+ground that P2 was "worse on every count". Corrected 2026-12-07: not on
+every count. Frozen time while connected was lower with black frames
+(median 10.10 against vr's 11.11 s/min; the reviewer's Mann-Whitney,
+normal approximation, p<0.001), placed-window medians 17.92 against 18.74
+(means 20.94 against 19.35); late and stuck are not significant (0.17,
+0.49), and with the late cut-off at 12 s it is 10 against 11. Whether the
+black frames themselves count as frozen on Alice's screen is unmeasured.
+Not kept rests on the low estimate at video start (24 against 11, p 0.010)
+and the drop probes; the P1/P3 check stays not run. The option stays
 in Calls, off, for reproduction.
 
 ### Closed (Grey, 2026-12-05)

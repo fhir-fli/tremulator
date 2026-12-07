@@ -191,16 +191,19 @@ class Calls {
   /// and SignalEncoderTimedOut), and caps every speed test it sends at twice
   /// that most (probe_controller.cc). With video inactive the most is
   /// sound's 54,400 bit/s, and the speed test libwebrtc sends after a drop
-  /// in its estimate during the hold was capped at 108,800: in 8 of 48 lab
-  /// calls it measured about 85 kbit/s and video then started on too low an
-  /// estimate in 7 (lab/e5/RESULTS-stuck-video.md). A stop by the guard
+  /// in its estimate during the hold was capped at 108,800: it fired in 8 of
+  /// 48 lab calls and video then started on too low an estimate in all 8
+  /// (lab/e5/RESULTS-stuck-video.md). That goes with late starts; the
+  /// estimate had already fallen before the probe, so the cap is not shown
+  /// to cause them (review, 2026-12-07). A stop by the guard
   /// after the start, or at the start on a weak link, still sets the
   /// encodings inactive. The cost: black frames, and libwebrtc's padding
   /// up to the video's lowest rate, during the hold. Off by default: in 48
-  /// lab calls on P2 it made things worse (estimate low at video start in
-  /// 24 against 11 of 48 shipped, late starts 11 against 5, video stuck
-  /// all call in 2 against 0; lab/e5/RESULTS-stuck-video.md). Kept for the
-  /// lab's reproduction.
+  /// lab calls on P2 the estimate was low at video start in 24 against 11
+  /// of 48 shipped (p 0.01); late starts 11 against 5 and video stuck all
+  /// call 2 against 0 were not significant, and frozen time while connected
+  /// was lower (lab/e5/RESULTS-stuck-video.md). Kept for the lab's
+  /// reproduction.
   final bool holdCountsVideo;
 
   /// Makes the guard that stops this phone's video when the link cannot
