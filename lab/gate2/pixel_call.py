@@ -42,6 +42,7 @@ The camera films whatever it faces (Grey 2026-12-05: pointed at the
 ceiling); its picture and the room's sound reach Bob's recordings, which
 stay on disk only (.gitignore: *.mp4, *.mkv).
 """
+import atexit
 import base64
 import ipaddress
 import json
@@ -105,6 +106,12 @@ voice = "--voice" in sys.argv
 VOICE_VOLUME = 15
 # pxvo1 at 10: the beeps stood ~5 times the room's noise at the laptop's
 # microphone, too few to read (RESULTS-pixel.md).
+# --call-volume N: the Pixel's call volume (of 15) during the call, set back
+# when the script exits however it exits; --voice alone means VOICE_VOLUME.
+# Bob's clicks play on the Pixel's loudspeaker (the plugin forces it), so a
+# run with clicks makes noise at the call volume: Grey agreed to clicks at 1
+# on 2026-12-07.
+call_volume_set = arg("--call-volume", str(VOICE_VOLUME) if voice else None)
 if not label:
     raise SystemExit(__doc__)
 base = profile.removesuffix("-blocked")
@@ -376,13 +383,15 @@ def main():
         f"date -u +%Y-%m-%dT%H:%M:%S.%NZ > {d}/bob_record.start; exec ffmpeg -y -loglevel error "
         f"-f x11grab -framerate 30 -video_size 1280x720 -i :0 -t {rec_s} -c:v libx264 "
         f"-preset ultrafast -crf 30 -pix_fmt yuv420p {d}/bob_screen.mp4 > {d}/bob_record.log 2>&1"])
-    heard_rec, old_volume = None, None
+    heard_rec = None
+    if call_volume_set is not None:
+        old_volume = call_volume()
+        atexit.register(lambda: adb("shell", f"cmd media_session volume --stream 0 --set {old_volume}"))
+        adb("shell", f"cmd media_session volume --stream 0 --set {int(call_volume_set)}")
     if voice:
         sh(["docker", "exec", "-d", BOB, "sh", "-c", record_cmd("mic.monitor", f"{d}/bob_sent", rec_s)])
         heard_rec = subprocess.Popen(["sh", "-c", record_cmd(laptop_mic(), os.path.join(host_d, "alice_heard"),
                                                              rec_s)])
-        old_volume = call_volume()
-        adb("shell", f"cmd media_session volume --stream 0 --set {VOICE_VOLUME}")
     # The Pixel: fresh state, and its screen recorded from before the call
     # by Android's own screenrecord (scrcpy 4.0 crashed here on 2026-12-05
     # because of its own --time-limit timer, not the phone; RESULTS-pixel.md).
@@ -417,6 +426,8 @@ def main():
         if '"run-failed"' in text or '"call-ended"' in text:
             break
         time.sleep(1)
+    # The volume as the call has it (the app sets the call's audio mode).
+    in_call_volume = call_volume() if connected else None
     clicks = 0
     if connected and not no_clicks:
         clicks = max(1, call_s // 10 - 1)
@@ -444,7 +455,6 @@ def main():
     if heard_rec:
         heard_rec.send_signal(signal.SIGINT)
         heard_rec.wait(timeout=30)
-        adb("shell", f"cmd media_session volume --stream 0 --set {old_volume}")
     for name in ("alice.jsonl", "alice.jsonl.webrtc.jsonl", "alice_screen.mp4", "alice_record.start"):
         adb("pull", f"{FILES}/{name}", os.path.join(host_d, name), timeout=120)
     stop_server(SRV, profile, port)
@@ -479,7 +489,7 @@ def main():
          if os.path.exists(turn_log) else None,
          "alice": phones.get("alice"), "bob": phones.get("bob"),
          "voice_bob_to_pixel": voice_result(host_d) if voice else None,
-         "pixel_call_volume": VOICE_VOLUME if voice else None,
+         "pixel_call_volume": None if call_volume_set is None else int(call_volume_set), "pixel_call_volume_in_call": in_call_volume,
          # Only the picture's band: the status bar's clock and icons move
          # (px1: Bob's 16:9 picture fills y 888-1504 of the 1080x2400
          # portrait screen; this crop lies inside it).
