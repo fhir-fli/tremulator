@@ -15,7 +15,11 @@ raw: results/px1, px1-plant, pxv, pxe1-3.
   has no Ethernet now, so the hotspot would cut its only uplink. The Pixel
   stays on the home Wi-Fi and the laptop shapes packets to and from its
   address (one more radio hop). Checked with pings (results/pxv.jsonl):
-  unshaped 60-74 ms; P2 229 (profile +200), P1 517 (+400), P3 764 (+700).
+  unshaped 60-74 ms; P2 229, P1 517, P3 764: added 162-168, 449-458 and
+  690-704 ms against the profiles' 200, 400 and 700 (corrected 2026-12-07,
+  first written as matching). Inside the P2 calls Bob's round trip read
+  221-224 ms, so the shaping looks right and the ping baseline is
+  probably what is off (unmeasured).
 - Relay forced (`-blocked`), as E5 matched's video rows: Bob drops what
   arrives from the Pixel's address. Every call reported host→relay.
 - The Pixel's screen is recorded with Android's screenrecord, which has no
@@ -25,11 +29,15 @@ raw: results/px1, px1-plant, pxv, pxe1-3.
   timer on the laptop (gdb: SIGSEGV in run_timeout, thread
   "scrcpy-timeout"); every attempt on 2026-12-05 passed --time-limit. Without
   it, scrcpy recorded the Pixel's screen (1080x2400 h264) and sound (opus)
-  for 9.7 s, stopped by SIGINT.
+  for 9.7 s, stopped by SIGINT. (The gdb trace and that recording were not
+  kept; only one scrcpy command line is committed, 2e796b60, and it does
+  pass --time-limit.)
 - Frozen video: Gate 1's freezedetect (n=-60dB, d=0.5) on the band of the
   Pixel's screen that shows Bob's picture, call placed to hang-up, the
   window WhatsApp's numbers were recomputed over. Bob's view of the Pixel
-  is recorded but not a measure: the camera films a still ceiling.
+  is recorded but not a measure: the camera films a still ceiling. Whether
+  the Pixel's video reaches Bob at all is still read, from Bob's frames
+  decoded (added 2026-12-07: pxe3 P2, below).
 
 ## Proof first
 
@@ -51,14 +59,24 @@ All 9 connected and ended by hang-up. On P1 the guard stopped video on
 both phones (6-10 s after connect) and the Pixel showed "Their video is
 off: weak connection. Sound continues." (still at 90 s, pxe1 P1).
 
-P2 and P3 fail against WhatsApp on every call, including the good ones
-(7.56-8.68). Two calls were far worse, both Bob's video toward the Pixel
-held back by Bob's libwebrtc:
+P3 fails against WhatsApp on every call, including the good ones (8.45,
+8.68); like for like in length (pxe's 188 s window against WhatsApp's
+~195 s) and direction (field phone viewing the far side). P2's verdict is
+NOT like for like: WhatsApp's P2 window is 268 s, pxe's 192 s, and the
+census shows length alone flips it (cut to 192 s all 24 are over 6.13; at
+their full ~276 s 20 of 24 are under; below). Corrected 2026-12-07; first
+written as "P2 and P3 fail on every call". Three calls were far worse:
 - pxe2 P2: stuck all call. Bob's estimate fixed at 104,168 bit/s from
-  about 12 s to the end; video paused just after it started and never
+  26.6 s after connect (first written "about 12 s") to the end; video paused just after it started and never
   resumed (13 frames reached the Pixel). The e5mlP2r2 shape, seen 0 of 55
   times between two Linux phones on the shipped settings.
 - pxe1 P3: Bob's video held 80 s after the start, then flowed.
+- pxe3 P2, the other direction, missed until the 2026-12-07 review: the
+  Pixel's own video never reached Bob. The Pixel sent 0 video frames all
+  call though its guard turned sending on; its libwebrtc estimate read
+  97,060 bit/s in every log line from 3 s before that to the end; Bob
+  decoded 0 frames. vr_stalls.py reads only Bob's side, so the stuck rule
+  could not see it. In the census Bob decoded the Pixel's video in all 24.
 What differs from the Linux lab: the receiver is Android's libwebrtc (its
 feedback drives Bob's estimate), and the Wi-Fi hop. Which one causes it is
 unmeasured.
@@ -70,21 +88,32 @@ picture quality.
 
 ## Why pxe2 P2 stuck (Bob's libwebrtc log at info)
 
-Video started 15.5 s after Bob's log began; 0.5 s later Bob's estimate was
+Video started 11.1 s after connect (04:46:15.56; first written "15.5 s
+after Bob's log began", which was 34.0 s); 0.5 s later Bob's estimate was
 62,808 bit/s and libwebrtc paused the video ("Pausing observer ... current
 estimate of 62808"). A drop probe went at 225,415, loss-based v2 held the
 estimate at 54-99k for 10 s, then the estimate settled at 104,168 and
-stayed there to the end: 1.5 x 62.8k + 10k, the cap on the delay-based
-estimate while only sound flows (aimd_rate_control.cc, the trap in
-lab/e5/RESULTS-stuck-video.md), below what resuming video needs. No later
-probe and no probe refusal in the log. The same trap as e5mlP2r2; what
-makes the pause at start more frequent with the Pixel is unmeasured.
+stayed there to the end, below what resuming video needs. No later probe
+(none after 35.7 s) and no probe refusal in the log. Corrected 2026-12-07:
+this was first written as "1.5 x 62.8k + 10k, the cap while only sound
+flows". The arithmetic is wrong (that gives 104,212; 104,168 needs 62,779),
+the cap in aimd_rate_control.cc is on measured throughput, not on the
+estimate at the pause, and sound was not all that flowed: from 04:46:40 to
+the end Bob sent 47.4 kbit/s, of it sound 17.4 payload + 11.2 headers and
+video 9.5 kbit/s of packet headers with no video payload. What holds is
+"a flat estimate and no later probe", as in e5mlP2r2 (there padding set
+the plateau); the cap's input here is unmeasured. Pausing at the start
+within 20 s of connect: 19 of 24 Pixel census calls against 12 of 24 in
+the Linux scs census (Fisher's exact p 0.069): not shown to be more
+frequent with the Pixel.
 
 Tried and dropped: six more P2 calls with libwebrtc's log at verbose on
-both phones (pxd1-6, 2026-12-06). None connected: Bob's app took 13.7 s to
-gather and never answered ("Failed to respond to a message"); the logging
-itself broke the call. Data deleted; info level is the most this set-up
-takes.
+both phones (pxd1-6, 2026-12-06). None connected (the surviving
+summaries, commit 01991a5e: the Pixel failed in all 6, Bob never
+connected). The rest was written from data since deleted and cannot be
+audited: Bob's app taking 13.7 s to gather, "Failed to respond to a
+message", verbose on both phones, and that the logging itself broke the
+call (the nearest info-level call, pxe3 P1, connected).
 
 ## How often Bob's video sticks with the Pixel: 0 of 24 (pxs1-24, 2026-12-06)
 
@@ -95,9 +124,11 @@ the known positive, and not pxe1 or pxe3).
 
 Changed from pxe1-3, all at once (not separable from these runs):
 - No clicks from Bob (`--no-clicks`): Grey 2026-12-06, the Pixel's loudspeaker
-  beeped through the room. The call can't go to the earpiece: the plugin
-  prefers the loudspeaker (third_party/flutter_webrtc AudioSwitchManager.java
-  lines 136-140), and call volume was already at its floor (1 of 15).
+  beeped through the room. The earpiece attempt only left out --speaker; the
+  app never sets the speaker off, so "the call can't go to the earpiece"
+  was not shown (the plugin's AudioSwitchManager.java lines 136-140 prefer
+  the loudspeaker, read, not tested). "Call volume at its floor (1 of 15)"
+  was wrong: pxa1's reading the same day was 5 of 15 (corrected 2026-12-07).
 - The Pixel was factory reset by Grey before these runs; the profile APK was
   rebuilt from HEAD (79817569) and reinstalled; pxr1 (60 s, no shaping)
   proved it both ways.
@@ -112,8 +143,8 @@ prflx→host, was a mislabel.
 pixel_relay_check.py reads the relay's own log (coturn's "peer usage" bytes
 per allocation) instead of the app's route label. All 35 Pixel calls (px1,
 pxr1, pxe1-3, pxs1-24) relayed; the allocation that carried each call moved
-1.6 MB or more, the other at most 1.0 MB (pxe2 P1, 90 kB at P1's low
-rates; pxs11 3.5 kB). Results: lab/e5/pixel_relay_check.jsonl.
+1.6 MB or more, the other at most 90 kB (pxe2 P1, the Pixel's allocation;
+first written "1.0 MB"; pxs11 3.5 kB). Results: lab/e5/pixel_relay_check.jsonl.
 
 pxs11: coturn relayed 13.2 MB for the Pixel's allocation. Bob, who shares
 the relay's Docker network, reached that allocation's address
@@ -122,11 +153,13 @@ incoming packets and named it peer-reflexive (prflx), not relay, so the
 app's label, which reads candidate types, said direct. In the other 23 the
 media went through Bob's own allocation and the label said relay.
 
-Also from this check: px1 and pxr1, with no block, relayed too. With Bob in
-Docker the Pixel has no direct path to him at all, so on this set-up the
-`-blocked` profiles and the plain ones are the same, and a direct Pixel
-call cannot be tested (it needs Bob on an address the Pixel can reach, as
-Gate 1's hotspot gave).
+Also from this check: px1 and pxr1, with no block, relayed too. It was
+written here that the Pixel therefore has no direct path to Bob and that
+`-blocked` and plain profiles are the same. Wrong (2026-12-07 review):
+pxa1 and pxvo2, unblocked, went direct (coturn moved 0-192 B for either
+allocation; pxa1's media, ~160-173 kB, crossed the selected pair), pxvo1
+relayed (lab/e5/pixel_relay_check_unblocked.jsonl). Bob's drop filter is
+what forces the relay; an unblocked call can go either way.
 
 Frozen on the Pixel, placed to hang-up (window 275-277 s; WhatsApp's P2 call
 was 268 s): median 5.20 s/min, 4.83-7.05; 20 of 24 under WhatsApp's 6.13
@@ -135,8 +168,10 @@ pxe's 192 s window: median 7.44, 6.93-10.13, all 24 over 6.13
 (pixel_stuck_census_window.txt): the start freeze (~23 s) weighs more in a
 shorter window, so call length decides the verdict near the bar.
 
-On the Pixel, then: stuck 1 of 27 P2 calls (pxe2, with clicks); Linux lab
-0 of 55.
+On the Pixel, then: Bob's video stuck in 1 of 27 P2 calls (pxe2), but the
+27 pool 3 calls (old install, with clicks, 180 s) with 24 (after the
+reset, silent, 265 s), which this section says cannot be separated.
+Linux lab 0 of 55.
 
 ## Can scrcpy record the Pixel's call sound silently? Not with its default (pxa1, 2026-12-06)
 
@@ -144,10 +179,12 @@ scrcpy's default sound source ("output", as Gate 1 used) forwards the
 phone's whole output and turns playback off on the phone. Test (Grey
 allowed one click): scrcpy recording, then a 15 s unshaped call with one
 click from Bob (pxa1: connected, 1 click sent). scrcpy's sound track,
-54.8 s, peaked at 0: completely silent. Not a finding about scrcpy:
-Grey had turned the phone's sound down after the beeps (read after the test:
-media 0 of 25, notifications 0, alarm 1, call 5 of 15), so the empty track
-may be the muting. Voice delay needs the phone to play the click, as
+54.8 s, peaked at 0: completely silent. Not a finding about scrcpy, and
+the cause is unknown. It was put down to Grey having turned the phone's
+sound down (read after the test: media 0 of 25, notifications 0, alarm 1,
+call 5 of 15), but call volume 5 is not muted and the media volume may not
+govern a call's sound (unverified, 2026-12-07 review). pxa1 also went
+direct, not relayed. The recording and the volume readings were not kept. Voice delay needs the phone to play the click, as
 Gate 1's phone played WhatsApp's; that test is set up only when Grey says
 the noise is acceptable.
 Recording: scratchpad only (sca.mkv), not kept.
@@ -165,10 +202,15 @@ laptop microphone's measured noise, reads every full beep at 302-306 ms of
 a known 300 and invents none. Acoustic mode refuses speech: there a beep
 made of speech read as a click.
 
-pxvo1 (no shaping, 60 s, call volume 10 of 15): all 5 clicks reached the
-Pixel (its received sound energy rose every 10 s), but at the laptop's
-microphone the beeps stood only about 5 times the room's noise in their
-band; 0 clicks read, 4 room sounds taken as beeps and left unpaired. Next:
+pxvo1 (no shaping, 60 s, call volume 10 of 15, relayed): 4 of the 5
+clicks reached the Pixel's player (its received sound energy rose about
+0.084 four times, ~1 s after clicks 2-5; after click 1 by 4e-6), corrected
+2026-12-07 from "all 5". At the laptop's microphone 0 clicks read. The run
+summary (pxvo1.jsonl, the instrument then) says 0 beeps; a re-read with
+the acoustic mode in progress (voice_acoustic.json, made by hand, no
+script) said 4 room sounds taken as beeps; "about 5 times the room's
+noise" is in no file. voice_delay_tonal.jsonl is
+`voice_delay.py --acoustic SENT HEARD OUT` with the tone rule (0 read). Next:
 volume 15 and the Pixel beside the laptop's microphone.
 
 ## Voice delay at the Pixel through the air: nine calls (pxvo2, pxvd1-3, 2026-12-07)
@@ -234,7 +276,9 @@ Not like for like with the Linux lab. The Pixel is timed at the laptop's
 microphone: its loudspeaker's output delay is inside every number above,
 and the Linux lab timed the sound inside the phone. The unshaped call
 (256 ms) carries that output delay plus the network and the receiver's
-buffer; how much of it is the loudspeaker is unmeasured. No WhatsApp voice
+buffer; how much of it is the loudspeaker is unmeasured. And the unshaped
+call went direct (coturn moved 0-192 B; pixel_relay_check_unblocked.jsonl)
+while the nine went through the relay, so it is not their baseline either. No WhatsApp voice
 number exists to compare with (Gate 1's only one, P1, was withdrawn
 2026-11-25, its clicks before the call's media).
 
@@ -296,13 +340,30 @@ frames, then none for its last 66 s; pxvd1 P2 and pxvd2 P3: 0 frames all
 call), Pixel P2 and P3 calls with Bob's clicks against silent ones (no
 other of the 42 had its picture frozen 20 s or more to the end):
 
-| | Calls | Video stuck to the end |
+| | Calls | Video stuck to the end, either direction |
 |---|---|---|
-| clicks (pxe1-3, pxk1/4/5, pxvd1-3 P2 and P3) | 15 | 3 (pxe2 P2, pxvd1 P2, pxvd2 P3) |
+| clicks (pxe1-3, pxk1/4/5, pxvd1-3 P2 and P3) | 15 | 4 (pxe2 P2, pxe3 P2 the Pixel's own, pxvd1 P2, pxvd2 P3) |
 | silent (pxs1-24, pxk2/3/6) | 27 | 0 |
 
-If clicks made no difference, all three falling among the 15 has a chance
-of 455 in 11,480 (4.0%). Not a finding yet: the arms differ in more than
+pxe3 P2 added after the second review (the Pixel's video to Bob, 0
+frames). If clicks made no difference, all four falling among the 15 has
+a chance of 1,365 in 111,930 (1.2%). Not a finding yet: the arms differ in more than
 clicks (pxe ran before the factory reset; pxvd at call volume 15 with two
 extra recordings running; the census's calls were 265 s, longer than the
 others' 180 s, which if anything gives more time to get stuck).
+
+## Second independent review: the Pixel work of 2026-12-05/06 (2026-12-07)
+
+A second fresh reviewer checked every number and claim in the sections
+from the top to pxvo1 against the raw files. Corrected in place, each
+marked with the date: the ping additions, P2's verdict (not like for like
+in length), pxe2's start time and cap arithmetic (the "1.5 x 62.8k + 10k"
+explanation withdrawn), the missed pxe3 P2 stuck direction, the
+no-direct-path claim (wrong: unblocked calls can go direct), the 1.0 MB
+figure, the earpiece and volume-floor claims, the pooled 1 of 27, the
+pxa1 muting explanation (unverified), pxvo1's click count, and which
+statements rest on files that were not kept. Added
+pixel_census_window.py, which rebuilds pixel_stuck_census_window.txt
+(same cut values). Confirmed: every frozen value and connect time in the
+nine-call table, the census numbers, the relay check for 35 calls, the
+shaping logic, and the frozen windows' clock handling.
