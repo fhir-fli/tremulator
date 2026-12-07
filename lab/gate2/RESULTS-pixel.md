@@ -174,7 +174,10 @@ volume 15 and the Pixel beside the laptop's microphone.
 ## Voice delay at the Pixel through the air: nine calls (pxvo2, pxvd1-3, 2026-12-07)
 
 Set-up: the Pixel beside the laptop's microphone (Grey placed it), call
-volume 15 during each call and 5 again after (read after every call).
+volume 15 during each call (the run summary records it), 5 again after
+(read after the first call and after the batch; no reading was kept for
+the others, corrected 2026-12-07 by the review below; pixel_call.py now
+prints the volume read back after every restore).
 Bob sends a click every 10 s; the laptop's own microphone hears the
 Pixel's loudspeaker. Calls: pixel_voice.sh, 3-minute calls, P2, P3, P1
 blocked, three passes; all nine relayed (host→relay), exit 0.
@@ -184,13 +187,14 @@ self-check in both directions (passes with it, fails without it):
 1. One band only (ACOUSTIC_TONAL_X = 2.5). pxvo2 had 13 room sounds read
    as clicks: a click fills one band (3.4-4.9 times the next), the room
    sounds filled all (1.1-1.7). Self-check: broadband bursts after each
-   click; without the rule 8 read as clicks and one paired at 3.3 s.
+   click; without the rule 9 bursts read as beeps, 8 left unpaired and
+   one paired at 3,301 ms.
    The air copy's level went from 4% to 7%: at 4% a full beep stood
    exactly on the 8-times floor bar and the bursts moved the floor enough
    to lose one.
 2. Lost samples (lag). In pxvd2 P1 and P3 the laptop's microphone
    recording dropped 0.35 and 0.39 s of sound partway through (the packet
-   stamps step up and never come back), so later clicks read early: 217 ms
+   stamps step up and never come back), so later clicks read early: 216 ms
    on P3, under the unshaped 256. Click times now add what was lost before
    them. Bob's recording lost nothing. Self-check: 0.3 s cut at 48 s; without
    the correction two clicks went unpaired. Why the laptop dropped sound
@@ -215,7 +219,16 @@ summaries keep the first reading.
 Median ms per call (clicks heard of sent). *Recording dropped sound,
 corrected (lag). pxvd2 P3 still has two clicks far off (945 ms; 11,128 ms,
 a stray 2,700 Hz tone paired with a lost last click); its median holds.
-On P1 the first 4-7 clicks of every call took 0.8-4.0 s, then 430-670 ms.
+On P1 the first 2-5 clicks heard in each call took 1.4-4.0 s; after them
+432-1,009 ms.
+
+Five of the nine calls had no picture at the Pixel (0 frames decoded):
+all three P1 calls (the guard keeps video off on P1, as designed) and
+pxvd1 P2 and pxvd2 P3. In those two Bob's video never sent a frame and his
+estimate sat at 103 and 93 kbit/s all call: the paused-video trap pxe2 hit
+(section "Bob's video stuck all call"). The P2 column mixes one call
+without video (325) and two with (369, 406); the P3 column two with video
+(623, 584) and one without (561). Found by the review below.
 
 Not like for like with the Linux lab. The Pixel is timed at the laptop's
 microphone: its loudspeaker's output delay is inside every number above,
@@ -238,20 +251,58 @@ as 1 during every call, 5 after; Grey agreed to the faint clicks).
 | clicks | pxk1 14.35, pxk4 15.54, pxk5 9.09 | 14.35 |
 | silent | pxk2 9.56, pxk3 7.84, pxk6 7.31 | 7.84 |
 
-The two high click calls are not the clicks' doing as far as measured:
-- pxk1 took 33.3 s from placing to connected; the other 32 Pixel P2 calls
-  took 10.4-12.1 s. Clicks start only after connect, so they cannot cause
-  it. Once connected, Bob sent video all call (estimate 168-284 kbit/s)
+The two high click calls:
+- pxk1 took 33.3 s from placing to connected; the other 35 Pixel
+  P2-blocked calls took 10.4-15.4 s (corrected: first written as 32 calls,
+  10.4-12.1). Clicks start only after connect (pixel_call.py), so they
+  cannot cause it. The wait was on Bob's side: he had the Pixel's offer
+  32 s before connecting and answered 25 s later (4 s in pxk6), his app
+  taking 6 s to add the Pixel's sound and 18 s to add its video. Why is
+  unmeasured. Once connected, Bob sent video all call (estimate 168-284 kbit/s)
   and the Pixel decoded from ~15 s. Why the connection was slow is
   unmeasured.
 - pxk4: Bob's estimate fell to 54 kbit/s at ~70 s, video paused 64-83 s
-  (pxk_bob_timeline.txt). None of the silent calls paused mid-call, but
-  1 of 3 against 0 of 3 says nothing.
+  (pxk_bob_timeline.txt), the Pixel's screen frozen 83-103 s of its
+  recording. Nothing measured says whether the clicks played a part. None
+  of the silent calls paused mid-call, but 1 of 3 against 0 of 3 says
+  nothing.
 
 Silent 3-minute calls (7.31-9.56) sit where the census does when cut to
 its first 192 s (6.93-10.13, pixel_stuck_census_window.txt). So the gap
 between pxe and the census is call length (the start's frozen seconds
-spread over fewer minutes) and pxe2's stuck call, not shown to be clicks.
+spread over fewer minutes) and pxe2's stuck call; these six calls do not
+show the clicks adding frozen time.
 Every 3-minute P2 call on the Pixel, clicks or not, is over WhatsApp's
 6.13: the frozen time is the start (the guard's hold, then video's
 first seconds), as in the Linux lab.
+
+## Independent review of the voice and clicks work (2026-12-07)
+
+A fresh reviewer (given the commits and data, not the conclusions) re-ran
+the self-checks, compared pair() with a brute-force search (60,000 random
+cases, 0 mismatches; the old pairing failed 3,637 of 20,000), ran lag()
+over all 2,300 recording logs, and checked every number in the two
+sections above against the files. Corrected in place: the volume-after
+claim, the burst counts, 217 to 216 ms, the P1 sentence, the connect-time
+range, the pxk4 wording, and the missing no-picture calls. Fixed in code:
+pixel_call.py did not restore the volume when `timeout` killed it
+(SIGTERM skips atexit; now turned into a normal exit, tested), and
+--call-volume is checked to be 1-15. Documented: the tone rule is not a
+clean split (voice_delay.py, ACOUSTIC_TONAL_X; voice_tonal_diag.py), lag()
+does not correct a fast sample clock (at most ~6 ms here).
+
+New from the review, Bob's video stuck to the end of the call (pxe2: 13
+frames, then none for its last 66 s; pxvd1 P2 and pxvd2 P3: 0 frames all
+call), Pixel P2 and P3 calls with Bob's clicks against silent ones (no
+other of the 42 had its picture frozen 20 s or more to the end):
+
+| | Calls | Video stuck to the end |
+|---|---|---|
+| clicks (pxe1-3, pxk1/4/5, pxvd1-3 P2 and P3) | 15 | 3 (pxe2 P2, pxvd1 P2, pxvd2 P3) |
+| silent (pxs1-24, pxk2/3/6) | 27 | 0 |
+
+If clicks made no difference, all three falling among the 15 has a chance
+of 455 in 11,480 (4.0%). Not a finding yet: the arms differ in more than
+clicks (pxe ran before the factory reset; pxvd at call volume 15 with two
+extra recordings running; the census's calls were 265 s, longer than the
+others' 180 s, which if anything gives more time to get stuck).

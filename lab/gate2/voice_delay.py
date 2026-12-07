@@ -121,8 +121,14 @@ ACOUSTIC_QUIET_FRACTION = 0.25
 ACOUSTIC_FLOOR_X = 8
 # A beep through the air must be this many times the loudest other band at
 # the same instant: a tone fills one band, a room sound (a knock, a voice)
-# all of them. pxvo2 (2026-12-07): its four clicks stood 3.4-4.9 times the
-# next band, its 13 room sounds 1.1-1.7, all within 35-55 s of the call.
+# all of them. Fitted on pxvo2 (2026-12-07): its four clicks stood 3.4-4.9
+# times the next band, its 13 room sounds 1.1-1.7. Over all ten acoustic
+# calls (voice_tonal_diag.py, results/voice_tonal_diag.jsonl, independent
+# review 2026-12-07): of 470 onsets passing the other rules it removed 331,
+# all at 2.33 or under; kept clicks went down to 2.53. It is not a clean
+# split: two real clicks with room sound on top (1.05, 1.64; pxvd1 P2 click
+# 10, pxvd3 P3 click 6) are removed and count as lost, and tonal strays at
+# 2.6-2.9 (pxvd2 P3) pass and show as unpaired.
 ACOUSTIC_TONAL_X = 2.5
 QUIET_WINDOWS = ((-0.5, -0.15), (0.2, 0.5))
 
@@ -236,7 +242,12 @@ def lag(path):
     up to a packet is the least such value from it on, less the start.
     pxvd2 P3-blocked (2026-12-07): the laptop microphone lost 0.38 s from
     120 s on and its clicks read up to that much early (217 ms on P3);
-    Bob's monitor lost nothing in the same call."""
+    Bob's monitor lost nothing in the same call. One direction only: a
+    recording whose sample clock runs fast against the wall (more samples
+    than wall time) is not corrected (pxvd2 P3 Bob's: 5.9 ms over 200 s),
+    and near a recording's end the shorter suffix can read a few ms high
+    (pxvo1's last click: 1.8 to 5.6 ms); both found by the 2026-12-07
+    review."""
     log = os.path.splitext(path)[0] + "_record.log"
     points, before = [], 0
     with open(log, errors="replace") as f:

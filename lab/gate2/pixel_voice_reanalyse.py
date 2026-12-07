@@ -16,7 +16,7 @@ sys.path.insert(0, HERE)
 import voice_delay  # noqa: E402
 
 out = os.path.join(HERE, "results", "pixel_voice_reanalysed.jsonl")
-with open(out, "a") as f:
+with open(out, "w") as f:  # derived: rebuilt whole on every run
     for label in sys.argv[1:]:
         for d in sorted(glob.glob(os.path.join(HERE, "results", label, "*"))):
             sent, heard = os.path.join(d, "bob_sent.mkv"), os.path.join(d, "alice_heard.mkv")

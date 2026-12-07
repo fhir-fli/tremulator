@@ -106,12 +106,18 @@ voice = "--voice" in sys.argv
 VOICE_VOLUME = 15
 # pxvo1 at 10: the beeps stood ~5 times the room's noise at the laptop's
 # microphone, too few to read (RESULTS-pixel.md).
-# --call-volume N: the Pixel's call volume (of 15) during the call, set back
-# when the script exits however it exits; --voice alone means VOICE_VOLUME.
+# --call-volume N: the Pixel's call volume (1-15) during the call, set back
+# at exit: normal end, an exception, or SIGTERM (the batch scripts' `timeout`
+# sends it; Python runs atexit hooks on none of a signal's deaths unless the
+# signal is turned into SystemExit, as below). SIGKILL cannot be caught.
+# The volume read back after the restore is printed. --voice alone means
+# VOICE_VOLUME.
 # Bob's clicks play on the Pixel's loudspeaker (the plugin forces it), so a
 # run with clicks makes noise at the call volume: Grey agreed to clicks at 1
 # on 2026-12-07.
 call_volume_set = arg("--call-volume", str(VOICE_VOLUME) if voice else None)
+if call_volume_set is not None and not (call_volume_set.isdigit() and 1 <= int(call_volume_set) <= 15):
+    raise SystemExit(f"--call-volume {call_volume_set}: must be 1-15 (STREAM_VOICE_CALL's range)")
 if not label:
     raise SystemExit(__doc__)
 base = profile.removesuffix("-blocked")
@@ -386,7 +392,11 @@ def main():
     heard_rec = None
     if call_volume_set is not None:
         old_volume = call_volume()
-        atexit.register(lambda: adb("shell", f"cmd media_session volume --stream 0 --set {old_volume}"))
+        def restore():
+            adb("shell", f"cmd media_session volume --stream 0 --set {old_volume}")
+            print(json.dumps({"pixel_call_volume_restored": call_volume(), "was": old_volume}), flush=True)
+        atexit.register(restore)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         adb("shell", f"cmd media_session volume --stream 0 --set {int(call_volume_set)}")
     if voice:
         sh(["docker", "exec", "-d", BOB, "sh", "-c", record_cmd("mic.monitor", f"{d}/bob_sent", rec_s)])
