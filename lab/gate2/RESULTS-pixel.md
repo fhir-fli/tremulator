@@ -170,3 +170,57 @@ Pixel (its received sound energy rose every 10 s), but at the laptop's
 microphone the beeps stood only about 5 times the room's noise in their
 band; 0 clicks read, 4 room sounds taken as beeps and left unpaired. Next:
 volume 15 and the Pixel beside the laptop's microphone.
+
+## Voice delay at the Pixel through the air: nine calls (pxvo2, pxvd1-3, 2026-12-07)
+
+Set-up: the Pixel beside the laptop's microphone (Grey placed it), call
+volume 15 during each call and 5 again after (read after every call).
+Bob sends a click every 10 s; the laptop's own microphone hears the
+Pixel's loudspeaker. Calls: pixel_voice.sh, 3-minute calls, P2, P3, P1
+blocked, three passes; all nine relayed (host→relay), exit 0.
+
+The instrument changed three times on this data, each change proved on the
+self-check in both directions (passes with it, fails without it):
+1. One band only (ACOUSTIC_TONAL_X = 2.5). pxvo2 had 13 room sounds read
+   as clicks: a click fills one band (3.4-4.9 times the next), the room
+   sounds filled all (1.1-1.7). Self-check: broadband bursts after each
+   click; without the rule 8 read as clicks and one paired at 3.3 s.
+   The air copy's level went from 4% to 7%: at 4% a full beep stood
+   exactly on the 8-times floor bar and the bursts moved the floor enough
+   to lose one.
+2. Lost samples (lag). In pxvd2 P1 and P3 the laptop's microphone
+   recording dropped 0.35 and 0.39 s of sound partway through (the packet
+   stamps step up and never come back), so later clicks read early: 217 ms
+   on P3, under the unshaped 256. Click times now add what was lost before
+   them. Bob's recording lost nothing. Self-check: 0.3 s cut at 48 s; without
+   the correction two clicks went unpaired. Why the laptop dropped sound
+   is unmeasured.
+3. Ordered best pairing (pair). A stray tone 32 s after a lost click took
+   it and blocked the next three clicks. Pairing now keeps the order and
+   pairs the most clicks, then the least total delay. Self-check: a stray
+   at 37 s; first-match pairing read 12.3 s and lost click 4.
+
+All calls re-read with the instrument as it stands
+(pixel_voice_reanalyse.py; results/pixel_voice_reanalysed.jsonl; each
+click in results/<run>/<profile>/voice_delay_now.jsonl). The runs' own
+summaries keep the first reading.
+
+| Profile | pxvd1 | pxvd2 | pxvd3 | Median of the three | Linux lab, inside the phone (e5def) |
+|---|---|---|---|---|---|
+| none (pxvo2, 60 s) | | | | 256 (4 of 5 clicks) | |
+| P2-blocked | 325 (15/17) | 369 (16/17) | 406 (13/17) | 369 | 225 |
+| P3-blocked | 623 (15/17) | 561 (15/17)* | 584 (13/17) | 584 | 451 |
+| P1-blocked | 497 (16/17) | 618 (13/17)* | 758 (12/17) | 618 | 3,329 |
+
+Median ms per call (clicks heard of sent). *Recording dropped sound,
+corrected (lag). pxvd2 P3 still has two clicks far off (945 ms; 11,128 ms,
+a stray 2,700 Hz tone paired with a lost last click); its median holds.
+On P1 the first 4-7 clicks of every call took 0.8-4.0 s, then 430-670 ms.
+
+Not like for like with the Linux lab. The Pixel is timed at the laptop's
+microphone: its loudspeaker's output delay is inside every number above,
+and the Linux lab timed the sound inside the phone. The unshaped call
+(256 ms) carries that output delay plus the network and the receiver's
+buffer; how much of it is the loudspeaker is unmeasured. No WhatsApp voice
+number exists to compare with (Gate 1's only one, P1, was withdrawn
+2026-11-25, its clicks before the call's media).

@@ -34,10 +34,11 @@ the self-check's band with its clicks removed peaked at 0.28 (the next
 tones leaking through) and speech alone at 0.10; calls241fc's heard sound
 (the 1 kHz track) at 0.31 of a beep in the top bands, and its beep arrived
 at 1.17 of the level sent. Heard beeps paired with no click are counted
-(heard_unpaired): noise taken for beeps shows there. Each click sent is paired with the
-first click heard after it, within PAIR_WINDOW_S, carrying the same tone,
-and later than the last one paired (a call's sound plays in order); a click
-with none is counted as lost.
+(heard_unpaired): noise taken for beeps shows there. Clicks sent are paired
+with clicks heard in order (a call's sound plays in order), each with one
+heard after it, within PAIR_WINDOW_S, carrying the same tone, so as to pair
+the most clicks, and of those the least total delay (pair); a click with
+none is counted as lost.
 
 Why tones: until calls23 every click was the same 1 kHz beep, paired with the
 first click heard within 3 s after it, so a click 10-13 s late read as the
@@ -57,6 +58,7 @@ The self-check makes a click track, a copy delayed by a known 0.300 s and a
 copy with every third click removed, and must read back 300 ms and the loss
 count; it is the known condition the instrument is tested under first.
 """
+import bisect
 import contextlib
 import json
 import math
@@ -225,6 +227,39 @@ def start_time(path):
     return best
 
 
+def lag(path):
+    """For a recording's sample time t (s from its first sample), the wall
+    time lost before t: samples PulseAudio dropped (an overrun) leave the
+    rest of the file early on the clock. A packet's arrival less the audio
+    before it is the recording's start plus whatever is lost so far plus
+    how late that packet came; lateness passes and loss stays, so the loss
+    up to a packet is the least such value from it on, less the start.
+    pxvd2 P3-blocked (2026-12-07): the laptop microphone lost 0.38 s from
+    120 s on and its clicks read up to that much early (217 ms on P3);
+    Bob's monitor lost nothing in the same call."""
+    log = os.path.splitext(path)[0] + "_record.log"
+    points, before = [], 0
+    with open(log, errors="replace") as f:
+        for line in f:
+            m = FRAME.search(line)
+            if m is None:
+                continue
+            _, pts, rate, samples = (int(g) for g in m.groups())
+            points.append((before / rate, (pts - before) / rate))
+            before += samples
+    if not points:
+        raise RuntimeError(f"{os.path.basename(log)}: no packet times (ashowinfo lines)")
+    best = min(x for _, x in points)
+    times, lost, run = [], [], float("inf")
+    for t, x in reversed(points):
+        run = min(run, x)
+        times.append(t)
+        lost.append(run - best)
+    times.reverse()
+    lost.reverse()
+    return lambda t: lost[max(0, bisect.bisect_right(times, t) - 1)]
+
+
 @contextlib.contextmanager
 def scratch(near):
     """A folder beside `near` for the WAVs made from it, removed on leaving.
@@ -300,7 +335,7 @@ def level_at(wav, t, span=BEEP_S + 0.02):
     return max((abs(x) for x in a), default=0)
 
 
-def coded(path, start, sent_peaks=None, quiet_in_band=False):
+def coded(path, start, sent_peaks=None, quiet_in_band=False, lost=lambda t: 0.0):
     """(time, code) for every beep in the recording at `path`, in time order,
     from its onsets in each tone's band, by the rule above CLICK_FRACTION;
     and each band's peak. Levels are fractions of one full beep through its
@@ -346,21 +381,44 @@ def coded(path, start, sent_peaks=None, quiet_in_band=False):
                     found.append((t, code, level / ref[code]))
     kept = [(t, code) for t, code, f in found
             if not any(abs(t2 - t) <= BEEP_S and f2 > f for t2, _, f2 in found)]
-    return sorted((start + t, code) for t, code in kept), peaks
+    # On the wall clock: the start, the sample time, and what was lost before
+    # it (lag).
+    return sorted((start + t + lost(t), code) for t, code in kept), peaks
 
 
 def pair(sent, heard):
     """(sent time, delay or None) for every click sent: sent and heard are
-    (time, code), in time order."""
-    out, after = [], 0
-    for s, code in sent:
-        hit = next((j for j in range(after, len(heard))
-                    if heard[j][1] == code and s < heard[j][0] <= s + PAIR_WINDOW_S), None)
-        if hit is None:
-            out.append((s, None))
+    (time, code), in time order. Of every pairing that keeps the order (a
+    call's sound plays in order), same tone, heard after sent and within
+    PAIR_WINDOW_S, the one pairing the most clicks; of those, the least
+    total delay. Until 2026-12-07 each click took the first match after the
+    last one paired, so a stray tone 32 s after a lost click took it and
+    the next three clicks, heard before the stray, counted as lost
+    (pxvd2 P3-blocked)."""
+    n, m = len(sent), len(heard)
+    ok = lambda i, j: heard[j][1] == sent[i][1] and sent[i][0] < heard[j][0] <= sent[i][0] + PAIR_WINDOW_S
+    # best[i][j]: (pairs, -total delay) using sent[i:] and heard[j:].
+    best = [[(0, 0.0)] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            b = max(best[i + 1][j], best[i][j + 1])
+            if ok(i, j):
+                c, dl = best[i + 1][j + 1]
+                b = max(b, (c + 1, dl - (heard[j][0] - sent[i][0])))
+            best[i][j] = b
+    out, i, j = [], 0, 0
+    while i < n:
+        if j < m and ok(i, j):
+            c, dl = best[i + 1][j + 1]
+            if (c + 1, dl - (heard[j][0] - sent[i][0])) == best[i][j]:
+                out.append((sent[i][0], heard[j][0] - sent[i][0]))
+                i, j = i + 1, j + 1
+                continue
+        if j < m and best[i][j + 1] == best[i][j]:
+            j += 1
         else:
-            out.append((s, heard[hit][0] - s))
-            after = hit + 1
+            out.append((sent[i][0], None))
+            i += 1
     return out
 
 
@@ -400,16 +458,18 @@ def measure(sent_path, heard_path, out_path, speech=False, acoustic=False):
     for path, t in ((sent_path, t_sent), (heard_path, t_heard)):
         if t < 1e9:
             raise RuntimeError(f"{os.path.basename(path)} starts at {t}: no wall-clock stamp")
+    lost_sent, lost_heard = lag(sent_path), lag(heard_path)
     with scratch(heard_path) as air:
         if acoustic:
             heard_path = acoustic_wav(heard_path, air)
-        return _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard)
+        return _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard,
+                        lost_sent, lost_heard)
 
 
-def _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard):
+def _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard, lost_sent, lost_heard):
     with scratch(heard_path) as tmp:
         heard_peak = peak(to_wav(heard_path, tmp))
-    sent_on, sent_peaks = coded(sent_path, t_sent)
+    sent_on, sent_peaks = coded(sent_path, t_sent, lost=lost_sent)
     want = [c % len(CODE_TONES) for c in range(len(sent_on))]
     if [c for _, c in sent_on] != want:
         # What went into the microphone must read back as the track made.
@@ -418,7 +478,7 @@ def _measure(sent_path, heard_path, out_path, speech, acoustic, t_sent, t_heard)
     heard_on, _ = ([], None) if heard_peak < SILENT_PEAK else coded(
         # Through the air a beep's level is the room's, not the sender's: the
         # bar is a fraction of the heard recording's own loudest band.
-        heard_path, t_heard, None if acoustic else sent_peaks, acoustic)
+        heard_path, t_heard, None if acoustic else sent_peaks, acoustic, lost_heard)
     pairs = pair(sent_on, heard_on)
     with open(out_path, "w") as f:
         for s, d in pairs:
@@ -450,10 +510,12 @@ def self_check(d, speech=False):
     # each, every one arriving 2-40 ms late except one 2 ms late, so the
     # start must come out exactly 2 ms after T (and after T + 0.3).
     t = 1_800_000_000
-    def logged(path, start):
+    def logged(path, start, gap_after_s=None, gap_s=0.0):
         with open(os.path.splitext(path)[0] + "_record.log", "w") as f:
             for k in range(9000):
                 late = 0.002 if k == 4000 else 0.002 + 0.038 * ((k * 7919) % 97) / 96 + 0.001
+                if gap_after_s is not None and k * 0.01 >= gap_after_s:
+                    late += gap_s
                 pts = round((start + (k + 1) * 0.01 - 0.01 + late) * 48000)
                 f.write(f"[Parsed_ashowinfo_0 @ 0x5] n:{k} pts:{pts} pts_time:1.8e+09 fmt:s16 "
                         f"channels:2 chlayout:stereo rate:48000 nb_samples:480 checksum:0\n")
@@ -503,6 +565,47 @@ def self_check(d, speech=False):
     # Every click heard 10.3 s late, less the three removed (3, 6, 9).
     ok = (ok and got["late"]["clicks_heard"] == 6 and got["late"]["heard_unpaired"] == 0
           and exact(os.path.join(d, "pairs_late.jsonl"), 10300))
+    # Samples lost: the heard copy with 0.3 s of sound cut out at 48 s (after
+    # the one packet only 2 ms late, so the start still reads), its
+    # packets after the cut arriving 0.3 s later than their place in the
+    # file, as a recording that dropped samples (pxvd2 P3-blocked, lag).
+    # Every click after the cut must still read 300 ms, not 0.
+    with wave.open(edited) as w:
+        b = array("h", w.readframes(w.getnframes()))
+    del b[48 * rate:int(48.3 * rate)]
+    dropped_wav, dropped = os.path.join(d, "dropped.wav"), os.path.join(d, "dropped.mkv")
+    with wave.open(dropped_wav, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b.tobytes())
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", dropped_wav, dropped])
+    logged(dropped, t + 0.3, 48.0, 0.3)
+    got["dropped"] = measure(sent, dropped, os.path.join(d, "pairs_dropped.jsonl"), speech)
+    ok = (ok and got["dropped"]["clicks_heard"] == 6 and got["dropped"]["heard_unpaired"] == 0
+          and exact(os.path.join(d, "pairs_dropped.jsonl"), 300))
+    # A stray: the heard copy with a beep of lost click 3's tone (1500 Hz) at
+    # 37 s, after click 4 was heard (35.3 s), as a room tone or a late copy
+    # (pxvd2 P3-blocked). Click 3 must stay lost and click 4 read 300 ms;
+    # first-match pairing gave click 3 12 s and lost click 4.
+    # Without speech only: inside the speech track the quiet rule hides it.
+    if not speech:
+        with wave.open(edited) as w:
+            c = array("h", w.readframes(w.getnframes()))
+        for i in range(n):
+            c[37 * rate + i] = tone(CODE_TONES[2], i, 1.0)
+        stray_wav, stray = os.path.join(d, "stray.wav"), os.path.join(d, "stray.mkv")
+        with wave.open(stray_wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(c.tobytes())
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-i", stray_wav, stray])
+        logged(stray, t + 0.3)
+        got["stray"] = measure(sent, stray, os.path.join(d, "pairs_stray.jsonl"), speech)
+        stray_d = [json.loads(l)["delay_ms"] for l in open(os.path.join(d, "pairs_stray.jsonl"))]
+        ok = (ok and got["stray"]["clicks_heard"] == 6 and got["stray"]["heard_unpaired"] == 1
+              and stray_d[2] is None and exact(os.path.join(d, "pairs_stray.jsonl"), 300))
     # Four clicks: no 2700 or 3600 Hz beep is sent, so those bands hold only
     # the leak of the others (calls27a, five clicks: the 3600 Hz band's own
     # peak was the 2700 Hz beep's leak, read as a beep of its own, and the
