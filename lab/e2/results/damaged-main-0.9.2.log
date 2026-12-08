@@ -1,0 +1,137 @@
+   Compiling openmls v0.9.2 (/src/openmls)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 18.40s
+     Running unittests src/lib.rs (/target/debug/deps/openmls-49d95d5037ee32e9)
+
+running 15 tests
+test kat_vl::read_test_vectors_deserialize ... FAILED
+test schedule::tests_and_kats::kats::key_schedule::read_test_vectors_key_schedule_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test ciphersuite::tests_and_kats::kat_crypto_basics::read_test_vectors ... FAILED
+test binary_tree::array_representation::kat_treemath::read_test_vectors_tm ... FAILED
+test group::tests_and_kats::kats::transcript_hashes::read_test_vectors_transcript ... FAILED
+test tree::tests_and_kats::kats::secret_tree::read_test_vectors_st_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test treesync::tests_and_kats::kats::kat_tree_operations::read_test_vectors_tree_operations_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test schedule::tests_and_kats::kats::psk_secret::read_test_vectors_ps_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test group::mls_group::tests_and_kats::kats::welcome::test_read_vectors ... FAILED
+test treesync::tests_and_kats::kats::kat_tree_validation::read_test_vectors_tree_validation_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test treesync::tests_and_kats::kats::kat_treekem::read_test_vectors_treekem ... FAILED
+ ERROR openmls::framing::private_message_in >   Ciphertext decryption error
+test tree::tests_and_kats::kats::kat_message_protection::read_test_vectors_mp_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... FAILED
+test group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors ... FAILED
+test group::tests_and_kats::kats::messages::read_test_vectors_messages ... FAILED
+test tree::tests_and_kats::kats::kat_encryption::read_test_vectors_encryption ... ok
+
+failures:
+
+---- kat_vl::read_test_vectors_deserialize stdout ----
+
+thread 'kat_vl::read_test_vectors_deserialize' (314) panicked at openmls/src/kat_vl.rs:39:86:
+called `Result::unwrap()` on an `Err` value: TrailingData
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- schedule::tests_and_kats::kats::key_schedule::read_test_vectors_key_schedule_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'schedule::tests_and_kats::kats::key_schedule::read_test_vectors_key_schedule_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (315) panicked at openmls/src/schedule/tests_and_kats/kats/key_schedule.rs:332:17:
+Joiner secret mismatch
+
+---- ciphersuite::tests_and_kats::kat_crypto_basics::read_test_vectors stdout ----
+
+thread 'ciphersuite::tests_and_kats::kat_crypto_basics::read_test_vectors' (309) panicked at openmls/src/ciphersuite/tests_and_kats/kat_crypto_basics.rs:278:9:
+assertion `left == right` failed
+  left: [193, 232, 235, 54, 3, 145, 82, 108, 12, 100, 3, 159, 19, 224, 197, 176]
+ right: [193, 232, 235, 54, 3, 145, 82, 108, 12, 100, 3, 159, 19, 224, 197, 177]
+
+---- binary_tree::array_representation::kat_treemath::read_test_vectors_tm stdout ----
+
+thread 'binary_tree::array_representation::kat_treemath::read_test_vectors_tm' (308) panicked at openmls/src/binary_tree/array_representation/kat_treemath.rs:194:23:
+Error while checking tree math test vector.
+RootIndexMismatch
+
+---- group::tests_and_kats::kats::transcript_hashes::read_test_vectors_transcript stdout ----
+
+thread 'group::tests_and_kats::kats::transcript_hashes::read_test_vectors_transcript' (313) panicked at openmls/src/group/tests_and_kats/kats/transcript_hashes.rs:108:5:
+assertion `left == right` failed
+  left: ConfirmationTag(Mac { mac_value: VLBytes { 0x98c0660051db044b2a1f40d5d545fc4c9c605a0b6f4af31a9283265d99f4af00 } })
+ right: ConfirmationTag(Mac { mac_value: VLBytes { 0x3a1d8805d8390f441a622f81bcb7347be86db7cc491d0313163fa63c2f66aa92 } })
+
+---- tree::tests_and_kats::kats::secret_tree::read_test_vectors_st_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'tree::tests_and_kats::kats::secret_tree::read_test_vectors_st_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (319) panicked at openmls/src/tree/tests_and_kats/kats/secret_tree.rs:163:13:
+assertion `left == right` failed
+  left: [68, 46, 105, 23, 16, 100, 102, 23, 162, 30, 65, 72, 45, 134, 138, 78]
+ right: [68, 46, 105, 23, 16, 100, 102, 23, 162, 30, 65, 72, 45, 134, 138, 64]
+
+---- treesync::tests_and_kats::kats::kat_tree_operations::read_test_vectors_tree_operations_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'treesync::tests_and_kats::kats::kat_tree_operations::read_test_vectors_tree_operations_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (320) panicked at openmls/src/treesync/tests_and_kats/kats/kat_tree_operations.rs:135:5:
+assertion `left == right` failed
+  left: [175, 128, 3, 233, 141, 97, 134, 105, 210, 86, 63, 70, 96, 123, 235, 69, 54, 70, 123, 234, 153, 56, 232, 38, 237, 139, 17, 176, 49, 106, 182, 129]
+ right: [175, 128, 3, 233, 141, 97, 134, 105, 210, 86, 63, 70, 96, 123, 235, 69, 54, 70, 123, 234, 153, 56, 232, 38, 237, 139, 17, 176, 49, 106, 182, 128]
+
+---- schedule::tests_and_kats::kats::psk_secret::read_test_vectors_ps_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'schedule::tests_and_kats::kats::psk_secret::read_test_vectors_ps_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (316) panicked at openmls/src/schedule/tests_and_kats/kats/psk_secret.rs:117:23:
+Error while checking PSK secret test vector.
+"PSK secret does not match expected value."
+
+---- group::mls_group::tests_and_kats::kats::welcome::test_read_vectors stdout ----
+# 0000
+KeyPackage { payload: KeyPackageTbs { protocol_version: Mls10, ciphersuite: MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519, init_key: InitKey { key: VLBytes { 0x28b2cd6417984dc4708c61a1cce7c0f11d181bd36d6f7a610ea21cb96f79ba60 } }, leaf_node: LeafNode { payload: LeafNodePayload { encryption_key: EncryptionKey { key: VLBytes { 0x275d9e6337b11a5e21ba755f2353053a500103efa1c5ac7c07d3a78f8817ad2d } }, signature_key: SignaturePublicKey { value: VLBytes { 0x3de79c7e370156ce25a88d897a8ea7c8f90fea1f71fbeb5f31855312d8750007 } }, credential: Credential { credential_type: Basic, serialized_credential_content: VLBytes { 0xb640fbb0df8e646b29c83c5ed08aea89f72ab108922827ea76cd3b917d6d9942 } }, capabilities: Capabilities { versions: [Mls10], ciphersuites: [VerifiableCiphersuite(1), VerifiableCiphersuite(2), VerifiableCiphersuite(3), VerifiableCiphersuite(4), VerifiableCiphersuite(5), VerifiableCiphersuite(6)], extensions: [], proposals: [], credentials: [Basic, X509] }, leaf_node_source: KeyPackage(Lifetime { not_before: 0, not_after: 18446744073709551615 }), extensions: Extensions { unique: [], _object: PhantomData<openmls::treesync::node::leaf_node::LeafNode> } }, signature: Signature { value: VLBytes { 0xfd81837a40a9ba774bb44db665081f4d0ff2a8f680ce5c902b17acc4ae6d9a14b9d4e9b4f8e7d74af8ff42032ec9caadf267e85931b550eebbe480150d4b9b0a } } }, extensions: Extensions { unique: [], _object: PhantomData<openmls::key_packages::KeyPackage> } }, signature: Signature { value: VLBytes { 0x1ec696ab731d5a7b1092b0db9912fe35086e188ce2946996bdf3cec463849f1a32f653b6e246b8b85a486ce3f604891501052c3d7bbee2155fff6a367e5a1f03 } }, serialized_payload: None }
+Welcome { cipher_suite: MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519, secrets: [EncryptedGroupSecrets { new_member: HashReference: 8E1FAADA70F08B91EF7F7F79ED1DA917D9CE3CEA5E5CE22E4A8B10F4311559DD, encrypted_group_secrets: HpkeCiphertext { kem_output: VLBytes { 0xa87de170e9dc54bd4a8a48f38cd5c949f0cc82fce8ea72232417975ec6bad950 }, ciphertext: VLBytes { 0xf6701d639694cbb51a4b2d0191f432add5267eea7b33f3c0c7edc65a28650adb0008f08b84a420bf1070516cb079a8e5c4159a } } }], encrypted_group_info: VLBytes { 0x0bee12b78b86d125155b035f52e8a131469cf1b9645d70e270d3aa21c04945fa80b7fea30ccfceb436e4df23558cdc1a6cd435db3199314795b7c488b4bf0855cb589ad9c7eb43ea8bc9edef6b85ad1c97451b706e5de27aabe664dca132a288b3fc091b9100e470fb506833aaa4ab279a44c92c21e34dd295b6e49978d8c93cf20537bebc1a467177500d7fe6b127d5b3d13bf038cd2e8ec00937db6fd4996b2f2e416b810d0822b77bd71b59bf1e486c1ad74da0de9872f839b63928a03ae11e4dfacb7cf27ea2c35ae233d9c63fe901ddd4e7be7e643912bb39ad8a728792753bc8314317388e } }
+EncryptedGroupSecrets { new_member: HashReference: 8E1FAADA70F08B91EF7F7F79ED1DA917D9CE3CEA5E5CE22E4A8B10F4311559DD, encrypted_group_secrets: HpkeCiphertext { kem_output: VLBytes { 0xa87de170e9dc54bd4a8a48f38cd5c949f0cc82fce8ea72232417975ec6bad950 }, ciphertext: VLBytes { 0xf6701d639694cbb51a4b2d0191f432add5267eea7b33f3c0c7edc65a28650adb0008f08b84a420bf1070516cb079a8e5c4159a } } }
+GroupSecrets { joiner_secret: JoinerSecret { secret: Secret { value: "***" } }, path_secret: None, psks: [] }
+VerifiableGroupInfo { payload: GroupInfoTBS { group_context: GroupContext { protocol_version: Mls10, ciphersuite: MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519, group_id: GroupId { value: VLBytes { 0x5208cebeb1ec2b89fa8d6fb6040ae1fb17d2ad412fd4b56e2a4a92dc7acfcce7 } }, epoch: GroupEpoch(59995), tree_hash: VLBytes { 0xc8ec6ca8592143fe317d1fc923a4352d57a375ede5d70aa13985bf4aa61da749 }, confirmed_transcript_hash: VLBytes { 0xae6f5633147f06145ae71e64f7baf53afa7fa5770ef048d97b6b74333e696337 }, extensions: Extensions { unique: [], _object: PhantomData<openmls::group::group_context::GroupContext> } }, extensions: Extensions { unique: [], _object: PhantomData<openmls::messages::group_info::GroupInfo> }, confirmation_tag: ConfirmationTag(Mac { mac_value: VLBytes { 0x87a13deee91721f924b6799a2ae6d1a271c1f5c617671d0c06f41d0d1a7dc36b } }), signer: LeafNodeIndex(16722) }, signature: Signature { value: VLBytes { 0xd222a0c4724b8e374299dcb8e89f7245fd3c645b8c0d483bc79cb71cb39101d56aa5fcba91d53db8c68ee369e93af90460a1423cdeb5c8738f5058187eb1dd0b } } }
+
+thread 'group::mls_group::tests_and_kats::kats::welcome::test_read_vectors' (311) panicked at openmls/src/group/mls_group/tests_and_kats/kats/welcome.rs:241:14:
+called `Result::unwrap()` on an `Err` value: VerificationError
+
+---- treesync::tests_and_kats::kats::kat_tree_validation::read_test_vectors_tree_validation_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'treesync::tests_and_kats::kats::kat_tree_validation::read_test_vectors_tree_validation_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (321) panicked at openmls/src/treesync/tests_and_kats/kats/kat_tree_validation.rs:133:9:
+assertion `left == right` failed
+  left: [111, 158, 111, 73, 134, 3, 44, 101, 171, 8, 219, 220, 50, 159, 162, 232, 238, 78, 6, 154, 95, 253, 20, 143, 140, 139, 170, 48, 16, 138, 78, 19]
+ right: [111, 158, 111, 73, 134, 3, 44, 101, 171, 8, 219, 220, 50, 159, 162, 232, 238, 78, 6, 154, 95, 253, 20, 143, 140, 139, 170, 48, 16, 138, 78, 16]
+
+---- treesync::tests_and_kats::kats::kat_treekem::read_test_vectors_treekem stdout ----
+
+thread 'treesync::tests_and_kats::kats::kat_treekem::read_test_vectors_treekem' (322) panicked at openmls/src/treesync/tests_and_kats/kats/kat_treekem.rs:221:13:
+assertion `left == right` failed
+  left: [92, 204, 37, 200, 37, 105, 204, 151, 49, 40, 58, 187, 219, 146, 101, 24, 124, 23, 80, 62, 111, 156, 75, 162, 72, 74, 158, 33, 14, 131, 245, 160]
+ right: [92, 204, 37, 200, 37, 105, 204, 151, 49, 40, 58, 187, 219, 146, 101, 24, 124, 23, 80, 62, 111, 156, 75, 162, 72, 74, 158, 33, 14, 131, 245, 163]
+
+---- tree::tests_and_kats::kats::kat_message_protection::read_test_vectors_mp_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 stdout ----
+
+thread 'tree::tests_and_kats::kats::kat_message_protection::read_test_vectors_mp_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' (318) panicked at openmls/src/tree/tests_and_kats/kats/kat_message_protection.rs:487:18:
+called `Result::unwrap()` on an `Err` value: ValidationError(UnableToDecrypt(AeadError))
+
+---- group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors stdout ----
+
+thread 'group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors' (310) panicked at openmls/src/group/mls_group/tests_and_kats/kats/passive_client.rs:167:5:
+assertion `left == right` failed
+  left: [55, 219, 24, 203, 6, 93, 186, 221, 45, 201, 186, 237, 241, 210, 159, 255, 235, 221, 253, 102, 203, 233, 212, 201, 40, 189, 60, 191, 29, 164, 241, 224]
+ right: [55, 219, 24, 203, 6, 93, 186, 221, 45, 201, 186, 237, 241, 210, 159, 255, 235, 221, 253, 102, 203, 233, 212, 201, 40, 189, 60, 191, 29, 164, 241, 237]
+
+---- group::tests_and_kats::kats::messages::read_test_vectors_messages stdout ----
+
+thread 'group::tests_and_kats::kats::messages::read_test_vectors_messages' (312) panicked at openmls/src/group/tests_and_kats/kats/messages.rs:348:10:
+called `Result::unwrap()` on an `Err` value: EndOfStream
+
+
+failures:
+    binary_tree::array_representation::kat_treemath::read_test_vectors_tm
+    ciphersuite::tests_and_kats::kat_crypto_basics::read_test_vectors
+    group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors
+    group::mls_group::tests_and_kats::kats::welcome::test_read_vectors
+    group::tests_and_kats::kats::messages::read_test_vectors_messages
+    group::tests_and_kats::kats::transcript_hashes::read_test_vectors_transcript
+    kat_vl::read_test_vectors_deserialize
+    schedule::tests_and_kats::kats::key_schedule::read_test_vectors_key_schedule_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    schedule::tests_and_kats::kats::psk_secret::read_test_vectors_ps_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    tree::tests_and_kats::kats::kat_message_protection::read_test_vectors_mp_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    tree::tests_and_kats::kats::secret_tree::read_test_vectors_st_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    treesync::tests_and_kats::kats::kat_tree_operations::read_test_vectors_tree_operations_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    treesync::tests_and_kats::kats::kat_tree_validation::read_test_vectors_tree_validation_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+    treesync::tests_and_kats::kats::kat_treekem::read_test_vectors_treekem
+
+test result: FAILED. 1 passed; 14 failed; 0 ignored; 0 measured; 284 filtered out; finished in 36.18s
+
+error: test failed, to rerun pass `-p openmls --lib`

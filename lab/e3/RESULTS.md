@@ -123,3 +123,12 @@ first relay warning was wrong on the answering phone (fixed above). One
 defect in the app found: `answer()` throwing when the call ended during
 gathering (fixed). Not covered: the mailbox's reported sender is not
 checked against the encrypted sender (see (c) and (e)).
+
+**2026-12-08 corrections (independent review).**
+- (b) "found 94 times" counts each find twice: the hunt reads traffic.pcap
+  as packets and again as reassembled TCP (`#tcp`), and lists a hit under
+  each. Distinct finds: 47 (45 in base64-wrapped uploads, which fits
+  Alice's 45 failed sends, and 2 raw). The verdict is unchanged.
+- (c) The plan planted (c) "with (b) planted"; the run used the (e) plant
+  (`ce-undecryptable-call-read-as-text`) for both, as the table's "c, e"
+  row shows. The change was not written down at the time.

@@ -556,7 +556,8 @@ Today every conversation uses cipher suite 0x0001 (X25519 key agreement,
 `packages/tremulator_keys/lib/src/identity.dart:13`). A message recorded
 now could be read later, once a quantum computer can break X25519.
 Destroying keys (D8) does not prevent that, because the recording plus a
-broken X25519 is enough. The library we ship (openmls_dart 3.2.1) already
+broken X25519 is enough. The library we ship (openmls_dart 3.3.0, openmls 0.9.2, built with
+draft-ietf-mls-pq-ciphersuites; written as 3.2.1 until 2026-12-08) already
 offers the hybrid X-Wing suite (0x004D, ML-KEM-768 plus X25519). It is
 experimental and has a provisional, unregistered code point. Groups made on
 it would need migrating once draft-ietf-mls-pq-ciphersuites is final.

@@ -424,3 +424,25 @@ On same-length comparisons the 2026-12-03 defaults pass P2 in all three calls (6
 median (7.28 against 7.55). The video-start arms' p-values are uncorrected for nine tests (only
 both-probes-off on the placed window holds under Holm, adjusted p 0.036) and the arms ran in blocks across
 two days (lab/e5/RESULTS-video-start.md, last section).
+
+**2026-12-08 corrections to E1-E4 (independent review; no verdict changes).**
+- E2 named openmls 0.9.0 as the shipped library; the app ships openmls_dart 3.3.0, openmls 0.9.2
+  (since 2026-11-19). Rerun at 0.9.2: 15 of 15 pass, and the damaged copies fail all 14 vector tests,
+  as at 0.9.0 (lab/e2/RESULTS.md, end). The Dart "seen red" checks have no kept log; 2 of 6 reproduced.
+- E3 (b): "94 times" counts each find twice (packet and reassembled views of one capture); 47
+  distinct. E3 (c) used the (e) plant, not (b) as planned (lab/e3/RESULTS.md, end).
+- E4: the control was a separate capture of plain RTP, not "the same capture"; the scan was shown to
+  find control payloads with the relay's framing and the call's header extensions added (9 of 9 each).
+  Whether Bob's clicks reached Alice was not recorded (lab/e4/RESULTS.md, end).
+- E1: (1) the bar says each side shows and plays the other's picture and clicks; e1_check.py checks
+  only what Bob receives, and Bob sends neither, so each direction is covered by a different call.
+  (2) "Froze for less than half the call" has no cited source; Chrome-sending P2-blocked passed at
+  52.65 of 120.5 s (44%). (3) The planted-certificate rule was changed after calls47, 48 and 50 each
+  failed it (disclosed in e1_check.py, edited 21:48, before calls51 at 21:53). E1 ran four times:
+  calls47 4 of 8, calls48 6 of 8, calls50 7 of 8, calls51 8 of 8; only calls51 was cited. (4) calls47ba
+  P2 failed on Chrome's picture (148 frames, 103.79 s frozen), an app defect fixed in 4c53d98f, missing
+  from "found and fixed". (5) Rerun with today's click detector, Chrome as Alice on the open link reads
+  66 ms (49-83), not 72 (55-89); 8 of 9 figures match; the detector has changed six times since, and
+  which change moved it is not measured. Bob's recording reaches full scale in all 6 Chrome calls; whether
+  that moves the timing is unmeasured. (6) "Suite 18/18" and "fails before the fix (5 s)" rest only on
+  commit 813171db's message; no log was kept.

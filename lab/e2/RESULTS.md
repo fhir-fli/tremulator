@@ -26,7 +26,7 @@ Not reachable from Dart: the library makes and keeps its own private
 keys and offers no way to load given ones, so joining from welcome.json
 and following the passive-client groups can only run on the library side.
 
-## Through openmls 0.9.0 itself (the library the app ships)
+## Through openmls 0.9.0 itself (written as "the library the app ships"; it was not: see the 2026-12-08 correction at the end)
 
 `bash lab/e2/openmls_kats.sh LABEL`: openmls's own 14 known-answer tests
 that read the 16 files, with the working group's current files in place
@@ -99,3 +99,20 @@ files (the vectors' key packages have expired).
 
 Reported upstream 2026-11-21 (Grey approved): openmls/openmls#2341, items 1 and 2
 and the 6 stale copies.
+
+**2026-12-08 corrections (independent review).**
+- The app does not ship openmls 0.9.0. Since 2026-11-19 (commit 00ba52b3,
+  the day before E2) app/pubspec.yaml asks for openmls_dart ^3.3.0; its
+  lock resolves 3.3.0, whose rust/Cargo.lock pins crates.io openmls 0.9.2.
+  Only packages/tremulator_keys's own lock is still on 3.2.1 (openmls
+  0.9.0). Rerun on 2026-12-08 at 0.9.2 (`openmls_kats.sh` now takes
+  OPENMLS_VERSION, default 0.9.2; git tag v0.9.2, commit 8a8f83b4, whose
+  openmls/src is identical to the shipped crate's): `results/official-0.9.2.*`
+  15 of 15 pass, the same 15 tests as at 0.9.0; the three damaged copies
+  (`results/damaged-{main,handling,random}-0.9.2.*`) fail 14, 1 and 1 tests,
+  all 14 vector tests between them, as at 0.9.0. E2's verdict holds for the
+  shipped library.
+- "Each check was seen red" for the Dart tests has no kept log or script.
+  The reviewer reproduced 2 of the 6 in a scratch copy (epoch off by one: 3
+  tests red; a GroupInfo with a byte added: 1 red); the other 4 are not
+  rechecked.

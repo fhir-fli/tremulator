@@ -1,0 +1,218 @@
+   Compiling openmls v0.9.2 (/src/openmls)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.93s
+     Running unittests src/lib.rs (/target/debug/deps/openmls-49d95d5037ee32e9)
+
+running 15 tests
+test binary_tree::array_representation::kat_treemath::read_test_vectors_tm ... ok
+test group::tests_and_kats::kats::transcript_hashes::read_test_vectors_transcript ... ok
+test schedule::tests_and_kats::kats::key_schedule::read_test_vectors_key_schedule_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test group::mls_group::tests_and_kats::kats::welcome::test_read_vectors ... ok
+test ciphersuite::tests_and_kats::kat_crypto_basics::read_test_vectors ... ok
+test treesync::tests_and_kats::kats::kat_tree_operations::read_test_vectors_tree_operations_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test schedule::tests_and_kats::kats::psk_secret::read_test_vectors_ps_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test group::tests_and_kats::kats::messages::read_test_vectors_messages ... ok
+test tree::tests_and_kats::kats::secret_tree::read_test_vectors_st_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test kat_vl::read_test_vectors_deserialize ... ok
+test tree::tests_and_kats::kats::kat_message_protection::read_test_vectors_mp_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors ... FAILED
+test treesync::tests_and_kats::kats::kat_tree_validation::read_test_vectors_tree_validation_rustcrypto_MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519 ... ok
+test treesync::tests_and_kats::kats::kat_treekem::read_test_vectors_treekem ... ok
+test tree::tests_and_kats::kats::kat_encryption::read_test_vectors_encryption ... ok
+
+failures:
+
+---- group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors stdout ----
+MlsMessageIn {
+    version: Mls10,
+    body: PublicMessage(
+        PublicMessageIn {
+            content: FramedContentIn {
+                group_id: GroupId {
+                    value: VLBytes { 0xd40367a45e7f51d2a76fdb9ca47cdf5d534850d7504916fe706d95428de1e0ea },
+                },
+                epoch: GroupEpoch(
+                    2,
+                ),
+                sender: Member(
+                    LeafNodeIndex(
+                        1,
+                    ),
+                ),
+                authenticated_data: VLBytes { b"" },
+                body: Commit(
+                    CommitIn {
+                        proposals: [],
+                        path: Some(
+                            UpdatePathIn {
+                                leaf_node: LeafNodeIn {
+                                    payload: LeafNodePayload {
+                                        encryption_key: EncryptionKey {
+                                            key: VLBytes { 0x253dd8c8de52b5dbefd75a19dfdc709e827d98900e0adb28f4d589768571973e },
+                                        },
+                                        signature_key: SignaturePublicKey {
+                                            value: VLBytes { 0xd2dd751e06ef4225823888a0bb50cbbd07bb5e542ba64af292aa7bd2ffbba594 },
+                                        },
+                                        credential: Credential {
+                                            credential_type: Basic,
+                                            serialized_credential_content: VLBytes { 0x37 },
+                                        },
+                                        capabilities: Capabilities {
+                                            versions: [
+                                                Mls10,
+                                            ],
+                                            ciphersuites: [
+                                                VerifiableCiphersuite(
+                                                    1,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    2,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    3,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    4,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    5,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    6,
+                                                ),
+                                                VerifiableCiphersuite(
+                                                    7,
+                                                ),
+                                            ],
+                                            extensions: [],
+                                            proposals: [],
+                                            credentials: [
+                                                Basic,
+                                            ],
+                                        },
+                                        leaf_node_source: Commit(
+                                            VLBytes { 0x29d8e5da4a7321ed5aa5fd62cefcdc05ce4c66c4ff2f9a9fc5715d4ce61278e9 },
+                                        ),
+                                        extensions: Extensions {
+                                            unique: [],
+                                            _object: PhantomData<openmls::treesync::node::leaf_node::LeafNode>,
+                                        },
+                                    },
+                                    signature: Signature {
+                                        value: VLBytes { 0x6756cf67e6862b5ef591659e96a71d0dfdbe480e04034e14a63c0d5a449bd335e0b3a75aafeb94bc1279ade2ba2a466aae921772406087ebb1c801413f861409 },
+                                    },
+                                },
+                                nodes: [
+                                    UpdatePathNode {
+                                        public_key: EncryptionKey {
+                                            key: VLBytes { 0x0d5426ea01bcc7703cf58ba81befd2ca2456adf34791a38eab73e19e55261c4f },
+                                        },
+                                        encrypted_path_secrets: [
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x7a7e3dea17bf3025b74f95d50ca0847afd24b7ac54e361d74bed6fa24228e046 },
+                                                ciphertext: VLBytes { 0x475377da0ebd2d807e249413b7566ace0cd643fc609bb399a431612195f826b53196c58d3a0446db8ae37af1852e1785 },
+                                            },
+                                        ],
+                                    },
+                                    UpdatePathNode {
+                                        public_key: EncryptionKey {
+                                            key: VLBytes { 0x3d91683412a6cb4fdbef0b3ad61079e893af18e9d602696c8cf276e56f6abc2b },
+                                        },
+                                        encrypted_path_secrets: [
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x31f1ea94c6804f196e5e6a5fef2c6c16609442dba3258550300d25950c377659 },
+                                                ciphertext: VLBytes { 0x74513bb852054fa573fe8ccd1f605e17f07855dfc5fcfa665d6e186fcf3ce3a71e5c6e661cb3ad1f61dd02ab9eb1d854 },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x622e213be0d5c0fed36981c41e4cf56dc4b97043b845afcbbd0e2165b7a8a343 },
+                                                ciphertext: VLBytes { 0x36be4165152c49b79139664b69e07ac98860fe5d7205c461ed42e6b86e145a2f57a3c6ab47f24ecb23ee51cab571fd49 },
+                                            },
+                                        ],
+                                    },
+                                    UpdatePathNode {
+                                        public_key: EncryptionKey {
+                                            key: VLBytes { 0x093c71ec21099947beed44e1ad9d09f81c768f5ab8b3ce8e041264d91e5d0807 },
+                                        },
+                                        encrypted_path_secrets: [
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0xe2bba05ea166f89feb7235f48638fc255677f8715be4e24c61692ce347ba6827 },
+                                                ciphertext: VLBytes { 0xdf41938ba5d306dee7e208ca088bec6348577a2741c7f9384c2614ad08ad60c9484c6760780ff52fdc4dbbfa6e415a1a },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x66bf90c13c45c0567155df4848086a1576b304d655d489763666d4ae580efd4e },
+                                                ciphertext: VLBytes { 0x959cd1f7b3addfc977a28fcc81467bee9926ca906581a39f45faca3a46787c9049d7cb65612c0f9b820ad81230ccb0de },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0xa1314a0f8ebb880c1725bcbdd0a2e40e641503ddd866282f48b4607935ec092f },
+                                                ciphertext: VLBytes { 0xa69e19385bd99ba9bdc60926bd28249ee2d87a8f60ee47c070cc3e9d23db743351ad231913caca6974c9e8bc88f6727a },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x09f617991e15c710efbf4e810bfa8adcc6948b27ab5037bfc29651696dcbcd2b },
+                                                ciphertext: VLBytes { 0x13df42efa1b9d421639f23ca9d37e58206b50886bbb564883d9c6ded1373c28ca26f786a95765a32c756846403bb8313 },
+                                            },
+                                        ],
+                                    },
+                                    UpdatePathNode {
+                                        public_key: EncryptionKey {
+                                            key: VLBytes { 0x34f0887943ac4d30c3b141e6a608a7603818fa203cdb5c9b996115aa41b65102 },
+                                        },
+                                        encrypted_path_secrets: [
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x3f0011a9bff79f808f1515bd85b9248ed5f5153e51791fbc18bc753c5204b177 },
+                                                ciphertext: VLBytes { 0x6d839f4485246f0521221f51f75b9e1b1fe96558754a5e9b8ec753f6dddc33ea009f4179b3a0d1bb33fb8c1d51b51938 },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0x9d4325cc2fe07eeb1bfefa165a3642336500655e4a20978a1b5f34a5aaf1cc70 },
+                                                ciphertext: VLBytes { 0x69b8bf97c9619eef684ba0c93a41791b983f09ebfce64e16f15ff8ddbb5b2c9ceb54667d66175db4901a46a0964d9f16 },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0xd85c735d672c8afa6bb124d2fc898bc23054bcecdc5dddf73f80d16c467c6d61 },
+                                                ciphertext: VLBytes { 0xb4e634c842c4096a2da7db62578245f6922315bda2badabf1829643428e9edf4672e27651fccc47ea7b9ec83a2709b9d },
+                                            },
+                                            HpkeCiphertext {
+                                                kem_output: VLBytes { 0xfe674069a4464096cddbc77ce9126abba8059c9087b6d77e27cbd05ee05a9840 },
+                                                ciphertext: VLBytes { 0xf35a9be2b4d356b567b7735b0bc1781bb7c7509577c38cad1c9cdc8f8bebcd9d3b1384673afd516eed188d4cb49ee2ec },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ),
+                    },
+                ),
+            },
+            auth: FramedContentAuthData {
+                signature: Signature {
+                    value: VLBytes { 0x31f164b6578151242dfdbe2081ab94f7a6b97ce5976bb34f411195ec01f4b14b16adcd13438e13b8657b8fc2171b4b428819e095744cf037600f44aa5ee2e607 },
+                },
+                confirmation_tag: Some(
+                    ConfirmationTag(
+                        Mac {
+                            mac_value: VLBytes { 0x9d44ad6ba44272654d26b22f48d2a518f4483d1c8ee25bb9bd6cde9eaaa16ccc },
+                        },
+                    ),
+                ),
+            },
+            membership_tag: Some(
+                MembershipTag(
+                    Mac {
+                        mac_value: VLBytes { 0x8690651e9d12cbc937263c67fee29c33501e61faee498b330287365f2019462e },
+                    },
+                ),
+            ),
+        },
+    ),
+}
+
+thread 'group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors' (310) panicked at openmls/src/group/mls_group/tests_and_kats/kats/passive_client.rs:185:9:
+assertion `left == right` failed
+  left: [68, 166, 92, 248, 249, 189, 192, 45, 229, 146, 57, 235, 46, 131, 217, 91, 154, 47, 20, 174, 137, 162, 199, 213, 22, 51, 198, 175, 155, 141, 36, 48]
+ right: [68, 166, 92, 248, 249, 189, 192, 45, 229, 146, 57, 235, 46, 131, 217, 91, 154, 47, 20, 174, 137, 162, 199, 213, 22, 51, 198, 175, 155, 141, 36, 63]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    group::mls_group::tests_and_kats::kats::passive_client::test_read_vectors
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 284 filtered out; finished in 38.95s
+
+error: test failed, to rerun pass `-p openmls --lib`

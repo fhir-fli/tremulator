@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # E2, the library part: the MLS working group's published test vectors run
 # through openmls's own known-answer tests, at the exact openmls the app
-# ships (openmls_dart 3.2.1 links openmls git tag openmls-v0.9.0, commit
-# 3a3e35de, its rust/Cargo.lock). openmls keeps its own copies of the
+# ships. OPENMLS_VERSION picks it. 0.9.2 (default) is what the app ships
+# since 2026-11-19: app/pubspec.yaml asks for openmls ^3.3.0, and
+# openmls_dart 3.3.0's rust/Cargo.lock pins crates.io openmls 0.9.2
+# (checksum ce4173f9...). The crate holds no vector files, so the git tag
+# v0.9.2 (commit 8a8f83b4) is built; its openmls/src is identical to the
+# crate's (diff -r, 2026-12-08). 0.9.0 (tag openmls-v0.9.0, commit
+# 3a3e35de) is what openmls_dart 3.2.1's rust/Cargo.lock links and what E2
+# ran on 2026-11-20; it was first written up as the shipped library, which
+# it was not (corrected 2026-12-08). openmls keeps its own copies of the
 # vectors, and 6 of the 16 differ from the working group's current files,
 # so the current files are put in their place before the tests are built.
 #
-#     [PATCH=name.py] bash lab/e2/openmls_kats.sh LABEL [VECTOR_DIR]
+#     [OPENMLS_VERSION=0.9.2|0.9.0] [PATCH=name.py] bash lab/e2/openmls_kats.sh LABEL [VECTOR_DIR]
 #
 # VECTOR_DIR defaults to the official files at VEC_COMMIT, fetched once and
 # checked against the sha256 list below; another directory (a damaged copy,
@@ -20,8 +27,15 @@ BUILD="$HERE/build"
 OUT="$HERE/results"
 mkdir -p "$BUILD" "$OUT"
 
-OPENMLS_COMMIT=3a3e35de3feeca8f6605143c464d5452ae584d43
-OPENMLS_TGZ_SHA256=e5dce825ec6fad89711729cc8af295e6ef1c6a26dd16d74c3a8cc685b76645fe
+# Tag commits as read from `git ls-remote https://github.com/openmls/openmls.git`
+# (2026-12-08); tarball sha256 as computed on first download.
+case "${OPENMLS_VERSION:-0.9.2}" in
+  0.9.2) OPENMLS_COMMIT=8a8f83b4b61fc45f28facec25e914992b3465de6
+         OPENMLS_TGZ_SHA256=0d206348ff7fc1e72bf47c1b37ba39a4b176be5cb602604d44a25aab21541f33 ;;
+  0.9.0) OPENMLS_COMMIT=3a3e35de3feeca8f6605143c464d5452ae584d43
+         OPENMLS_TGZ_SHA256=e5dce825ec6fad89711729cc8af295e6ef1c6a26dd16d74c3a8cc685b76645fe ;;
+  *) exit 2 ;;
+esac
 VEC_COMMIT=2034fe72e0c805a683ba76165660c834f2a8142a  # mlswg/mls-implementations, 2026-10-07
 IMAGE=rust@sha256:e187887ec511b3d93e45c0231d2f0fd59f1347526c58aa86343aa83c74f3e1a9  # rust:1.91.0-bookworm
 # sha256 of each file at VEC_COMMIT, as downloaded 2026-11-20.

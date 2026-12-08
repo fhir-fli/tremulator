@@ -38,3 +38,13 @@ test picture (no detector for it in a capture).
 
 Found on the way: the temporary folder's space ran out twice during the
 runs (another session's 16 GB Dart test build in /tmp); no run was lost.
+
+**2026-12-08 correction (independent review).** The control is not in the
+"same capture": it is a separate `relay_control.pcap`, plain RTP made by
+ffmpeg and sent straight to the relay's address, without the relay's TURN
+framing, while every call packet shows twice at the relay (2,952 sequence
+numbers, each seen twice) and carries libwebrtc header extensions. The
+reviewer checked the scan is not blind to those: control payloads doubled
+and wrapped in TURN ChannelData, 9 of 9 found; under the call's own header
+extension, 9 of 9. The verdict stands. Not checked: whether Bob's clicks
+reached Alice (no recording of what Alice heard was kept).
