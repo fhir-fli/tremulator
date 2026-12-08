@@ -104,8 +104,9 @@ and the 6 stale copies.
 - The app does not ship openmls 0.9.0. Since 2026-11-19 (commit 00ba52b3,
   the day before E2) app/pubspec.yaml asks for openmls_dart ^3.3.0; its
   lock resolves 3.3.0, whose rust/Cargo.lock pins crates.io openmls 0.9.2.
-  Only packages/tremulator_keys's own lock is still on 3.2.1 (openmls
-  0.9.0). Rerun on 2026-12-08 at 0.9.2 (`openmls_kats.sh` now takes
+  packages/tremulator_keys asked for ^3.2.1 and its own lock held 3.2.1
+  (openmls 0.9.0); moved to ^3.3.0 on 2026-12-08, and its tests pass at
+  3.3.0 (22 of 22, vector test included; analyze and format clean). Rerun on 2026-12-08 at 0.9.2 (`openmls_kats.sh` now takes
   OPENMLS_VERSION, default 0.9.2; git tag v0.9.2, commit 8a8f83b4, whose
   openmls/src is identical to the shipped crate's): `results/official-0.9.2.*`
   15 of 15 pass, the same 15 tests as at 0.9.0; the three damaged copies
