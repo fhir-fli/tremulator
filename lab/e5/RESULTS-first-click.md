@@ -90,3 +90,31 @@ Corrected 2026-12-08 (independent review, first_click_levels.jsonl):
 Not measured: whether a real phone does the same. The lab's speaker and
 microphone are separate null sinks, so there is no echo for the canceller
 to find; phones use the platform's own echo canceller.
+
+## Is it Bob's gain control? Not shown (2026-12-08, `first_click_agc.sh`)
+
+Hypothesis written before the run (in the script): with Bob's
+autoGainControl off, the first click in a no-speech call arrives at about
+the later clicks' level (0.87 of sent or more); with it on, at 0.31-0.68 as
+in arm Q. One variable, arms alternating on one build, four calls each,
+no speech, everything else as arm Q. Bob's app logged the settings it
+applied: autoGainControl false, echoCancellation and noiseSuppression true
+in arm G. Levels: `first_click_levels.py` (results/first_click_agc_levels.jsonl).
+
+| Arm | First click, heard / sent | Later clicks | Clicks heard |
+|---|---|---|---|
+| G, gain control off (fcG1-4) | 0.91, 0.91, 0.91, 0.22 | 0.95-0.98 | 5, 5, 5, 4 of 5 (fcG4's first lost) |
+| Q again, gain control on (fcQ21-24) | 0.99, 0.31, 0.58, 0.39 | 1.02-1.09 | 5 of 5 each |
+
+First click at 0.87 or more: 3 of 4 with gain control off, 1 of 4 with it
+on (Fisher exact, one-sided, p = 17/70 = 0.24). Not shown either way: each
+arm has a call that goes against the hypothesis (fcG4 at 0.22, fcQ21 at
+0.99). The first click's turn-down with no speech stays unexplained; more
+calls per arm would be needed to tell, and that is not run. Gain control off
+also left later clicks a little lower (0.95-0.98 against 1.02-1.09).
+
+During this work, the first attempt (before any call) started rebuilding
+fhirant's own server image from its working tree, because the lab's build
+step did that whenever `--keep-server` was not given. It was stopped before
+the build finished; fhirant:latest is unchanged (968bddd153ac). The lab now
+never rebuilds that image (labkit.py build_server, 683f6e44).
