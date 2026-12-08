@@ -66,7 +66,8 @@ messages that fail to send.
 
 Consequence, accepted: a deployment with no internet has no messaging to the
 outside, which was already true. Two phones in the same tent with no internet
-is a separate requirement, still open.
+is a separate requirement, still open. *(2026-12-08: not a requirement; see
+D11's amendment. This decision stands as first written.)*
 
 ## D5. Syncing clinical data is not hard here. 2026-09-21
 
@@ -214,7 +215,28 @@ whenever one is to hand. Web is questionable.
   work profile that blocks unapproved apps. A consultant behind one could not
   install. A desktop install on their own laptop is the fallback.
 
-## D11. Each group runs its own, and it must run entirely locally. 2026-09-21
+## D11. Each group runs its own. 2026-09-21, amended 2026-12-08
+
+**Amended 2026-12-08, Grey:** Tremulator does not run locally. *"we've said
+the point is that it won't run locally. NOT the overall server, not fhirant,
+not bumblebee, those will and should. But tremulator is to connect with
+specialists."* So:
+
+- Tremulator needs the internet. Its job is reaching specialists elsewhere;
+  messaging between phones on the same site network is not a requirement.
+- Each group still runs its own Tremulator server (FHIR-FLI runs none), on
+  hosting reachable from the internet. That server is required for
+  Tremulator. The ground fhirant, Bumblebee and Scarab still run locally,
+  with or without the internet, as before.
+- D4 stands as first written: the internet-facing server orders messages.
+  The bullet below that moved ordering to the ground server is withdrawn.
+- The no-internet ringing notes below (Local Push Connectivity, a foreground
+  service to the ground server) are no longer needed for Tremulator.
+- Where the law keeps health data in the country (D15: at least Kenya,
+  Slovenia, the UAE and Zambia), the group hosts that server in-country.
+
+The 2026-09-21 text follows as it was decided then.
+
 
 Grey, 2026-09-21: *"no, fhir-fli should not run it. each group should run their
 own. IMPORTANT, I want this to be able to run completely locally. So cloud is
@@ -329,7 +351,10 @@ set defaults by where most lean. Full table and method:
 
 What the defaults are, and the count behind each:
 
-- **Ground server required, cloud optional**, unchanged. At least 10 of the 146
+- **Ground server required, cloud optional**, unchanged. *(2026-12-08: for
+  fhirant, Bumblebee and Scarab. Tremulator needs the group's internet-facing
+  server, kept in-country where the law below requires it; D11 amended.)*
+  At least 10 of the 146
   countries DLA Piper covers require data to stay in the country (6 in general,
   4 for health data: Kenya, Slovenia, the UAE, Zambia). The ground server
   satisfies all of them; a group there keeps its cloud peer in-country or runs

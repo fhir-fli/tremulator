@@ -47,8 +47,9 @@ Signal plus a written policy, and Gate 0 says so out loud.
    clinicians already document in notes (DECISIONS.md D8).
 3. **Retention as a verifiable deployment operation.** Purge destroys keys on a
    schedule the deployment sets, and a test proves the content is unrecoverable.
-4. **Degraded and offline operation.** Field LAN with no internet; audio that
-   survives when video cannot.
+4. **Degraded networks.** Audio that survives when video cannot, on links as
+   bad as rural 2G or satellite. *(2026-12-08: offline operation on a field
+   network with no internet is withdrawn; Tremulator needs the internet, D11.)*
 
 ## Roadmap
 

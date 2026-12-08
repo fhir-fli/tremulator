@@ -28,8 +28,8 @@ Draft. Gate 0 closes when Grey has signed off on the in/out columns.
 - **Push infrastructure is a dependency and a leak.** Native ringing needs Apple
   Push Notification service or Firebase Cloud Messaging. Firebase needs Google
   Play services, which a field handset may not have, and push metadata goes
-  through Apple or Google regardless. Offline-LAN calling needs a path that
-  does not touch either.
+  through Apple or Google regardless. *(Offline-LAN calling, which needed a
+  path touching neither, is no longer a requirement: D11 amended 2026-12-08.)*
 
 ## 45 CFR 164.312 conformance matrix
 

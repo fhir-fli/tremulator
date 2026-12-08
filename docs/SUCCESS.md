@@ -33,7 +33,7 @@ repeat run:
 | P2 congested 3G | 300 kbit/s | 200 ms | 2% | steady |
 | P3 satellite | 1 Mbit/s | 700 ms | 1% | steady |
 | P4 intermittent | 300 kbit/s | 250 ms | 2% | 30 s up, 60 s down |
-| P5 field LAN | 10 Mbit/s | 5 ms | 0% | no internet route |
+| P5 field LAN | 10 Mbit/s | 5 ms | 0% | no internet route (2026-12-08: kept as a measurement, no longer a target; D11 amended) |
 
 Exit criteria:
 1. The reference application, WhatsApp (chosen 2026-09-21), is
@@ -115,7 +115,9 @@ record, in the shape bumblebee's 1,000-visit Idai day already uses:
 - the retention policy applied to the channel did not remove anything the
   record needed
 - a consult begun offline on P5 and finished after reconnection produces one
-  coherent record, not two
+  coherent record, not two *(2026-12-08: withdrawn; Tremulator needs the
+  internet, D11 amended. A phone that drops off and reconnects is covered
+  by P4.)*
 
 ## Gate 7 — Review and pilot
 

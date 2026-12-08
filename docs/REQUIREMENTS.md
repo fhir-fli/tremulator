@@ -48,7 +48,10 @@ Sources read for this page:
 
 ## What this says
 
-For a US clinic bound by HIPAA, row 3 rules out the Signal app for patient
+Whether HIPAA binds at all depends on the group. D15 records Grey,
+2026-09-21: "HIPAA plays no role, since patients are not treated in the
+United States." The Miami group has asked for HIPAA anyway (2026-12-04).
+For a US clinic bound by HIPAA, or a group that chooses to meet it, row 3 rules out the Signal app for patient
 information unless the conduit question goes its way, and nobody has ruled
 on that. Rows 4 to 6 and 11 are what Tremulator adds; none of them is built
 yet. Row 1 is where Signal is strongest and we are weakest: our design uses

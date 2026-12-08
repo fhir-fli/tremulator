@@ -33,15 +33,16 @@ in the document it governs. Never leave an answered question sitting here.
 - **Q12, ringing a closed app over the internet, is answered by D12.** One
   app; FHIR-FLI runs a separate wake-up relay that stores nothing.
 - **Q2, who runs the servers, is answered by D11.** Each group runs its own;
-  FHIR-FLI runs nothing; everything must work with no internet. One piece it
-  leaves open is Q12 below.
+  FHIR-FLI runs nothing. Since 2026-12-08 Tremulator needs the internet; the
+  rest of the stack still works without it.
 - **Q5, browser access, is answered by D10.** Installed app on every platform
   Flutter builds for; no web for now.
 - **Q3, whether the chat is part of the record, is closed by D8.** It is not.
   Messages are deleted on a schedule; decisions go into the record first.
-- **Q6, messaging with no internet, is answered.** Yes, at least text between
-  phones on the same local network. How ordering works for those
-  conversations is in D4, still open.
+- **Q6, messaging with no internet, is answered: no.** Grey 2026-12-08:
+  Tremulator is for reaching specialists, so it needs the internet (D11
+  amended). The 2026-09-21 answer, yes for text on a local network, is
+  withdrawn.
 - **Q1, the AGPL question, is closed by D1 in DECISIONS.md.** The stack is MLS
   through the MIT `openmls` package, so nothing in it is AGPL and the repo stays
   MIT.
