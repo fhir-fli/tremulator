@@ -97,7 +97,7 @@ Hypothesis written before the run (in the script): with Bob's
 autoGainControl off, the first click in a no-speech call arrives at about
 the later clicks' level (0.87 of sent or more); with it on, at 0.31-0.68 as
 in arm Q. One variable, arms alternating on one build, four calls each,
-no speech, everything else as arm Q. Bob's app logged the settings it
+no speech, everything else as arm Q's script. Bob's app logged the settings it
 applied: autoGainControl false, echoCancellation and noiseSuppression true
 in arm G. Levels: `first_click_levels.py` (results/first_click_agc_levels.jsonl).
 
@@ -118,3 +118,14 @@ fhirant's own server image from its working tree, because the lab's build
 step did that whenever `--keep-server` was not given. It was stopped before
 the build finished; fhirant:latest is unchanged (968bddd153ac). The lab now
 never rebuilds that image (labkit.py build_server, 683f6e44).
+
+Correction (review 8, 2026-12-08): "Q again" is not a replicate of arm Q.
+fcQ1-4 ran on the 2026-11-30 build, which logged no audio-settings line
+(gain control on there is the default, not logged), without the default
+field trials added 2026-12-03, at 61-80 ms click delay. fcG1-4 and
+fcQ21-24 ran on the 2026-12-08 build at 108-203 ms. Only G against Q2x is
+like for like. The hypothesis took its 0.31-0.68 range from old Q, which
+turned the first click down in 4 of 4 calls against 3 of 4 in Q2x; that
+difference may come from the build, the trials or the delay, and is not
+measured. The reviewer's own reading of the click tone (30 ms frames)
+gave the same split, 3 of 4 against 1 of 4, with fcG3 at 0.875, on the bar.

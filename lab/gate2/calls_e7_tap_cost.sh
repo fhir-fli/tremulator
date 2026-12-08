@@ -4,8 +4,9 @@
 # separate streams (the default), three rounds, each the same build with the
 # lab tapping 60 s after each video stop (<L><n>t1) then nobody tapping
 # (<L><n>t0). Method and prediction: e7_tap_cost.py. The first run builds
-# the app; the server image is built first by labkit.build_server()
-# (fhirant main, which accepts message/mls).
+# the app. (Written 2026-10-22, when labkit.build_server() rebuilt the server
+# image from fhirant main; since 683f6e44, 2026-12-08, it only checks the
+# kept image exists.)
 #
 #     bash lab/gate2/calls_e7_tap_cost.sh calls33
 set -euo pipefail

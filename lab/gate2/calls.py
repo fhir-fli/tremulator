@@ -331,12 +331,13 @@ def build():
     os.makedirs(CONTEXT)
     shutil.copytree(BUNDLE, os.path.join(CONTEXT, "bundle"))
     shutil.copy(os.path.join(HERE, "calls_phone.sh"), CONTEXT)
-    # `--keep-server`: the server image already built is kept. fhirant
-    # c68418b (#92, 2026-10-21 22:37) refuses message/mls files, every call
-    # setup message (calls_test 2026-10-22: 422 "declared message/mls, which
-    # this server does not store"); the image of 19:28 predates it.
-    if "--keep-server" not in sys.argv:
-        build_server()
+    # The lab server image is always the one already built: since 683f6e44
+    # (2026-12-08) build_server() only checks it exists and never rebuilds
+    # fhirant's image, so `--keep-server` no longer changes anything. (Why the
+    # image is kept: fhirant c68418b, #92, 2026-10-21 22:37, refuses
+    # message/mls files, every call setup message; calls_test 2026-10-22:
+    # 422 "declared message/mls, which this server does not store".)
+    build_server()
     sh(["docker", "build", "-t", PHONE_IMG, "-f", os.path.join(HERE, "Dockerfile.calls"), CONTEXT],
        check=True, timeout=1800)
     if browser:
@@ -748,7 +749,7 @@ def run_profile(name):
 
     rec = {"profile": name, "browser": browser, "planted_changed_fingerprint": planted,
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
-           "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": "--keep-server" in sys.argv, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
+           "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": True, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
            "pattern_on_top_at_connect": on_top_at_connect,
            "split_screen": split, "window_layout": layout,
            "app_on_recorded_area": ({c: (v or {}).get("tremulator") == list(APP_AREA) for c, v in layout.items()}

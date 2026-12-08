@@ -7,6 +7,10 @@
 # Hypothesis, written before the run: with autoGainControl off on Bob, the
 # first click arrives at about the later clicks' level (0.87 or more of
 # sent) in no-speech calls; with it on (arm Q again), at 0.31-0.68.
+# (Review 8, 2026-12-08: "arm Q again" is not a replicate of fcQ1-4. Those
+# ran on the 2026-11-30 build, without the 2026-12-03 default field trials,
+# at 61-80 ms click delay; fcG and fcQ2x ran on the 2026-12-08 build at
+# 108-203 ms. G against Q2x is like for like; Q2x against Q is not.)
 # One variable: Bob's autoGainControl (arm G off, arm Q2 on), Alice silent,
 # everything else as first_click_ab.sh arm Q. Arms alternate on one build,
 # four calls each; the first call builds the app. A label already holding a

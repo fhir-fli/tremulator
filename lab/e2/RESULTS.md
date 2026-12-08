@@ -113,7 +113,10 @@ and the 6 stale copies.
   (`results/damaged-{main,handling,random}-0.9.2.*`) fail 14, 1 and 1 tests,
   all 14 vector tests between them, as at 0.9.0. E2's verdict holds for the
   shipped library.
-- "Each check was seen red" for the Dart tests has no kept log or script.
-  The reviewer reproduced 2 of the 6 in a scratch copy (epoch off by one: 3
-  tests red; a GroupInfo with a byte added: 1 red); the other 4 are not
-  rechecked.
+- "Each check was seen red" for the Dart tests had no kept log or script.
+  Redone 2026-12-08 with both: `dart_mutations.py`,
+  `results/dart_mutations.jsonl`. The unchanged package passes 10 of 10;
+  each of the six damaged copies fails: a damaged length 2 tests, a
+  GroupInfo with a byte added 1, a welcome taken as a key package 5,
+  unwrap dropping a byte 5, a proposal reported as a commit 3, the epoch
+  off by one 3. All six checks hold.
