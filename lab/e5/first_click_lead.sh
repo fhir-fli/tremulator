@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# How long Bob's echo canceller mutes him while Alice talks
-# (RESULTS-first-click.md: muted 7 s after connect, not 17 s). Arm S of
+# How long Bob's echo canceller mutes him while Alice talks. Arm S of
 # first_click_ab.sh (Alice's speech on, app defaults, unshaped, clicks from
 # Bob) with the click track started LEAD s after connect, so the first
-# click lands about LEAD + 6 s in. Leads 0-10 s, three rounds, interleaved;
+# click lands about LEAD + 5.5 s in (measured 5.41-5.78 s after Bob's
+# connected event; first written "LEAD + 6 s", corrected 2026-12-08). The
+# first version of RESULTS-first-click.md read this as a time after connect
+# ("muted 7 s after connect, not 17 s"); its second version withdrew that. Leads 0-10 s, three rounds, interleaved;
 # a label already holding a measured call is skipped.
 #
 #     bash lab/e5/first_click_lead.sh

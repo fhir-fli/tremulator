@@ -2,12 +2,23 @@
 
 E5 matched (RESULTS-E5m.md, found 1): Bob's first click, 5 s after the call
 connects, was lost in 22 of 24 calls. Across every earlier run it was lost
-in 26 of 315 calls clicked from Alice with Bob silent, and 30 of 33 clicked
-from Bob with Alice talking.
+in 51 of 492 calls clicked from Alice with Bob silent (6 of them calls where
+every click was lost), and 30 of 33 clicked from Bob with Alice talking
+(first_click_census.py, results/first_click_census.jsonl). Corrected
+2026-12-08: first written "26 of 315", which no script produced and no split
+of the raw data reproduces. The 33 are 24 E5 matched calls, 2 from an
+incomplete run and 7 check calls, across profiles.
 
 Script `first_click_ab.sh`; raw files `lab/gate2/results/fc*`. Unshaped
 link, sound-only, 60 s calls (5 clicks), clicks from Bob, one variable per
-arm, arms alternating:
+arm. Corrected 2026-12-08: the arms did not all alternate. The script ran two
+phases: fcS1-4 alternating with fcQ1-4, then, on a rebuilt app, fcE1-4
+alternating with fcS5-8. So Q is compared with S1-4 (first click lost 4 of 4
+against 0 of 4; Fisher exact, one-sided, p = 1/70 = 0.014) and E with S5-8
+(the same, p = 0.014); "8 of 8" pools two builds. Four calls per arm.
+calls.py was also edited between fcS2 and fcQ2 (an uncommitted change, later
+in bf19d209); with no `--bob-audio-off` it adds nothing to Bob's command, so
+it does not change the S/Q comparison.
 
 | Arm | Alice's speech | Bob's echo canceller | First click lost | Later clicks lost | Delay, later clicks |
 |---|---|---|---|---|---|
@@ -23,10 +34,27 @@ So the cause is measured: Bob's software echo canceller (libwebrtc, on by
 default for `audio: true`) silences Bob's first click while Alice's speech
 is coming out of his speaker.
 
+Corrected 2026-12-08 (independent review): "heard" here is the detector's,
+which passes a click at 0.25 of its sent level or more. Measured as the
+click's own tone at Alice over what Bob sent (first_click_levels.py,
+results/first_click_levels.jsonl), the first click is turned down in every
+arm, not only S:
+- S: 0.008-0.012 (about 40 dB down: near silence), all 8.
+- Q (no speech): 0.31, 0.32, 0.34, 0.68.
+- E (echo canceller off): 0.31, 0.37, 0.61, 1.01.
+- Later clicks, all arms: 0.87-1.09.
+So what is measured is: Alice's speech with Bob's echo canceller on takes
+the first click to near silence; without either, the first click still
+arrives at about a third of its level in 6 of 8 calls. That second loss is
+not explained; its cause is unmeasured (one candidate, the gain control left
+on in every arm, is untested). At a 0.4 bar the "0 of 4" rows would read Q
+3 of 4 and E 2 of 4 lost.
+
 ## It is the first sound, not a stretch of time (`first_click_lead.sh`)
 
 Arm S again, 40 s calls, with the click track started 0-10 s after connect
-(`--click-lead`), three calls each. `first_click_farend.py` reads how loud
+(`--click-lead`), three calls each (first click 5.41-5.78 s after Bob's
+connected event, so lead + 5.5 s). `first_click_farend.py` reads how loud
 Alice's speech was at Bob's speaker within 0.2 s of each click (peak,
 fraction of full scale; `first_click_farend.jsonl`).
 
@@ -43,8 +71,21 @@ At 15.5 s a first click was lost 3 of 3 while, in the 5.5 s calls, the
 second click at the same 15.5 s, over the same speech, was heard 3 of 3.
 So it is not a time after connect: Bob's first sound is muted when it
 lands while Alice is talking, and heard when it lands in her pause. In
-arm S all 32 later clicks were heard over speech at 0.25-0.81. The second
+arm S all 32 later clicks were heard over speech at 0.25-0.81 (0.26-0.81
+on recheck, 2026-12-08). The second
 click at 19.5 s lost 2 of 3 times is the one exception; why is unmeasured.
+
+Corrected 2026-12-08 (independent review, first_click_levels.jsonl):
+- The lead calls are not arm S's condition for later clicks: the lead-0
+  second click (15.5 s) arrived at 0.51-0.85 of sent, arm S's second click at
+  1.03-1.04. Comparing the lead table with arm S's later clicks, as above,
+  is not like for like.
+- Muting depth varies: lost first clicks arrive at 0.003-0.012 at leads 0, 2
+  and 4, 0.13-0.16 at lead 8 (13.5 s) and 0.03-0.04 at lead 10 (15.5 s).
+- Alice's speech is the same loop in every call, so each lead puts the
+  click at one fixed point in it. "Heard when it lands in her pause" rests
+  on that one point (lead 6, 3 calls; first clicks at 0.34-0.68 there, so
+  turned down even then).
 
 Not measured: whether a real phone does the same. The lab's speaker and
 microphone are separate null sinks, so there is no echo for the canceller

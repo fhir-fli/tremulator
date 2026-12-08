@@ -50,7 +50,10 @@ measured here); so on P3 the verdict turns on that gap.
    later clicks 38 of 384. In the checks it reached Alice's decoder about
    5,000 times weaker than later clicks (audio energy 1.8e-5 against 0.083)
    while packets flowed. Cause measured 2026-11-29 (RESULTS-first-click.md):
-   Bob's echo canceller, while Alice's speech plays at Bob.
+   Bob's echo canceller, while Alice's speech plays at Bob. Corrected
+   2026-12-08: that A/B ran on an unshaped direct link only; that the same
+   cause acts in these shaped, mostly relayed calls is inferred, not
+   measured.
 2. P1 voice down Alice's link swings from 0.5 s to 18.5 s between calls of
    one setting; cause unmeasured.
 3. The direct-route block was half undone on every `--shape-only alice

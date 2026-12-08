@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Why Bob's first click is lost (RESULTS-E5m.md, found 1). Across every past
-# run the first click was lost in 26 of 315 calls clicked from Alice with
-# Bob silent, and 30 of 33 clicked from Bob with Alice talking (E5 matched).
+# run the first click was lost in 51 of 492 calls clicked from Alice with
+# Bob silent, and 30 of 33 clicked from Bob with Alice talking (E5 matched;
+# first_click_census.py, 2026-12-08; first written "26 of 315", which no
+# script produced and no split of the data reproduces).
 # Hypothesis: speech arriving at Bob from Alice (what Bob's echo canceller
 # hears as far-end sound) mutes Bob's first click. One variable: Alice's
 # speech on (arm S) or off (arm Q); everything else as E5 matched, but an
