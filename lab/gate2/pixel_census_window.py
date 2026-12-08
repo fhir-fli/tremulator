@@ -11,7 +11,7 @@ Rebuilds lab/e5/pixel_stuck_census_window.txt (written by hand before
 2026-12-08: each cut is compared with WhatsApp's P2 frozen time over the same
 length from its call tap (lab/e5/table.py wa_frozen_same_length), not its
 whole call (was a fixed 6.13, from a window that ran 5 s past the hang-up).
-A second cut, to WhatsApp's whole call length (262.95 s), is added: the
+A second cut, to WhatsApp's whole call length (262.93 s), is added: the
 census calls (~276 s) are longer than WhatsApp's, so uncut they have no
 same-length WhatsApp number.
 """

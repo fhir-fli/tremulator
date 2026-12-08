@@ -22,7 +22,7 @@ Here, like ours:
     350, 400 s; P2 at 17, 19, 30, 60, 150, 240 s; P3 at 1471, 1474, 1480,
     1520, 1580, 1620, 1650 s).
 The window and the recording's start are whatsapp_frozen_check.py's
-(window(): P2 ends at the hang-up seen on the recording, 271.91 s, not the
+(window(): P2 ends at the hang-up seen on the recording, 271.89 s, not the
 hand-written log's 277.09 s; corrected 2026-12-08).
 
 Each line also carries frozen_spans_s: the frozen intervals in the window,

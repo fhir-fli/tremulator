@@ -1,9 +1,12 @@
 """Where the frozen time falls in P2-blocked calls, ours against WhatsApp's.
 
-Grey's P2 bar is WhatsApp's 4.14 s/min: its one P2 video call, call tap to
-hang-up (263 s; 268 s before the 2026-12-08 correction), cropped to the remote picture (lab/baseline/
-whatsapp_frozen_check.py). Ours (e5def1-3, the 2026-12-03 defaults) are
-5.42-6.53 on the placed-to-hang-up window of a 3-minute call.
+WhatsApp's one P2 video call, call tap to hang-up (263 s; 268 s before the
+2026-12-08 correction), reads 3.64 s/min with its reference crop (4.14
+before the correction; lab/baseline/whatsapp_frozen_check.py) and 5.55
+read like ours (whatsapp_frozen_remote_only.py). Ours (e5def1-3, the
+2026-12-03 defaults) are P2 6.53, 4.93, 4.80 on the placed-to-hang-up
+window of a 3-minute call (written "5.42-6.53" before 2026-12-08; 5.42 is
+a P3 value).
 
 For each call, every freeze ffmpeg found on the watching phone's recording
 (freezedetect n=-60dB:d=0.5), clipped to the window, split into

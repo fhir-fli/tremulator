@@ -178,7 +178,7 @@ pxe's 192 s window: median 7.44, 6.93-10.13, all 24 over 6.13
 shorter window, so call length decides the verdict near the bar.
 Corrected 2026-12-08: WhatsApp's P2 call is 263 s, 5.55 s/min (its log
 ran 5 s past the hang-up), so these ~276 s calls are longer than it and
-have no same-length number uncut. Cut to 263 s: median 5.44, 5.06-7.40,
+have no same-length number uncut. Cut to 263 s: median 5.45, 5.06-7.40,
 16 of 24 at or under 5.55. Cut to 192 s: 3 of 24 at or under WhatsApp's
 7.19 over the same length (pixel_stuck_census_window.txt, rebuilt).
 

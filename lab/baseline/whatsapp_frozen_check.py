@@ -27,14 +27,15 @@ CASES = [("P1", "p1-video2.mkv", "p1-video2.freeze.txt", "android_p1video2_call.
 # in seconds on the recording. P2's hang-up line was written by hand
 # (android_p2video_hangup.jsonl: "hangup_manual_tap", whole seconds,
 # 08:23:42), 277.09 s on the recording; the recording shows the end button's
-# press ripple from 271.91 s (every frame 271.90-272.45 s read 2026-12-08:
-# button plain at 271.904, ripple at 271.912), the call timer at 0:00 at
+# press ripple from 271.89 s (every frame 271.90-272.45 s read 2026-12-08:
+# button plain to 271.879, a faint ripple at 271.887,
+# clear by 271.904; reread 2026-12-08 after the review put it at 271.888-271.896), the call timer at 0:00 at
 # 272.21 s, the remote picture gone at 272.24 s and the chat screen from
 # about 272.4 s. Before 2026-12-08 P2's window ran to 277.09 s and counted
 # about 5 s of chat screen. P1's and P3's lines come from the driver (ms);
 # their stills show the call screen at the logged time and the chat 1 s
 # later (P3's end button pressed at the logged time).
-HANGUP_SEEN = {"P2": 271.91}
+HANGUP_SEEN = {"P2": 271.89}
 def window(prof, call, hang, start):
     """The call window on the recording: call tap to hang-up."""
     return first_t(call) - start, HANGUP_SEEN.get(prof, first_t(hang) - start)

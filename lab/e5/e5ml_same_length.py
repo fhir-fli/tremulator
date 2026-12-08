@@ -4,7 +4,7 @@ over the same length.
 
 They were made to WhatsApp's call lengths as then read (P2 268 s, P3 188 s),
 but WhatsApp's P2 window ran 5 s past its hang-up (corrected 2026-12-08 to
-262.95 s, lab/baseline/whatsapp_frozen_check.py HANGUP_SEEN) and our P3
+262.93 s, lab/baseline/whatsapp_frozen_check.py HANGUP_SEEN) and our P3
 calls ran 191 s from placing, so each is longer than WhatsApp's and table.py
 gives them no verdict. Here each call is cut to WhatsApp's whole call length
 (from our placed time, as WhatsApp's from its call tap) and compared with

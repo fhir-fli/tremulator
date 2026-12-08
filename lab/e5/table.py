@@ -26,7 +26,8 @@ SETUP_DEADLINE_S = 90
 #   hang-up: frozen until the remote picture first shows, then only remote
 #   picture (lab/baseline/whatsapp_frozen_remote_only.py,
 #   results/whatsapp_frozen_remote_only.txt). The earlier crop
-#   (whatsapp_frozen_check.py: 11.68 / 4.14 / 5.61) counted WhatsApp's own
+#   (whatsapp_frozen_check.py: 11.68 / 4.14 / 5.61; P2 3.64 since the
+#   2026-12-08 window correction) counted WhatsApp's own
 #   camera, self-view, timer and buttons as motion at the start, which ours
 #   cannot (lab/e5/RESULTS-video-start.md, 2026-12-04). Each is ONE call.
 # - Frozen, same length (2026-12-08, fourth independent review): frozen time
