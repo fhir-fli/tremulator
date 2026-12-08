@@ -1,4 +1,4 @@
-| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window) | Voice ms (median) | Clicks heard | Verdict |
+| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window; window lengths; WhatsApp over the same lengths) | Voice ms (median) | Clicks heard | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
 | P1 | video | 3 | host→host, host→host, host→host | [12990, 12036, 15044] (12990) | [60.0, 60.0, 60.0] (60.0) |  | [12127, 15045, 696] (12127) | 15/17, 16/17, 17/17 | reported: no WhatsApp counterpart |
 | P2 | video | 3 | host→host, host→host, host→host | [3794, 3801, 3758] (3794) | [4.43, 5.93, 4.44] (4.44) |  | [223, 208, 224] (223) | 17/17, 17/17, 17/17 | reported: no WhatsApp counterpart |

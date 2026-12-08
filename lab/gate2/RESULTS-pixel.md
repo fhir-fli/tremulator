@@ -50,8 +50,8 @@ raw: results/px1, px1-plant, pxv, pxe1-3.
 
 | | call 1 | call 2 | call 3 | WhatsApp | Linux lab (e5def) |
 |---|---|---|---|---|---|
-| P2 frozen s/min | 7.80 | 59.85 | 7.56 | 6.13 | 6.53, 4.93, 4.80 |
-| P3 frozen s/min | 29.39 | 8.68 | 8.45 | 6.93 | 5.42, 5.40, 6.03 |
+| P2 frozen s/min | 7.80 | 59.85 | 7.56 | 7.19, 7.19, 7.20 over the same length (5.55 whole call; 6.13 before 2026-12-08) | 6.53, 4.93, 4.80 |
+| P3 frozen s/min | 29.39 | 8.68 | 8.45 | 6.93 (ours cut to its 187.85 s: 30.44, 8.93, 8.54) | 5.42, 5.40, 6.03 |
 | P1 | video off, said so | same | same | 14.14 | video off |
 | connect s (P2, P3, P1) | 12.1, 14.6, 16.0 | 12.1, 13.2, 16.3 | 11.9, 14.0, 16.5 | no number | |
 
@@ -65,7 +65,16 @@ P3 fails against WhatsApp on every call, including the good ones (8.45,
 NOT like for like: WhatsApp's P2 window is 268 s, pxe's 192 s, and the
 census shows length alone flips it (cut to 192 s all 24 are over 6.13; at
 their full ~276 s 20 of 24 are under; below). Corrected 2026-12-07; first
-written as "P2 and P3 fail on every call". Three calls were far worse:
+written as "P2 and P3 fail on every call".
+Corrected again 2026-12-08 (fourth independent review): WhatsApp's P3
+window is 187.85 s, not ~195 s, and pxe's P3 calls ran 193-195 s, so P3
+was not like for like in length either; cut to WhatsApp's 187.85 s they
+read 30.44, 8.93, 8.54, still all over 6.93. WhatsApp's P2 window ran 5 s
+past its hang-up (hand-written log; ended at the hang-up seen on its
+recording it is 263 s, 5.55 s/min). Over the same length as pxe's P2
+calls (192 s) WhatsApp reads 7.19-7.20, and pxe P2 is over it on every
+call (7.80, 59.85, 7.56). lab/gate2/pixel_same_length.py,
+results/pixel_same_length.jsonl. Three calls were far worse:
 - pxe2 P2: stuck all call. Bob's estimate fixed at 104,168 bit/s from
   26.6 s after connect (first written "about 12 s") to the end; video paused just after it started and never
   resumed (13 frames reached the Pixel). The e5mlP2r2 shape, seen 0 of 55
@@ -167,6 +176,11 @@ was 268 s): median 5.20 s/min, 4.83-7.05; 20 of 24 under WhatsApp's 6.13
 pxe's 192 s window: median 7.44, 6.93-10.13, all 24 over 6.13
 (pixel_stuck_census_window.txt): the start freeze (~23 s) weighs more in a
 shorter window, so call length decides the verdict near the bar.
+Corrected 2026-12-08: WhatsApp's P2 call is 263 s, 5.55 s/min (its log
+ran 5 s past the hang-up), so these ~276 s calls are longer than it and
+have no same-length number uncut. Cut to 263 s: median 5.44, 5.06-7.40,
+16 of 24 at or under 5.55. Cut to 192 s: 3 of 24 at or under WhatsApp's
+7.19 over the same length (pixel_stuck_census_window.txt, rebuilt).
 
 On the Pixel, then: Bob's video stuck in 1 of 27 P2 calls (pxe2), but the
 27 pool 3 calls (old install, with clicks, 180 s) with 24 (after the
@@ -317,7 +331,8 @@ between pxe and the census is call length (the start's frozen seconds
 spread over fewer minutes) and pxe2's stuck call; these six calls do not
 show the clicks adding frozen time.
 Every 3-minute P2 call on the Pixel, clicks or not, is over WhatsApp's
-6.13: the frozen time is the start (the guard's hold, then video's
+6.13 (and, corrected 2026-12-08, over WhatsApp's same-length 6.48-7.24:
+pxk6 7.31 is closest; pixel_same_length.jsonl): the frozen time is the start (the guard's hold, then video's
 first seconds), as in the Linux lab.
 
 ## Independent review of the voice and clicks work (2026-12-07)

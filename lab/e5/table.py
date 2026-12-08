@@ -29,9 +29,24 @@ SETUP_DEADLINE_S = 90
 #   (whatsapp_frozen_check.py: 11.68 / 4.14 / 5.61) counted WhatsApp's own
 #   camera, self-view, timer and buttons as motion at the start, which ours
 #   cannot (lab/e5/RESULTS-video-start.md, 2026-12-04). Each is ONE call.
-_WA_FROZEN = {r["profile"]: r["frozen_s_per_min"] for r in map(json.loads, open(os.path.join(
+# - Frozen, same length (2026-12-08, fourth independent review): frozen time
+#   is heaviest at the start (no picture until it first comes), so a shorter
+#   window reads higher. WhatsApp's calls ran 181-263 s, ours about 183-192 s.
+#   Each of our calls is judged against WhatsApp's frozen time over the same
+#   length from WhatsApp's call tap (frozen_spans_s), never against its whole
+#   call; a call longer than WhatsApp's has no comparison and gets no verdict.
+_WA_ROWS = {r["profile"]: r for r in map(json.loads, open(os.path.join(
     HERE, "..", "baseline", "results", "whatsapp_frozen_remote_only.txt")))}
-WA = {p: {"voice_ms": None, "frozen": _WA_FROZEN[p]} for p in ("P1", "P2", "P3")}
+WA = {p: {"voice_ms": None, "frozen": _WA_ROWS[p]["frozen_s_per_min"]} for p in ("P1", "P2", "P3")}
+
+
+def wa_frozen_same_length(base, length_s):
+    """WhatsApp's frozen s/min over its first length_s seconds from the call
+    tap, or None when WhatsApp's call was shorter than length_s."""
+    w = _WA_ROWS[base]
+    if length_s > w["window_s"][1] - w["window_s"][0]:
+        return None
+    return round(sum(max(0.0, min(e, length_s) - s) for s, e in w["frozen_spans_s"]) * 60 / length_s, 2)
 WA_VOICE_NOTE = ("no WhatsApp number: GATE1.md's P1 click pair precedes the call's media "
                  "(lab/baseline/results/p1_voice_check.txt)")
 ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked"]
@@ -130,6 +145,13 @@ def row(profile, calls, judge=True):
         if all(matched):
             r["alice_frozen_s_per_min"] = [c["recording_alice"]["frozen_s_per_min"] for c in calls]
             r["med_alice_frozen"] = med(r["alice_frozen_s_per_min"])
+            lengths = [c["recording_alice"]["call_window_s"][1] - c["recording_alice"]["call_window_s"][0]
+                       for c in calls]
+            r["window_s"] = [round(x, 2) for x in lengths]
+            r["whatsapp_frozen_same_length"] = [wa_frozen_same_length(base, x) for x in lengths]
+            r["whatsapp_window_s"] = round(_WA_ROWS[base]["window_s"][1] - _WA_ROWS[base]["window_s"][0], 2)
+            same = r["whatsapp_frozen_same_length"]
+            r["med_whatsapp_frozen_same_length"] = None if None in same else med(same)
             # Beside it, the same picture from connected to first end (the
             # placed window counts the setup, when nothing has arrived yet).
             r["alice_frozen_connected_s_per_min"] = [
@@ -139,8 +161,18 @@ def row(profile, calls, judge=True):
             # (REVIEW-2026-11-25.md section 5 step 5: the P1 target
             # contradicts SUCCESS.md Gate 5): sound continues and the screen
             # says video is off. The screen is checked on the stills.
-            verdict["frozen"] = ("reported: P1 is judged by Gate 5's policy (stills)" if base == "P1"
-                                 else "pass" if r["med_alice_frozen"] <= wa["frozen"] else "fail")
+            if base == "P1":
+                verdict["frozen"] = "reported: P1 is judged by Gate 5's policy (stills)"
+            elif None in same:
+                verdict["frozen"] = (f"not comparable: a call ran longer than WhatsApp's "
+                                     f"{r['whatsapp_window_s']} s, so WhatsApp has no same-length number")
+            else:
+                under = sum(1 for x, y in zip(r["alice_frozen_s_per_min"], same) if x <= y)
+                verdict["frozen"] = (("pass" if r["med_alice_frozen"] <= r["med_whatsapp_frozen_same_length"]
+                                      else "fail")
+                                     + f" (median {r['med_alice_frozen']} vs WhatsApp same length "
+                                       f"{r['med_whatsapp_frozen_same_length']}; {under} of {len(same)} "
+                                       "calls at or under WhatsApp's same-length number)")
         else:
             verdict["frozen"] = ("not comparable: WhatsApp's number is the shaped phone "
                                  "receiving; this run measured Bob receiving")
@@ -183,7 +215,7 @@ def main():
                 by.setdefault((c["profile"], kind(c)), []).append(c)
     out = open(os.path.join(HERE, "results", f"{name}.jsonl"), "w")
     md = ["| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) "
-          "| Alice frozen s/min, Bob's picture (median; connected window) | Voice ms (median) | Clicks heard | Verdict |",
+          "| Alice frozen s/min, Bob's picture (median; connected window; window lengths; WhatsApp over the same lengths) | Voice ms (median) | Clicks heard | Verdict |",
           "|---|---|---|---|---|---|---|---|---|---|"]
     for p, k in sorted(by, key=lambda pk: (ORDER.index(pk[0]), pk[1])):
         r = row(p, by[(p, k)], judge)
@@ -191,7 +223,8 @@ def main():
         out.flush()
         print(json.dumps(r), flush=True)
         alice = (f"{r['alice_frozen_s_per_min']} ({r['med_alice_frozen']}; "
-                 f"{r['alice_frozen_connected_s_per_min']})" if "alice_frozen_s_per_min" in r else "")
+                 f"{r['alice_frozen_connected_s_per_min']}); windows {r['window_s']} s; WhatsApp same length "
+                 f"{r['whatsapp_frozen_same_length']}" if "alice_frozen_s_per_min" in r else "")
         md.append(f"| {p} | {k} | {r['calls']} | {', '.join(str(x) for x in r['route'])} | "
                   f"{r['connect_ms']} ({r['med_connect_ms']}) | {r['frozen_s_per_min']} ({r['med_frozen']}) | {alice} | "
                   f"{r['voice_median_ms']} ({r['med_voice_ms']}) | {', '.join(r['clicks_heard'])} | "

@@ -1,4 +1,4 @@
-| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window) | Voice ms (median) | Clicks heard | Verdict |
+| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window; window lengths; WhatsApp over the same lengths) | Voice ms (median) | Clicks heard | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
 | P1 | video | 3 | host→host, host→host, host→host | [10496, 11917, 20347] (11917) | [57.63, 57.88, 55.07] (57.63) |  | [353, 370, 484] (370) | 17/17, 17/17, 16/17 | connect: no WhatsApp number; voice: reported only: WhatsApp relayed every call; frozen: reported only: WhatsApp relayed every call |
 | P2 | video | 3 | host→host, host→prflx, host→host | [2703, 3103, 3054] (3054) | [20.48, 4.14, 4.16] (4.16) |  | [204, 281, 247] (247) | 17/17, 17/17, 17/17 | connect: no WhatsApp number; voice: reported only: WhatsApp relayed every call; frozen: reported only: WhatsApp relayed every call |

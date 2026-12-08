@@ -21,7 +21,13 @@ Here, like ours:
     above the buttons (checked on stills, P1 at 233, 236, 240, 260, 300,
     350, 400 s; P2 at 17, 19, 30, 60, 150, 240 s; P3 at 1471, 1474, 1480,
     1520, 1580, 1620, 1650 s).
-The window and the recording's start are whatsapp_frozen_check.py's.
+The window and the recording's start are whatsapp_frozen_check.py's
+(window(): P2 ends at the hang-up seen on the recording, 271.91 s, not the
+hand-written log's 277.09 s; corrected 2026-12-08).
+
+Each line also carries frozen_spans_s: the frozen intervals in the window,
+seconds from the call tap (the tap-to-picture span first). lab/e5/table.py
+reads them to measure WhatsApp over the same length as each of our calls.
 
     cd lab/baseline && python3 whatsapp_frozen_remote_only.py \
         > results/whatsapp_frozen_remote_only.txt
@@ -30,7 +36,7 @@ import json
 import os
 import subprocess
 
-from whatsapp_frozen_check import CASES, R, first_t, overlap, spans
+from whatsapp_frozen_check import CASES, R, overlap, spans, window
 
 BOX = "crop=250:320:0:280,freezedetect=n=-60dB:d=0.5"
 FIRST_REMOTE = {"P1": 232.5, "P2": 16.25, "P3": 1470.5}
@@ -40,7 +46,7 @@ for prof, mkv, txt, call, hang in CASES:
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p],
                                capture_output=True, text=True).stdout)
     start = os.path.getmtime(p) - dur
-    a, b = first_t(call) - start, first_t(hang) - start
+    a, b = window(prof, call, hang, start)
     out = txt.replace(".freeze.txt", ".remote-only.freeze.txt")
     if not os.path.exists(os.path.join(R, out)):
         with open(os.path.join(R, out), "w") as f:
@@ -60,4 +66,6 @@ for prof, mkv, txt, call, hang in CASES:
         "frozen_s": round(frozen, 2),
         "frozen_s_per_min": round(frozen / (b - a) * 60, 2),
         "frozen_after_picture_s_per_min_of_window": round(overlap(after, first, b) / (b - a) * 60, 2),
+        "frozen_spans_s": [[0.0, round(first - a, 3)]] + [[round(max(s, first) - a, 3), round(min(e, b) - a, 3)]
+                                                         for s, e in after if s < b],
     }), flush=True)

@@ -23,6 +23,21 @@ R = "results"
 CASES = [("P1", "p1-video2.mkv", "p1-video2.freeze.txt", "android_p1video2_call.jsonl", "android_p1video2_hangup.jsonl"),
          ("P2", "p2-video.mkv", "p2-video.freeze.txt", "android_p2video_call.jsonl", "android_p2video_hangup.jsonl"),
          ("P3", "p3.mkv", "p3.freeze.txt", "android_p3video_call.jsonl", "android_p3video_hangup.jsonl")]
+# Where the call's hang-up log is late, the hang-up seen on the recording,
+# in seconds on the recording. P2's hang-up line was written by hand
+# (android_p2video_hangup.jsonl: "hangup_manual_tap", whole seconds,
+# 08:23:42), 277.09 s on the recording; the recording shows the end button's
+# press ripple from 271.91 s (every frame 271.90-272.45 s read 2026-12-08:
+# button plain at 271.904, ripple at 271.912), the call timer at 0:00 at
+# 272.21 s, the remote picture gone at 272.24 s and the chat screen from
+# about 272.4 s. Before 2026-12-08 P2's window ran to 277.09 s and counted
+# about 5 s of chat screen. P1's and P3's lines come from the driver (ms);
+# their stills show the call screen at the logged time and the chat 1 s
+# later (P3's end button pressed at the logged time).
+HANGUP_SEEN = {"P2": 271.91}
+def window(prof, call, hang, start):
+    """The call window on the recording: call tap to hang-up."""
+    return first_t(call) - start, HANGUP_SEEN.get(prof, first_t(hang) - start)
 def first_t(f):
     return datetime.fromisoformat(json.loads(open(os.path.join(R, f)).readline())["t"]).timestamp()
 def spans(txt):
@@ -51,7 +66,7 @@ if __name__ == "__main__":
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p],
                                    capture_output=True, text=True).stdout)
         start = os.path.getmtime(p) - dur
-        a, b = first_t(call) - start, first_t(hang) - start
+        a, b = window(prof, call, hang, start)
         cropped = txt.replace(".freeze.txt", ".cropped.freeze.txt")
         if not os.path.exists(os.path.join(R, cropped)):
             with open(os.path.join(R, cropped), "w") as f:

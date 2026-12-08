@@ -1,7 +1,7 @@
 """Where the frozen time falls in P2-blocked calls, ours against WhatsApp's.
 
 Grey's P2 bar is WhatsApp's 4.14 s/min: its one P2 video call, call tap to
-hang-up (268 s), cropped to the remote picture (lab/baseline/
+hang-up (263 s; 268 s before the 2026-12-08 correction), cropped to the remote picture (lab/baseline/
 whatsapp_frozen_check.py). Ours (e5def1-3, the 2026-12-03 defaults) are
 5.42-6.53 on the placed-to-hang-up window of a 3-minute call.
 
@@ -27,6 +27,10 @@ import json
 import os
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baseline"))
+from whatsapp_frozen_check import HANGUP_SEEN  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 G2 = os.path.join(HERE, "..", "gate2", "results")
@@ -89,7 +93,10 @@ def whatsapp():
                                 "csv=p=0", p], capture_output=True, text=True).stdout)
     start = os.path.getmtime(p) - dur
     first = lambda f: ts(json.loads(open(os.path.join(BASE, f)).readline())["t"]).timestamp() - start
-    a, b = first("android_p2video_call.jsonl"), first("android_p2video_hangup.jsonl")
+    a = first("android_p2video_call.jsonl")
+    # The hang-up as seen on the recording (2026-12-08): the hand-written
+    # hang-up line is 5 s late (lab/baseline/whatsapp_frozen_check.py).
+    b = HANGUP_SEEN["P2"]
     sp, open_s = spans(os.path.join(BASE, "p2-video.cropped.freeze.txt"))
     if open_s is not None:
         sp.append((open_s, dur))

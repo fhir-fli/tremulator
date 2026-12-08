@@ -222,3 +222,20 @@ cost weighs more in a shorter window. table.py now uses the like-for-like number
 (results/rebuild_2026-12-04.log). Tables earlier in this file keep the verdicts
 as judged then: on the new numbers e5np P2 and P3 pass, E5 matched P2 fails
 and P3 passes, e5def P2 and P3 pass.
+
+**2026-12-08 corrections (fourth independent review).**
+
+1. WhatsApp's P2 hang-up line was written by hand ("hangup_manual_tap", whole seconds) 5 s after the hang-up seen on its recording: end button pressed at 271.91 s, picture gone at 272.24 s, chat screen from about 272.4 s; the old end, 277.09 s, counted the chat screen. Ended at 271.91 s, WhatsApp P2 read like ours is 5.55 s/min (was 6.13); the reference crop 3.64 (was 4.14). P1 (14.14) and P3 (6.93) are unchanged; their hang-up lines come from the driver and match their stills (lab/baseline/whatsapp_frozen_check.py, HANGUP_SEEN). Frozen time is heaviest at a call's start, so a shorter call reads higher: table.py now compares each call with WhatsApp over the same length from its tap, and gives no verdict when our call is longer than WhatsApp's (wa_frozen_same_length; refusal shown on a 300 s P2 call). WhatsApp P2 over 183 s is 7.55 s/min; P3 over 186 s about 7.0. Every E5 table rebuilt by lab/e5/rebuild_tables.sh (results/rebuild_2026-12-08.log). In the like-ours table, P2's row becomes: tap to remote picture 7.29 s, frozen after the
+   picture 17.02 s (was 20.09), like ours 5.55 (was 6.13); WhatsApp's frozen after the picture is 3.88
+   s/min of its window (was 4.5). Its caveat's "268 s (P2)" is 263 s. Over the same length as each call
+   (table.py), every arm here passes P2 and P3: E5 matched P2 7.28, 6.45, 7.59 against 7.54-7.56 (median
+   passes; one call over by 0.03); e5np P2 5.36, 4.89, 5.06 and e5def P2 6.53, 4.93, 4.80 against
+   7.54-7.56; P3 all under 6.96-7.01. "E5 matched P2 fails" is withdrawn.
+2. The arms' statistics are nine one-sided tests with no correction for multiple tests. With Holm's
+   correction over the nine (0.05), only both-probes-off on the placed window holds (p 0.004, adjusted
+   0.036); the next (0.010) adjusts to 0.08. The arms also ran in blocks, not interleaved: baseline vs1-24
+   on 29 November 22:04-22:54, then on 30 November the loss-based arm (vlb 21:50-21:57), first probes at
+   connect (vmp 22:02-22:27), no added-video probe (vna 22:29-22:52) and both (vnp 22:55-23:18) (file
+   times; field trials read from vmp1, vna1, vnp1). A day-to-day or drift effect is not separated from
+   the change. The shipped setting rests on that one adjusted result and on e5np/e5def, not on the
+   other eight tests.
