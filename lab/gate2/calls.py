@@ -1197,10 +1197,26 @@ def fingerprint_hunt(host_d):
     sh(["python3", "-I", SCANNER, tsv, control, os.path.join(host_d, "alice.jsonl")], timeout=600)
     def count(p):
         return sum(1 for _ in open(p)) if os.path.exists(p) else None
+
+    # The scanner reads traffic.pcap twice, as packets and as reassembled
+    # TCP streams ("traffic.pcap#tcp"), and lists a find under each view, so
+    # fingerprint_hits counts one find in the capture twice (E3 review,
+    # 2026-12-08: e3b-planted2's 94 lines were 47 finds). Hits per view say
+    # how many distinct finds there were.
+    def by_view(p):
+        if not os.path.exists(p):
+            return None
+        out = {}
+        for line in open(p):
+            where = json.loads(line).get("where", "")
+            view = os.path.basename(where.split("|")[0])
+            out[view] = out.get(view, 0) + 1
+        return out
     # With no fingerprint to hunt, 0 hits means nothing: say so.
     return {"fingerprints": len(fps), "fingerprint_scan_blind": not fps,
             "fingerprint_scan_exit": scan.returncode,
-            "fingerprint_hits": count(hits), "fingerprint_control_hits": count(control)}
+            "fingerprint_hits": count(hits), "fingerprint_hits_by_view": by_view(hits),
+            "fingerprint_control_hits": count(control)}
 
 
 def reanalyse():

@@ -205,9 +205,21 @@ def start_duty_loop(cs, rate, rtt, loss, both_ways=False):
 
 
 def build_server():
-    sh(["docker", "build", "-t", "fhirant:latest", FHIRANT], check=True, timeout=3600)
-    sh(["docker", "build", "-t", SRV_IMG, "-f", os.path.join(HERE, "Dockerfile.server"), HERE],
-       check=True, timeout=1200)
+    """Keep the lab's server image; never rebuild fhirant's.
+
+    This used to run `docker build -t fhirant:latest` on fhirant's working
+    tree, then the lab image FROM it. fhirant's tree and image belong to
+    another session (Grey: never touch them), and since fhirant #140 its
+    image is an empty base the lab Dockerfile cannot apt-install into. On
+    2026-12-08 a run without --keep-server started that build (stopped
+    before it finished; fhirant:latest unchanged, 968bddd153ac). So the
+    server image is now only ever kept: if it is missing, stop and say so.
+    """
+    have = subprocess.run(["docker", "image", "inspect", SRV_IMG], capture_output=True).returncode == 0
+    if not have:
+        sys.exit(f"{SRV_IMG} is missing; the lab does not rebuild fhirant's image. "
+                 "Ask Grey how to rebuild the lab server image.")
+    print(f"server image kept: {SRV_IMG}", flush=True)
 
 
 def utc(text):
