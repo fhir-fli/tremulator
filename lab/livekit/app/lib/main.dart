@@ -580,9 +580,22 @@ Future<void> _keepVideoOff(
           '${r['active']}' == 'true')
         '${r['rid'] ?? ''}',
   ];
-  if (on.isEmpty) return;
   final sender = video.sender;
-  if (sender == null) return;
+  if (on.isEmpty || sender == null) {
+    // lkl11 P3: no video-kept-off while the stats showed q and h active;
+    // say which of the two stopped it.
+    final kinds = {
+      for (final r in reports)
+        if (r['type'] == 'outbound-rtp') '${r['pc']}/${r['kind']}/${r['active']}',
+    };
+    log({
+      'event': 'video-keep-off-skipped',
+      'active-in-stats': on,
+      'sender': sender != null,
+      'outbound': kinds.toList(),
+    });
+    return;
+  }
   final p = sender.parameters;
   final held = [
     for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[])
