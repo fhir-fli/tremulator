@@ -13,12 +13,18 @@ OUT="$HERE/app/build-u2404"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 PUB="${PUB_CACHE:-$HOME/.pub-cache}"
+# The app's path dependencies come along at the same relative places: our
+# patched flutter_webrtc (third_party/flutter_webrtc) and the two files
+# lib/shared links to in packages/tremulator_calls (lab/livekit/PARITY.md).
+REPO=$(cd "$HERE/../.." && pwd)
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -e PUB_CACHE="$PUB" \
-  -v "$PUB:$PUB" -v "$HERE/app:/src:ro" -v "$OUT:/out" "$IMG" bash -c '
+  -v "$PUB:$PUB" -v "$REPO:/repo:ro" -v "$OUT:/out" "$IMG" bash -c '
     set -euo pipefail
-    mkdir -p /tmp/home /tmp/app
-    cd /src && tar --exclude=./build --exclude=./build-u2404 --exclude=./.dart_tool -cf - . | tar -xf - -C /tmp/app
-    cd /tmp/app && flutter pub get --offline && flutter build linux --release
+    mkdir -p /tmp/home /tmp/r/lab/livekit/app /tmp/r/third_party /tmp/r/packages/tremulator_calls/lib/src
+    cd /repo/lab/livekit/app && tar --exclude=./build --exclude=./build-u2404 --exclude=./.dart_tool -cf - . | tar -xf - -C /tmp/r/lab/livekit/app
+    cd /repo/third_party && tar --exclude=./flutter_webrtc/.dart_tool --exclude=./flutter_webrtc/third_party/libwebrtc --exclude=./flutter_webrtc/third_party/downloads -cf - flutter_webrtc | tar -xf - -C /tmp/r/third_party
+    cp /repo/packages/tremulator_calls/lib/src/video_guard.dart /repo/packages/tremulator_calls/lib/src/field_trials.dart /tmp/r/packages/tremulator_calls/lib/src/
+    cd /tmp/r/lab/livekit/app && flutter pub get --offline && flutter build linux --release
     cp -a build/linux/x64/release/bundle /out/bundle
 '
 # nm_stub, compiled on the same release (lk_phone.sh runs it on the phone).

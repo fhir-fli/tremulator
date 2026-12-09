@@ -341,9 +341,18 @@ if livekit:
     ours_only = [f for f in ("--browser", "--plant-changed-fingerprint", "--wrong-relay-password",
                              "--relay-capture", "--lip-drift", "--improve-to", "--tap-video-after")
                  if f in sys.argv]
-    if opus_args.strip() or ours_only:
+    # Field trials go to the LiveKit app too: it runs on our patched
+    # flutter_webrtc and takes our defaults (lab/livekit/PARITY.md).
+    lk_trial_args = "".join(f"--webrtc-field-trial '{t}' " for t in opus["webrtc-field-trials"])
+    if not opus["default-field-trials"]:
+        lk_trial_args += "--no-default-field-trials "
+    rest = opus_args.replace(lk_trial_args, "", 1).strip()
+    if rest or ours_only:
         raise SystemExit(f"--media livekit: our app's call options do not apply "
-                         f"({opus_args.strip()} {' '.join(ours_only)})")
+                         f"({rest} {' '.join(ours_only)})")
+    # `--no-lk-guard`: the LiveKit app without our video guard (lkl1-6's way).
+    if "--no-lk-guard" in sys.argv:
+        lk_trial_args += "--no-video-guard "
 outroot = os.path.join(HERE, "results", label)
 os.makedirs(outroot, exist_ok=True)
 summary = open(os.path.join(HERE, "results", f"{label}.jsonl"), "a")
@@ -975,7 +984,7 @@ def run_profile(name):
 def lk_cmd(who, d, url, key):
     """The LiveKit lab app's start, up to the call's own flags."""
     return (f"/app/tremulator --lab --url {url} --token {lk_token(who)} --name {who} "
-            f"--out {d}/{who}.jsonl" + (f" --key {key}" if key else ""))
+            f"--out {d}/{who}.jsonl " + lk_trial_args + (f"--key {key}" if key else ""))
 
 
 def eve_voice_facts(host_d):

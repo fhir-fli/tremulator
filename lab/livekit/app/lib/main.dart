@@ -24,14 +24,25 @@
 // shared key (`--key`), as its Flutter README and E2EEOptions.sharedKey
 // describe. Without `--key` the call is not end-to-end encrypted (the
 // eavesdropper check's known positive).
+//
+// Settings: every one our app sets is set here to the same value, and each
+// LiveKit default that differs from ours is set to ours
+// (lab/livekit/PARITY.md, Grey 2026-12-09: "same numbers, same amounts,
+// same speeds"). The video guard and the field trials are our app's own
+// code (lib/shared links to packages/tremulator_calls), not copies.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide ConnectionState;
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+// ignore: implementation_imports, Engine is how a Room is given its own peer connection constraints (googSuspendBelowMinBitrate, as our app sets).
+import 'package:livekit_client/src/core/engine.dart';
+
+import 'package:tremulator_livekit_lab/shared/field_trials.dart';
+import 'package:tremulator_livekit_lab/shared/video_guard.dart';
 
 /// How long the callee waits for a caller who has left the room to come
 /// back before ending the call (lab bound, not LiveKit's).
@@ -57,7 +68,14 @@ void main(List<String> argv) {
     ..addOption('key', help: 'shared end-to-end key; none: not encrypted')
     ..addFlag('listen-only', help: 'publish nothing (the eavesdropper)')
     ..addOption('stats-ms', defaultsTo: '1000')
-    ..addOption('until-file', help: 'the callee stays until this file exists');
+    ..addOption('until-file', help: 'the callee stays until this file exists')
+    ..addMultiOption('webrtc-field-trial', help: 'added to our defaults')
+    ..addFlag('default-field-trials', defaultsTo: true)
+    ..addFlag(
+      'video-guard',
+      defaultsTo: true,
+      help: "our app's video guard on both links (PARITY.md)",
+    );
   final o = p.parse(argv);
   runApp(_LabApp(o));
 }
@@ -108,6 +126,10 @@ class _LabAppState extends State<_LabApp> {
   );
 }
 
+// The room's connections and its engine are LiveKit internals: the lab
+// reads them for the same statistics and round trip our app reads.
+// ignore_for_file: invalid_use_of_internal_member
+
 Future<void> _run(
   ArgResults o,
   _Log log,
@@ -116,27 +138,74 @@ Future<void> _run(
   final key = o['key'] as String?;
   final listenOnly = o['listen-only'] as bool;
   final caller = o['peer'] != null;
-  // LiveKit's recommended room settings, as its Flutter README's example
-  // sets them; everything else is the package's default.
+  final trials = [
+    if (o['default-field-trials'] as bool) ...defaultFieldTrials,
+    ...o['webrtc-field-trial'] as List<String>,
+  ];
+  // Before anything touches the plugin, as our app does (initializeWebRtc).
+  await initializeWebRtc(fieldTrials: trials);
   final keyProvider = key == null ? null : await BaseKeyProvider.create();
   if (keyProvider != null) {
     await keyProvider.setSharedKey(key!);
   }
+  // LiveKit's own adaptive stream and dynacast stay on: our app has
+  // nothing in their place (PARITY.md). The rest matches our app:
+  // - sound: no DTX, no RED, at most 32 kbit/s (ours asks nothing, and
+  //   libwebrtc's Opus sent 28 kbit/s of payload in lko5 P3);
+  // - video: at most 2.5 Mbit/s at 30 frames/s, libwebrtc's own top for
+  //   1280x720 (calls.dart videoMaxBitrate), keeping the frame rate
+  //   (libwebrtc's default when none is set, webrtc_video_engine.cc
+  //   GetDegradationPreference, branch-heads/7871);
+  // - sound and video in separate streams (D17);
+  // - video suspended below its lowest rate (googSuspendBelowMinBitrate).
+  const audioPublish = AudioPublishOptions(
+    encoding: AudioEncoding(maxBitrate: 32000),
+    dtx: false,
+    red: false,
+    stream: 'tremulator-audio',
+  );
+  const videoPublish = VideoPublishOptions(
+    videoEncoding: VideoEncoding(maxBitrate: 2500000, maxFramerate: 30),
+    degradationPreference: DegradationPreference.maintainFramerate,
+    stream: 'tremulator-video',
+  );
+  final roomOptions = RoomOptions(
+    adaptiveStream: true,
+    dynacast: true,
+    defaultAudioPublishOptions: audioPublish,
+    defaultVideoPublishOptions: videoPublish,
+    encryption: keyProvider == null
+        ? null
+        : E2EEOptions(keyProvider: keyProvider),
+  );
   final room = Room(
-    roomOptions: RoomOptions(
-      adaptiveStream: true,
-      dynacast: true,
-      encryption: keyProvider == null
-          ? null
-          : E2EEOptions(keyProvider: keyProvider),
+    engine: Engine(
+      connectOptions: const ConnectOptions(),
+      roomOptions: roomOptions,
+      peerConnectionCreate: (config, [constraints = const {}]) =>
+          rtc.createPeerConnection(config, {
+            ...constraints,
+            'mandatory': {'googSuspendBelowMinBitrate': 'true'},
+          }),
     ),
   );
+  final guarded = (o['video-guard'] as bool) && !listenOnly;
   log({
     'event': 'livekit-options',
     'adaptive-stream': true,
     'dynacast': true,
     'e2ee': keyProvider != null,
     'listen-only': listenOnly,
+    'webrtc-field-trials': trials,
+    'audio-max-bitrate': audioPublish.encoding?.maxBitrate,
+    'audio-dtx': audioPublish.dtx,
+    'audio-red': audioPublish.red,
+    'video-max-bitrate': videoPublish.videoEncoding?.maxBitrate,
+    'video-max-framerate': videoPublish.videoEncoding?.maxFramerate,
+    'simulcast': videoPublish.simulcast,
+    'degradation': videoPublish.degradationPreference?.name,
+    'suspend-video': true,
+    'video-guard': guarded,
     'key-options': keyProvider == null
         ? null
         : {
@@ -154,17 +223,34 @@ Future<void> _run(
   final callerJoined = Completer<void>();
   final ended = Completer<String>();
   Timer? callerGoneTimer;
-  final remoteTracks = <Track>[];
+  // Our app's video guard, run where each link is measured
+  // (PARITY.md): `sendGuard` on this phone's publisher connection decides
+  // its own video, as our guard decides each phone's sending; `viewGuard`
+  // on its subscriber connection decides whether the server forwards the
+  // other's video to it. In our app the sender's guard sees the receiver's
+  // link, since the round trip runs end to end; here the server stands
+  // between, so only the receiver's connections see its link.
+  final sendGuard = guarded ? VideoGuard() : null;
+  final viewGuard = guarded ? VideoGuard() : null;
+  RemoteTrackPublication? remoteVideo;
   final listener = room.createListener()
     ..on<ParticipantConnectedEvent>((e) {
       log({'event': 'participant-joined', 'who': e.participant.identity});
+      // A caller back in the room is no longer gone (review of lkl4-6:
+      // lkl4 P2's Bob ended 83 s before Alice hung up).
+      callerGoneTimer?.cancel();
       if (!callerJoined.isCompleted) {
         callerJoined.complete();
       }
     })
     ..on<TrackSubscribedEvent>((e) {
       final t = e.track;
-      remoteTracks.add(t);
+      if (t is VideoTrack && viewGuard != null) {
+        remoteVideo = e.publication;
+        if (!viewGuard.sending) {
+          unawaited(e.publication.disable());
+        }
+      }
       log({
         'event': 'remote-media',
         'who': e.participant.identity,
@@ -176,6 +262,9 @@ Future<void> _run(
         show(t);
       }
       if (t is AudioTrack && !connected.isCompleted) {
+        // Logged here, not after room.connect returns (review of lkl4-6:
+        // logged 0.5-2.2 s after the sound arrived).
+        log({'event': 'connected', 'route': 'livekit-server'});
         connected.complete();
       }
     })
@@ -239,6 +328,9 @@ Future<void> _run(
           await room.localParticipant!.publishAudioTrack(t);
         } else if (t is LocalVideoTrack) {
           await room.localParticipant!.publishVideoTrack(t);
+          if (sendGuard != null && !sendGuard.sending) {
+            await _sendVideo(t, false, log, 'start-hold');
+          }
         }
       } catch (e) {
         log({'event': 'publish-failed', 'kind': t.kind.name, 'error': '$e'});
@@ -246,7 +338,11 @@ Future<void> _run(
     }
     log({
       'event': 'joined',
-      'published': [for (final t in tracks) t.kind.name],
+      'published': [
+        for (final p in room.localParticipant!.trackPublications.values)
+          p.kind.name,
+      ],
+      'start-bitrate': await _startBitrate(room),
     });
   }());
   // The callee is ready once in the room. The eavesdropper joins a call
@@ -261,11 +357,6 @@ Future<void> _run(
   // P1-blocked's Bob never heard Alice (her audio did not publish), sat
   // at that wait, and his caller-gone timer completed `ended` with no one
   // waiting on it until he heard the next call's Alice 13 min later.
-  unawaited(
-    connected.future.then(
-      (_) => log({'event': 'connected', 'route': 'livekit-server'}),
-    ),
-  );
   if (caller || listenOnly) {
     final first = await Future.any([
       connected.future.then((_) => ''),
@@ -277,15 +368,35 @@ Future<void> _run(
   }
 
   final every = Duration(milliseconds: int.parse(o['stats-ms'] as String));
+  // Read from the room's current connections each time: after a full
+  // reconnect the old receivers are gone (review of lkl4-6: every stats
+  // read failed from Alice's first reconnect on).
+  var statsBusy = false;
   final stats = Timer.periodic(every, (_) async {
+    if (statsBusy) {
+      return;
+    }
+    statsBusy = true;
     try {
       final reports = <Map<String, Object?>>[];
-      for (final t in remoteTracks) {
-        for (final r in await t.receiver?.getStats() ?? <rtc.StatsReport>[]) {
-          if (r.type == 'inbound-rtp') {
+      for (final (name, t) in [
+        ('publisher', room.engine.publisher),
+        ('subscriber', room.engine.subscriber),
+      ]) {
+        if (t == null) {
+          continue;
+        }
+        for (final r in await t.pc.getStats()) {
+          if (const {
+            'inbound-rtp',
+            'outbound-rtp',
+            'candidate-pair',
+            'transport',
+          }.contains(r.type)) {
             reports.add({
               'type': r.type,
               'id': r.id,
+              'pc': name,
               ...jsonDecode(jsonEncode(r.values, toEncodable: (v) => '$v'))
                   as Map<String, Object?>,
             });
@@ -293,10 +404,44 @@ Future<void> _run(
         }
       }
       log({'event': 'stats', 'reports': reports});
+      if (room.connectionState == ConnectionState.connected) {
+        final now = DateTime.now();
+        final send = sendGuard;
+        final sendRtt = _roundTrip(reports, 'publisher');
+        if (send != null && sendRtt != null) {
+          final change = send.sample(now, sendRtt);
+          final video = tracks.whereType<LocalVideoTrack>().firstOrNull;
+          if (change != null && video != null) {
+            await _sendVideo(video, change, log, 'guard', sendRtt);
+          }
+        }
+        final view = viewGuard;
+        final viewRtt = _roundTrip(reports, 'subscriber');
+        if (view != null && viewRtt != null) {
+          final change = view.sample(now, viewRtt);
+          final pub = remoteVideo;
+          if (change != null) {
+            log({
+              'event': 'remote-video-guard',
+              'sending': change,
+              'rtt': viewRtt,
+            });
+            if (pub != null) {
+              await (change ? pub.enable() : pub.disable());
+            }
+          }
+        }
+      }
     } catch (e) {
       log({'event': 'stats-failed', 'error': '$e'});
+    } finally {
+      statsBusy = false;
     }
   });
+  if (sendGuard != null) {
+    sendGuard.onRoute('livekit-server');
+    viewGuard!.onRoute('livekit-server');
+  }
 
   final String why;
   if (caller) {
@@ -336,6 +481,63 @@ Future<void> _run(
   for (final t in tracks) {
     await t.stop();
   }
+}
+
+/// The connected pair's current round trip in seconds on [pc]'s
+/// connection, as our app reads it (calls.dart `_roundTrip`: transport,
+/// selectedCandidatePairId, currentRoundTripTime), or null.
+double? _roundTrip(List<Map<String, Object?>> reports, String pc) {
+  final byId = {
+    for (final r in reports)
+      if (r['pc'] == pc) r['id']: r,
+  };
+  for (final r in byId.values) {
+    if (r['type'] == 'transport') {
+      final pair = byId[r['selectedCandidatePairId']];
+      final rtt = num.tryParse('${pair?['currentRoundTripTime']}');
+      if (rtt != null) {
+        return rtt.toDouble();
+      }
+    }
+  }
+  return null;
+}
+
+/// Stops or starts this phone's video as our app does: each encoding's
+/// `active` (calls.dart `_sendVideo`), here after LiveKit's own mute so
+/// the server and the other phone know. The track stays captured
+/// (stopOnMute false: the picture is a window, not a camera to reopen).
+Future<void> _sendVideo(
+  LocalVideoTrack video,
+  bool on,
+  _Log log,
+  String why, [
+  double? rtt,
+]) async {
+  if (on) {
+    await video.unmute(stopOnMute: false);
+  } else {
+    await video.mute(stopOnMute: false);
+  }
+  final sender = video.sender;
+  if (sender != null) {
+    final p = sender.parameters;
+    for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[]) {
+      e.active = on;
+    }
+    await sender.setParameters(p);
+  }
+  log({'event': 'video-sending', 'sending': on, 'why': why, 'rtt': ?rtt});
+}
+
+/// The `x-google-start-bitrate` LiveKit put in the publisher's offer, if
+/// any (its own start hint, livekit_client core/transport.dart), in kbit/s.
+Future<List<String>> _startBitrate(Room room) async {
+  final sdp = (await room.engine.publisher?.pc.getLocalDescription())?.sdp;
+  return RegExp(r'x-google-start-bitrate=(\d+)')
+      .allMatches(sdp ?? '')
+      .map((m) => m.group(1)!)
+      .toList();
 }
 
 /// The microphone with LiveKit's default processing (less any turned off),
@@ -389,13 +591,15 @@ Future<List<LocalTrack>> _media(ArgResults o, _Log log) async {
       },
       'audio': false,
     });
-    // ignore: invalid_use_of_internal_member, the lab sends a window as its camera; LiveKit's own constructors capture a camera or a screen share.
+    // The lab sends a window as its camera; LiveKit's own constructors
+    // capture a camera or a screen share (an internal constructor: see the
+    // file-wide ignore).
     final video = LocalVideoTrack(
       TrackSource.camera,
       stream,
       stream.getVideoTracks().first,
       // The default parameters are 720p at 16:9, the pattern's size.
-      const CameraCaptureOptions(),
+      const CameraCaptureOptions(stopCameraCaptureOnMute: false),
     );
     out.add(video);
   }
