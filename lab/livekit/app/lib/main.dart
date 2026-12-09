@@ -551,14 +551,39 @@ Future<void> _sendVideo(
     await video.mute(stopOnMute: false);
   }
   final sender = video.sender;
+  bool? ok;
   if (sender != null) {
-    final p = sender.parameters;
-    for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[]) {
-      e.active = on;
-    }
-    await sender.setParameters(p);
+    ok = await sender.setParameters(_activeOnly(sender, on));
   }
-  log({'event': 'video-sending', 'sending': on, 'why': why, 'rtt': ?rtt});
+  log({
+    'event': 'video-sending',
+    'sending': on,
+    'why': why,
+    'rtt': ?rtt,
+    'set-ok': ok,
+  });
+}
+
+/// Parameters that change only each encoding's `active`. flutter_webrtc
+/// keeps the parameters the sender was made with (rid null, and the
+/// encoding defaults numTemporalLayers 1 and scaleResolutionDownBy 1.0) and
+/// sends them whole; its native side writes every field given over the live
+/// encodings, and libwebrtc refused that every time (lkl13 P3: 169 of 169
+/// `set-ok: false`, layers still encoding). Here only `active` is given
+/// (numTemporalLayers and scaleResolutionDownBy null, so left out of the
+/// map), one entry per live encoding, in order.
+rtc.RTCRtpParameters _activeOnly(rtc.RTCRtpSender sender, bool on) {
+  final n = sender.parameters.encodings?.length ?? 1;
+  return rtc.RTCRtpParameters(
+    encodings: [
+      for (var i = 0; i < n; i++)
+        rtc.RTCRtpEncoding(
+          active: on,
+          numTemporalLayers: null,
+          scaleResolutionDownBy: null,
+        ),
+    ],
+  );
 }
 
 /// Sets every encoding inactive again when the stats show a video layer
@@ -596,15 +621,11 @@ Future<void> _keepVideoOff(
     });
     return;
   }
-  final p = sender.parameters;
   final held = [
-    for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[])
+    for (final e in sender.parameters.encodings ?? <rtc.RTCRtpEncoding>[])
       '${e.rid}:${e.active}',
   ];
-  for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[]) {
-    e.active = false;
-  }
-  final ok = await sender.setParameters(p);
+  final ok = await sender.setParameters(_activeOnly(sender, false));
   log({
     'event': 'video-kept-off',
     'active-in-stats': on,
