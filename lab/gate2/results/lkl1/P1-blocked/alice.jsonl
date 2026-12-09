@@ -1,0 +1,156 @@
+{"t":"2026-12-09T00:42:13.407849Z","event":"livekit-options","adaptive-stream":true,"dynacast":true,"e2ee":true,"listen-only":false,"key-options":{"shared-key":true,"failure-tolerance":-1,"key-ring-size":16,"discard-frame-when-cryptor-not-ready":false}}
+{"t":"2026-12-09T00:42:13.445841Z","event":"audio-settings","off":[],"settings":{"autoGainControl":true,"channelCount":1,"deviceId":"default: mic.monitor","echoCancellation":true,"kind":"audioinput","latency":0,"noiseSuppression":true}}
+{"t":"2026-12-09T00:42:13.471374Z","event":"video-source","title":"pattern-alice","windows":[{"id":"6291464","name":"pattern-alice"}]}
+{"t":"2026-12-09T00:42:13.561385Z","event":"media","tracks":["AUDIO","VIDEO"]}
+{"t":"2026-12-09T00:42:13.589427Z","event":"call-started","peer":"bob"}
+{"t":"2026-12-09T00:42:16.726513Z","event":"remote-media","who":"bob","kind":"AUDIO","source":"microphone","encryption":"kGcm"}
+{"t":"2026-12-09T00:42:16.750038Z","event":"remote-media","who":"bob","kind":"VIDEO","source":"camera","encryption":"kGcm"}
+{"t":"2026-12-09T00:42:19.280599Z","event":"e2ee-state","who":"bob","state":"kOk"}
+{"t":"2026-12-09T00:42:19.855587Z","event":"e2ee-state","who":"alice","state":"kOk"}
+{"t":"2026-12-09T00:42:20.435933Z","event":"e2ee-state","who":"bob","state":"kOk"}
+{"t":"2026-12-09T00:42:25.732463Z","event":"reconnect-attempt","attempt":1}
+{"t":"2026-12-09T00:42:25.789737Z","event":"resuming"}
+{"t":"2026-12-09T00:42:26.168660Z","event":"reconnect-attempt","attempt":1}
+{"t":"2026-12-09T00:42:29.557108Z","event":"publish-failed","kind":"VIDEO","error":"LiveKit Exception: [TrackPublishException] Failed to publish track"}
+{"t":"2026-12-09T00:42:30.789299Z","event":"joined","published":["AUDIO","VIDEO"]}
+{"t":"2026-12-09T00:42:31.591754Z","event":"connected","route":"livekit-server"}
+{"t":"2026-12-09T00:42:32.628286Z","event":"stats","reports":[{"type":"inbound-rtp","id":"IT01A2277227389","audioLevel":0.0,"bytesReceived":263,"codecId":"CIT01_111_minptime=10;useinbandfec=1","concealedSamples":522720,"concealmentEvents":3,"delayedPacketOutageSamples":5760,"fecPacketsDiscarded":0,"fecPacketsReceived":0,"headerBytesReceived":60,"insertedSamplesForDeceleration":0,"interruptionCount":1,"jitter":0.438,"jitterBufferDelay":76.8,"jitterBufferEmittedCount":4800,"jitterBufferFlushes":1,"jitterBufferMinimumDelay":480.0,"jitterBufferTargetDelay":480.0,"kind":"audio","lastPacketReceivedTimestamp":1796776947134.607,"mid":"1","nackCount":0,"packetsDiscarded":0,"packetsLost":1,"packetsReceived":5,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"relativePacketArrivalDelay":7.19,"removedSamplesForAcceleration":0,"silentConcealedSamples":521160,"ssrc":2277227389,"totalAudioEnergy":5.122586813500921e-10,"totalInterruptionDuration":6.28,"totalProcessingDelay":80.91936,"totalSamplesDuration":15.849999999999707,"totalSamplesReceived":641280,"trackIdentifier":"TR_AMYyHgeuJL3a4M","transportId":"T01"},{"type":"inbound-rtp","id":"IT01V3632272161","bytesReceived":71622,"codecId":"CIT01_96","decoderImplementation":"libvpx","firCount":0,"frameHeight":720,"frameWidth":1280,"framesAssembledFromMultiplePackets":7,"framesDecoded":7,"framesDropped":0,"framesReceived":9,"freezeCount":0,"headerBytesReceived":1908,"jitter":0.058,"jitterBufferDelay":13.486263,"jitterBufferEmittedCount":7,"jitterBufferMinimumDelay":0.022046,"jitterBufferTargetDelay":0.022046,"keyFramesDecoded":3,"kind":"video","lastPacketReceivedTimestamp":1796776952529.4111,"mid":"2","minPlayoutDelay":0.0,"nackCount":0,"packetsLost":0,"packetsReceived":66,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"pauseCount":0,"pliCount":0,"powerEfficientDecoder":false,"qpSum":460,"rtxSsrc":4031441110,"ssrc":3632272161,"totalAssemblyTime":8.518922,"totalDecodeTime":0.051394999999999996,"totalFreezesDuration":0.0,"totalInterFrameDelay":10.157,"totalPausesDuration":0.0,"totalProcessingDelay":13.541993,"totalSquaredInterFrameDelay":31.831981,"trackIdentifier":"TR_VCxGeS9YPdBmYw","transportId":"T01"}]}
+{"t":"2026-12-09T00:42:33.627463Z","event":"stats","reports":[{"type":"inbound-rtp","id":"IT01A2277227389","audioLevel":0.0,"bytesReceived":263,"codecId":"CIT01_111_minptime=10;useinbandfec=1","concealedSamples":570240,"concealmentEvents":3,"delayedPacketOutageSamples":5760,"fecPacketsDiscarded":0,"fecPacketsReceived":0,"headerBytesReceived":60,"insertedSamplesForDeceleration":0,"interruptionCount":1,"jitter":0.438,"jitterBufferDelay":76.8,"jitterBufferEmittedCount":4800,"jitterBufferFlushes":1,"jitterBufferMinimumDelay":480.0,"jitterBufferTargetDelay":480.0,"kind":"audio","lastPacketReceivedTimestamp":1796776947134.607,"mid":"1","nackCount":0,"packetsDiscarded":0,"packetsLost":1,"packetsReceived":5,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"relativePacketArrivalDelay":7.19,"removedSamplesForAcceleration":0,"silentConcealedSamples":568680,"ssrc":2277227389,"totalAudioEnergy":5.122586813500921e-10,"totalInterruptionDuration":6.28,"totalProcessingDelay":80.91936,"totalSamplesDuration":16.839999999999833,"totalSamplesReceived":688800,"trackIdentifier":"TR_AMYyHgeuJL3a4M","transportId":"T01"},{"type":"inbound-rtp","id":"IT01V3632272161","bytesReceived":77678,"codecId":"CIT01_96","decoderImplementation":"libvpx","firCount":0,"frameHeight":720,"frameWidth":1280,"framesAssembledFromMultiplePackets":8,"framesDecoded":8,"framesDropped":0,"framesReceived":9,"freezeCount":0,"headerBytesReceived":2076,"jitter":0.06,"jitterBufferDelay":16.507164,"jitterBufferEmittedCount":8,"jitterBufferMinimumDelay":0.022046,"jitterBufferTargetDelay":0.022046,"keyFramesDecoded":3,"kind":"video","lastPacketReceivedTimestamp":1796776953593.617,"mid":"2","minPlayoutDelay":0.0,"nackCount":0,"packetsLost":0,"packetsReceived":72,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"pauseCount":0,"pliCount":0,"powerEfficientDecoder":false,"qpSum":539,"rtxSsrc":4031441110,"ssrc":3632272161,"totalAssemblyTime":9.608163,"totalDecodeTime":0.055276,"totalFreezesDuration":0.0,"totalInterFrameDelay":12.719,"totalPausesDuration":0.0,"totalProcessingDelay":16.567096,"totalSquaredInterFrameDelay":38.395825,"trackIdentifier":"TR_VCxGeS9YPdBmYw","transportId":"T01"}]}
+{"t":"2026-12-09T00:42:34.635562Z","event":"stats","reports":[{"type":"inbound-rtp","id":"IT01A2277227389","audioLevel":0.0,"bytesReceived":348,"codecId":"CIT01_111_minptime=10;useinbandfec=1","concealedSamples":616890,"concealmentEvents":4,"delayedPacketOutageSamples":5760,"fecPacketsDiscarded":0,"fecPacketsReceived":0,"headerBytesReceived":72,"insertedSamplesForDeceleration":0,"interruptionCount":2,"jitter":0.803,"jitterBufferDelay":163.2,"jitterBufferEmittedCount":5760,"jitterBufferFlushes":1,"jitterBufferMinimumDelay":652.8,"jitterBufferTargetDelay":652.8,"kind":"audio","lastPacketReceivedTimestamp":1796776953817.218,"mid":"1","nackCount":0,"packetsDiscarded":0,"packetsLost":1,"packetsReceived":6,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"relativePacketArrivalDelay":20.51,"removedSamplesForAcceleration":0,"silentConcealedSamples":613800,"ssrc":2277227389,"totalAudioEnergy":6.147104176201101e-10,"totalInterruptionDuration":12.04,"totalProcessingDelay":163.31712,"totalSamplesDuration":17.829999999999988,"totalSamplesReceived":736320,"trackIdentifier":"TR_AMYyHgeuJL3a4M","transportId":"T01"},{"type":"inbound-rtp","id":"IT01V3632272161","bytesReceived":83328,"codecId":"CIT01_96","decoderImplementation":"libvpx","firCount":0,"frameHeight":720,"frameWidth":1280,"framesAssembledFromMultiplePackets":9,"framesDecoded":9,"framesDropped":0,"framesPerSecond":1.0,"framesReceived":10,"freezeCount":0,"headerBytesReceived":2216,"jitter":0.067,"jitterBufferDelay":19.196355,"jitterBufferEmittedCount":9,"jitterBufferMinimumDelay":0.022046,"jitterBufferTargetDelay":0.022046,"keyFramesDecoded":3,"kind":"video","lastPacketReceivedTimestamp":1796776954613.704,"mid":"2","minPlayoutDelay":0.0,"nackCount":2,"packetsLost":1,"packetsReceived":77,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"pauseCount":0,"pliCount":0,"powerEfficientDecoder":false,"qpSum":617,"rtxSsrc":4031441110,"ssrc":3632272161,"totalAssemblyTime":10.713683999999999,"totalDecodeTime":0.06737499999999999,"totalFreezesDuration":0.0,"totalInterFrameDelay":13.697,"totalPausesDuration":0.0,"totalProcessingDelay":19.27377,"totalSquaredInterFrameDelay":39.352309000000005,"trackIdentifier":"TR_VCxGeS9YPdBmYw","transportId":"T01"}]}
+{"t":"2026-12-09T00:42:34.690824Z","event":"reconnect-attempt","attempt":1}
+{"t":"2026-12-09T00:42:35.320035Z","event":"reconnect-attempt","attempt":1}
+{"t":"2026-12-09T00:42:35.636707Z","event":"stats","reports":[{"type":"inbound-rtp","id":"IT01A2277227389","audioLevel":0.0,"bytesReceived":348,"codecId":"CIT01_111_minptime=10;useinbandfec=1","concealedSamples":665850,"concealmentEvents":4,"delayedPacketOutageSamples":5760,"fecPacketsDiscarded":0,"fecPacketsReceived":0,"headerBytesReceived":72,"insertedSamplesForDeceleration":0,"interruptionCount":2,"jitter":0.803,"jitterBufferDelay":163.2,"jitterBufferEmittedCount":5760,"jitterBufferFlushes":1,"jitterBufferMinimumDelay":652.8,"jitterBufferTargetDelay":652.8,"kind":"audio","lastPacketReceivedTimestamp":1796776953817.218,"mid":"1","nackCount":0,"packetsDiscarded":0,"packetsLost":1,"packetsReceived":6,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"relativePacketArrivalDelay":20.51,"removedSamplesForAcceleration":0,"silentConcealedSamples":662760,"ssrc":2277227389,"totalAudioEnergy":6.147104176201101e-10,"totalInterruptionDuration":12.04,"totalProcessingDelay":163.31712,"totalSamplesDuration":18.850000000000147,"totalSamplesReceived":785280,"trackIdentifier":"TR_AMYyHgeuJL3a4M","transportId":"T01"},{"type":"inbound-rtp","id":"IT01V3632272161","bytesReceived":83328,"codecId":"CIT01_96","decoderImplementation":"libvpx","firCount":0,"frameHeight":720,"frameWidth":1280,"framesAssembledFromMultiplePackets":10,"framesDecoded":10,"framesDropped":0,"framesPerSecond":1.0,"framesReceived":10,"freezeCount":0,"headerBytesReceived":2216,"jitter":0.067,"jitterBufferDelay":21.698826,"jitterBufferEmittedCount":10,"jitterBufferMinimumDelay":0.022046,"jitterBufferTargetDelay":0.022046,"keyFramesDecoded":3,"kind":"video","lastPacketReceivedTimestamp":1796776954613.704,"mid":"2","minPlayoutDelay":0.0,"nackCount":11,"packetsLost":1,"packetsReceived":77,"packetsReceivedWithCe":0,"packetsReceivedWithEct1":0,"pauseCount":0,"pliCount":0,"powerEfficientDecoder":false,"qpSum":695,"rtxSsrc":4031441110,"ssrc":3632272161,"totalAssemblyTime":11.765312,"totalDecodeTime":0.070782,"totalFreezesDuration":0.0,"totalInterFrameDelay":14.798,"totalPausesDuration":0.0,"totalProcessingDelay":21.779778,"totalSquaredInterFrameDelay":40.564510000000006,"trackIdentifier":"TR_VCxGeS9YPdBmYw","transportId":"T01"}]}
+{"t":"2026-12-09T00:42:35.868369Z","event":"reconnect-attempt","attempt":1}
+{"t":"2026-12-09T00:42:35.993494Z","event":"reconnecting"}
+{"t":"2026-12-09T00:42:36.019390Z","event":"participant-left","who":"bob"}
+{"t":"2026-12-09T00:42:36.621824Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:40.138164Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:40.623655Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:41.622076Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:42.622330Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:43.622199Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:44.623190Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:45.622090Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:46.622133Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:47.622251Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:48.623439Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:49.622919Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:50.622160Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:51.624107Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:52.622056Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:53.623563Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:54.665029Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:55.623015Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:56.621900Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:57.624934Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:42:58.622605Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:00.514773Z","event":"reconnect-attempt","attempt":2}
+{"t":"2026-12-09T00:43:00.530161Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:00.622095Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:00.772195Z","event":"reconnecting"}
+{"t":"2026-12-09T00:43:01.622071Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:02.622121Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:03.622141Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:04.622953Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:05.623341Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:06.715451Z","event":"reconnect-attempt","attempt":3}
+{"t":"2026-12-09T00:43:07.606298Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:08.827677Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:08.865637Z","event":"reconnecting"}
+{"t":"2026-12-09T00:43:09.622273Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:10.621949Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:11.621937Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:12.626023Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:13.583930Z","event":"reconnect-attempt","attempt":4}
+{"t":"2026-12-09T00:43:13.622074Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:14.622090Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:15.622042Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:16.631211Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:16.999763Z","event":"reconnecting"}
+{"t":"2026-12-09T00:43:17.623669Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:18.625816Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:19.622756Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:20.497173Z","event":"reconnect-attempt","attempt":5}
+{"t":"2026-12-09T00:43:20.622552Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:21.624507Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:22.622167Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:23.623018Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:24.622663Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:25.624312Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:25.932977Z","event":"reconnecting"}
+{"t":"2026-12-09T00:43:26.622Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:27.622097Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:28.622265Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:29.622470Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:30.623088Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:31.567898Z","event":"reconnect-attempt","attempt":6}
+{"t":"2026-12-09T00:43:32.559609Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:32.622029Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:33.621917Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:34.626010Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:35.623156Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:37.845817Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:42.606297Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:42.656092Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:42.684911Z","event":"reconnecting"}
+{"t":"2026-12-09T00:43:43.622381Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:44.623600Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:45.622954Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:46.626261Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:47.623339Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:48.622582Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:48.915879Z","event":"reconnect-attempt","attempt":7}
+{"t":"2026-12-09T00:43:49.623274Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:50.625177Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:51.685559Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:52.622157Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:43:53.939281Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:01.120357Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:01.153419Z","event":"reconnecting"}
+{"t":"2026-12-09T00:44:01.622169Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:02.621839Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:03.622054Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:04.622885Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:05.622514Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:06.514035Z","event":"reconnect-attempt","attempt":8}
+{"t":"2026-12-09T00:44:06.671433Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:07.623159Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:08.623418Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:09.623289Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:10.557045Z","event":"reconnecting"}
+{"t":"2026-12-09T00:44:10.623012Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:11.623098Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:12.622080Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:13.622435Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:14.622182Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:15.621967Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:16.621970Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:16.816003Z","event":"reconnect-attempt","attempt":9}
+{"t":"2026-12-09T00:44:17.853717Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:18.622767Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:25.842978Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:25.880998Z","event":"reconnecting"}
+{"t":"2026-12-09T00:44:26.623085Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:27.622471Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:28.622043Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:29.622713Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:30.622796Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:31.471930Z","event":"reconnect-attempt","attempt":10}
+{"t":"2026-12-09T00:44:31.628499Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:32.622921Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:33.622571Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:34.622158Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:35.624657Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:36.622021Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:37.622335Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:38.622196Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:39.622837Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:40.623122Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:41.503984Z","event":"reconnecting"}
+{"t":"2026-12-09T00:44:41.622152Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:42.624454Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:50.047525Z","event":"stats-failed","error":"Unable to RTCRtpReceiverNative::getStats: getStats() peerConnection is null"}
+{"t":"2026-12-09T00:44:50.256720Z","event":"room-disconnected","reason":"DisconnectReason.reconnectAttemptsExceeded"}
+{"t":"2026-12-09T00:45:00.268668Z","event":"hangup-send-failed","error":"LiveKit Exception: [TimeoutException] Timeout"}
+{"t":"2026-12-09T00:45:04.355294Z","event":"call-ended","why":"disconnected: DisconnectReason.reconnectAttemptsExceeded"}
+{"t":"2026-12-09T00:45:04.386261Z","event":"done"}

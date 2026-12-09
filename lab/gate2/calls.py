@@ -903,6 +903,15 @@ def run_profile(name):
             if dx(turn, "test", "-e", f"{d}/eve.exit", timeout=10).returncode == 0:
                 break
             time.sleep(1)
+    # An app still running now is stopped, and named in the result: lkl3
+    # P1-blocked's Bob (LiveKit) was still reconnecting 13 min later, joined
+    # P2-blocked's server as "bob" and the server closed the new Bob as a
+    # duplicate identity, so that call never connected.
+    apps_left = []
+    for c, who in ((alice, "alice"), (bob, "bob"), *(((turn, "eve"),) if eavesdrop else ())):
+        if dx(c, "pgrep", "-x", "tremulator", timeout=10).returncode == 0:
+            apps_left.append(who)
+            dx(c, "sh", "-c", "pkill -KILL -x tremulator; true")
     stop_server(srv, name, port)
     relay_facts = stop_livekit(turn, d, host_d) if livekit else stop_relay(turn, d, host_d)
     if relay_capture:
@@ -931,7 +940,7 @@ def run_profile(name):
            "bob_video": bob_video,
            "clicks_from": clicks_from, "alice_speech": alice_speech, "bob_audio_off": bob_audio_off, "click_lead_s": click_lead, "webrtc_log": webrtc_log,
            "voice_direction": "alice-to-bob" if clicks_from == "alice" else "bob-to-alice",
-           "direct_blocked": block, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
+           "direct_blocked": block, "apps_left_running": apps_left, "clicks_started": clicked, "bob_call_ended_seen": bob_ended,
            "alice_exit": read(alice, f"{d}/alice.exit"), "bob_exit": read(bob, f"{d}/bob.exit"),
            **relay_facts}
     for line in sh(["python3", "-I", SUMMARY, os.path.join(host_d, "alice.jsonl"),
