@@ -7,7 +7,7 @@
 # per arm per profile, the arms alternating call by call. Labels lko7-9 /
 # lkl7-9; then both tables against WhatsApp's same-length numbers.
 #
-#     bash lab/livekit/run_fair.sh
+#     bash lab/livekit/run_fair.sh [n n n]   (label numbers; default 7 8 9)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/../.."
@@ -44,7 +44,8 @@ one() {  # arm label profile
   echo "run_fair.sh $label $prof: done (code so far $code)"
 }
 k=0
-for n in 7 8 9; do
+NS=${*:-7 8 9}
+for n in $NS; do
   for prof in P1-blocked P2-blocked P3-blocked; do
     if [ $((k % 2)) = 0 ]; then
       one O "lko$n" "$prof"; one L "lkl$n" "$prof"
@@ -54,7 +55,9 @@ for n in 7 8 9; do
     k=$((k + 1))
   done
 done
-python3 lab/e5/table.py --name=lkofair lko7 lko8 lko9 || code=$?
-python3 lab/e5/table.py --name=lklfair lkl7 lkl8 lkl9 || code=$?
+suffix=$(echo $NS | tr -d ' ')
+[ "$suffix" = 789 ] && suffix=""
+python3 lab/e5/table.py --name=lkofair$suffix $(for n in $NS; do echo lko$n; done) || code=$?
+python3 lab/e5/table.py --name=lklfair$suffix $(for n in $NS; do echo lkl$n; done) || code=$?
 echo "run_fair.sh tables: done (code $code)"
 exit "$code"
