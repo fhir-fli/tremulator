@@ -439,7 +439,7 @@ Future<void> _run(
             // setPublishingLayersForSender sets encoding.active); lkl9 P3
             // kept sending 715-807 kbit/s after the guard stopped it. Keep
             // it stopped, as our app's video stays stopped.
-            await _keepVideoOff(video, log);
+            await _keepVideoOff(video, log, reports);
           }
         }
         final view = viewGuard;
@@ -561,21 +561,43 @@ Future<void> _sendVideo(
   log({'event': 'video-sending', 'sending': on, 'why': why, 'rtt': ?rtt});
 }
 
-/// Sets any encoding LiveKit turned back on inactive again, and logs it.
-Future<void> _keepVideoOff(LocalVideoTrack video, _Log log) async {
+/// Sets every encoding inactive again when the stats show a video layer
+/// of this phone's still active, and logs it. Read from the stats, not
+/// from `sender.parameters`: lkl10 P1 showed layers q and h active and
+/// encoding in the stats while the parameters this app reads said all off
+/// (no `video-kept-off` logged), so the parameters held here are not what
+/// the engine runs.
+Future<void> _keepVideoOff(
+  LocalVideoTrack video,
+  _Log log,
+  List<Map<String, Object?>> reports,
+) async {
+  final on = [
+    for (final r in reports)
+      if (r['type'] == 'outbound-rtp' &&
+          r['pc'] == 'publisher' &&
+          r['kind'] == 'video' &&
+          '${r['active']}' == 'true')
+        '${r['rid'] ?? ''}',
+  ];
+  if (on.isEmpty) return;
   final sender = video.sender;
   if (sender == null) return;
   final p = sender.parameters;
-  final on = [
+  final held = [
     for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[])
-      if (e.active) e.rid ?? '',
+      '${e.rid}:${e.active}',
   ];
-  if (on.isEmpty) return;
   for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[]) {
     e.active = false;
   }
-  await sender.setParameters(p);
-  log({'event': 'video-kept-off', 'reactivated': on});
+  final ok = await sender.setParameters(p);
+  log({
+    'event': 'video-kept-off',
+    'active-in-stats': on,
+    'parameters-held': held,
+    'set-ok': ok,
+  });
 }
 
 /// The `x-google-start-bitrate` LiveKit put in the publisher's offer, if
