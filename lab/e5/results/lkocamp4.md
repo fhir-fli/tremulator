@@ -1,0 +1,4 @@
+| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window; window lengths; WhatsApp over the same lengths) | Voice ms (median) | Clicks heard | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| U0-blocked | video | 1 | host→relay | [1353] (1353) | [4.21] (4.21) | [4.17] (4.17; [3.75]); windows [181.38] s; WhatsApp same length none: no WhatsApp number | [363] (363) | 15/17 | connect: no WhatsApp number; frozen: no WhatsApp number; lab_fault: encoders CPU-limited in 1 of 1 calls (samples per call [223]) |
+| U1-blocked | video | 1 | host→relay | [1715] (1715) | [4.3] (4.3) | [4.29] (4.29; [3.76]); windows [181.76] s; WhatsApp same length none: no WhatsApp number | [339] (339) | 16/17 | connect: no WhatsApp number; frozen: no WhatsApp number; lab_fault: encoders CPU-limited in 1 of 1 calls (samples per call [193]) |

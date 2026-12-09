@@ -101,8 +101,24 @@ number, so no verdict).
   The tuning run's lktp3 and lktq3 (11:16-11:28) fall in the same period:
   Bob's encoder was CPU-limited in 35 and 95 samples; lkts3 (11:21, 58.53)
   was not, so the busy laptop does not explain lkts3. Round 1 is a lab
-  fault, not a link result; it is rerun as lkoc4/lklc4 once the laptop is
-  quiet (run_camp_quiet.sh). Two further facts in the data: (a) in
+  fault, not a link result.
+- Round 4 (lkoc4/lklc4, 18:12-18:30 UTC), the first rerun, waited for a
+  quiet disk only. Another session's speech-model benchmarks started
+  around then, CPU use was 90-94%, and every encoder in all four calls
+  was CPU-limited again (94-153 samples per phone). Alice frozen: ours
+  4.17 (U0) and 4.29 (U1); LiveKit 2.22 and 2.01, but LiveKit's start
+  freeze on the recording was 3.7-4.3 s although its guard held video to
+  11.4-11.6 s, as in rounds 2-3 (not explained). Round 4 is a lab fault
+  too ([lkocamp4.md](../e5/results/lkocamp4.md),
+  [lklcamp4.md](../e5/results/lklcamp4.md),
+  [camp_check_round4.txt](camp_check_round4.txt)). Round 5 waits for CPU
+  idle of at least 10% as well (run_camp_quiet.sh 5).
+- lab/e5/table.py now marks any call whose encoders were CPU-limited as a
+  lab fault. [cpu_limited_sweep.txt](cpu_limited_sweep.txt) checks all
+  1,057 call directories: 27 have CPU-limited samples. Besides the camp
+  and tuning calls above: lkl7, lkl8 and lkl10 (superseded LiveKit runs),
+  e5r3 P5 (one call), and E2-era runs calls9, calls10, calls12, calls17,
+  calls18, calls18c. None of lko15-17 or lkl15-17, the results in use. Two further facts in the data: (a) in
   round 1 the rate reaching Alice in both LiveKit calls fell to 450-575
   kbit/s at 60-80 s, and in U1 also at 110-160 s, but U0 had no freeze
   of 1 s or more at 60-80 s, so a dip does not by itself mean a freeze;

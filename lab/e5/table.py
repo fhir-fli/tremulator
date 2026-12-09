@@ -216,7 +216,31 @@ def row(profile, calls, judge=True):
         r["alice_ended"] = [(c.get("alice") or {}).get("ended") for c in calls]
         verdict["gives_up_cleanly"] = f"{sum(ok)} of {len(ok)}"
     r["verdict"] = verdict if judge else {"reported": "no WhatsApp counterpart"}
+    # A call whose own encoders said they could not keep up (WebRTC's
+    # qualityLimitationReason "cpu") measured the laptop, not the link
+    # (lab/livekit/RESULTS-fair.md, camp round 1).
+    r["encoder_cpu_limited_samples"] = [cpu_limited(c["_dir"]) for c in calls]
+    bad = sum(1 for x in r["encoder_cpu_limited_samples"] if x)
+    if bad:
+        r["verdict"]["lab_fault"] = (f"encoders CPU-limited in {bad} of {len(calls)} calls "
+                                     f"(samples per call {r['encoder_cpu_limited_samples']})")
     return r
+
+
+def cpu_limited(d):
+    """Stats samples, both phones together, in which any video encoder
+    reported qualityLimitationReason "cpu"."""
+    n = 0
+    for who in ("alice", "bob"):
+        p = os.path.join(d, f"{who}.jsonl")
+        if not os.path.exists(p):
+            continue
+        for line in open(p):
+            j = json.loads(line)
+            if j.get("event") == "stats":
+                n += any(r.get("type") == "outbound-rtp" and r.get("kind") == "video"
+                         and r.get("qualityLimitationReason") == "cpu" for r in j.get("reports", []))
+    return n
 
 
 def main():
