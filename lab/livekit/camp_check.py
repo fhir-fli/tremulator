@@ -10,6 +10,9 @@ table's frozen number comes from), clipped to the call window
 Picture: Alice's inbound-rtp video stats, counting only samples where
 framesDecoded rose (frameWidth goes stale while nothing decodes).
 Events: Alice's video and connection events, seconds from her `connected`.
+Encoder: per phone, the stats samples in which any of its video encoders
+reported qualityLimitationReason "cpu" (WebRTC's own flag that encoding
+could not keep up), out of its samples with a video encoder.
 """
 import json
 import os
@@ -20,7 +23,7 @@ from collections import Counter
 from datetime import datetime
 
 RES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gate2", "results")
-LABELS = [f"lkoc{n}" for n in (1, 2, 3)] + [f"lklc{n}" for n in (1, 2, 3)]
+LABELS = sys.argv[1:] or ([f"lkoc{n}" for n in (1, 2, 3)] + [f"lklc{n}" for n in (1, 2, 3)])
 EVENTS = ("video-sending", "remote-video", "remote-video-sized", "remote-video-guard", "video-kept-off",
           "reconnecting", "reconnected", "stream-state", "room-disconnected", "ice-state")
 
@@ -65,6 +68,19 @@ def picture(path):
         (round(statistics.median(fps), 1) if fps else None)
 
 
+def cpu_limited(path):
+    n = cpu = 0
+    for line in open(path):
+        j = json.loads(line)
+        if j.get("event") != "stats":
+            continue
+        rs = [r for r in j.get("reports", []) if r.get("type") == "outbound-rtp" and r.get("kind") == "video"]
+        if rs:
+            n += 1
+            cpu += any(r.get("qualityLimitationReason") == "cpu" for r in rs)
+    return cpu, n
+
+
 for label in LABELS:
     for line in open(os.path.join(RES, f"{label}.jsonl")):
         c = json.loads(line)
@@ -78,6 +94,8 @@ for label in LABELS:
         print(f"{label} {c['profile']}: Alice frozen {ra['frozen_s_per_min']} s/min over {round(hi - lo, 1)} s; "
               f"freezes >=1 s (start s, length s): {[f for f in fz if f[1] >= 1]}", flush=True)
         print(f"    decoding samples {n}; width while decoding {widths}; median fps {fps}", flush=True)
+        print("    encoder cpu-limited samples: " + "; ".join(
+            "%s %d of %d" % ((w,) + cpu_limited(os.path.join(d, f"{w}.jsonl"))) for w in ("bob", "alice")), flush=True)
         t0 = None
         for l2 in open(os.path.join(d, "alice.jsonl")):
             j = json.loads(l2)

@@ -61,7 +61,9 @@ for n in $NS; do
     k=$((k + 1))
   done
 done
-python3 lab/e5/table.py --name=lkocamp $(for n in $NS; do echo lkoc$n; done) || code=$?
-python3 lab/e5/table.py --name=lklcamp $(for n in $NS; do echo lklc$n; done) || code=$?
+suffix=$(echo $NS | tr -d ' ')
+[ "$suffix" = 123 ] && suffix=""
+python3 lab/e5/table.py --name=lkocamp$suffix $(for n in $NS; do echo lkoc$n; done) || code=$?
+python3 lab/e5/table.py --name=lklcamp$suffix $(for n in $NS; do echo lklc$n; done) || code=$?
 echo "run_camp.sh tables: done (code $code)"
 exit "$code"

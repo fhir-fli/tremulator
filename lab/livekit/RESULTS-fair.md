@@ -87,7 +87,22 @@ number, so no verdict).
   more freezes of 1-8 s) and LiveKit U1 (20.34; 15 freezes of 1-6 s from
   68 s on; some are one stretch split by a single changed frame). LiveKit
   U0 in round 1 froze at 108-112 s. Rounds 2 and 3 were clean for both
-  apps. Why round 1 differed: not measured. Two facts in the data: (a) in
+  apps. Why round 1 differed: the laptop was busy. Every round-1 call's
+  encoders flagged themselves CPU-limited (WebRTC's qualityLimitationReason
+  "cpu": Bob 38-145 of 147-181 stats samples, Alice 0-141); in rounds 2-3
+  no encoder did, in any of the 8 calls (camp_check.txt). Round 1 (11:37-11:57
+  local) ran while something outside the run wrote 33-314 MB/s to disk
+  (sar -b: 64,000-614,000 blocks/s per 2-minute sample, against
+  4,000-28,000 in rounds 2-3), with 1.4-32% iowait against under 1%. CPU
+  use was not higher in round 1 (18-83% user) than in rounds 2-3
+  (75-83%). The
+  writer was not identified (sar keeps no per-process record); at 12:56 a
+  dart test run from another session's worktree was writing 50 MB/s.
+  The tuning run's lktp3 and lktq3 (11:16-11:28) fall in the same period:
+  Bob's encoder was CPU-limited in 35 and 95 samples; lkts3 (11:21, 58.53)
+  was not, so the busy laptop does not explain lkts3. Round 1 is a lab
+  fault, not a link result; it is rerun as lkoc4/lklc4 once the laptop is
+  quiet (run_camp_quiet.sh). Two further facts in the data: (a) in
   round 1 the rate reaching Alice in both LiveKit calls fell to 450-575
   kbit/s at 60-80 s, and in U1 also at 110-160 s, but U0 had no freeze
   of 1 s or more at 60-80 s, so a dip does not by itself mean a freeze;
