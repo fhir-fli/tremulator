@@ -264,6 +264,7 @@ Future<void> _run(
   final sendGuard = guarded ? VideoGuard() : null;
   final viewGuard = guarded ? VideoGuard() : null;
   RemoteTrackPublication? remoteVideo;
+  Timer? holdTimer;
   final listener = room.createListener()
     ..on<ParticipantConnectedEvent>((e) {
       log({'event': 'participant-joined', 'who': e.participant.identity});
@@ -286,6 +287,24 @@ Future<void> _run(
         remoteVideo = e.publication;
         if (!viewGuard.sending) {
           unawaited(e.publication.disable());
+          // The server clears the hold when it binds the track (see
+          // `_reassertHold`), about 0.5 s after subscription, before the
+          // stats timer's first tick (lkh4: bound 0.49 s after `connected`,
+          // Bob's video active at 2.2 s, first stats tick at 3.2 s, 7
+          // frames decoded). Re-send every 200 ms from subscription while
+          // the hold stands, so it is back before Bob's video can come.
+          final pub = e.publication;
+          holdTimer?.cancel();
+          holdTimer = Timer.periodic(const Duration(milliseconds: 200), (
+            timer,
+          ) {
+            if (viewGuard.sending || !identical(remoteVideo, pub)) {
+              timer.cancel();
+              return;
+            }
+            _reassertHold(pub, null, 'timer');
+          });
+          log({'event': 'view-hold-timer', 'every-ms': 200});
         }
       }
       log({
@@ -538,6 +557,7 @@ Future<void> _run(
     why = await ended.future;
   }
   stats.cancel();
+  holdTimer?.cancel();
   callerGoneTimer?.cancel();
   // Read at the end: the offer that carries video is made after publishing
   // returns (LiveKit debounces negotiation), so at `joined` it was not
