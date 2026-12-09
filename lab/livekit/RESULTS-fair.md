@@ -62,7 +62,9 @@ What the logs and captures show:
 Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit
 arm (lkl15-17), three calls each on P3-blocked, the arms alternating call by
 call ([run_tuning.sh](run_tuning.sh), 15:52-16:29 UTC, one image build on
-the first call). Tables: [lkts.md](../e5/results/lkts.md),
+the first call). The app also gained a stream-state log line (logging
+only; its effect not measured), and the baseline ran about 7 hours earlier
+(07:52-09:10 UTC), outside this alternation. Tables: [lkts.md](../e5/results/lkts.md),
 [lktp.md](../e5/results/lktp.md), [lktq.md](../e5/results/lktq.md).
 Settings acted, per call ([tuning_check.txt](tuning_check.txt)):
 
@@ -79,31 +81,37 @@ Settings acted, per call ([tuning_check.txt](tuning_check.txt)):
 | Measure (P3) | LiveKit lkl15-17 | S | P | Q | Ours lko15-17 |
 |---|---|---|---|---|---|
 | Alice frozen s/min, per call | 58.97, 58.91, 59.28 | 10.96, 9.32, 58.53 | 57.29, 59.04, 47.47 | **4.82, 4.14, 4.63** | 6.01, 5.65, 5.78 |
-| WhatsApp same length | 7.03 | 7.03 | 7.02-7.03 | 6.97-7.03 | 6.98 |
+| WhatsApp same length | 7.03 | 7.02-7.03 | 7.02-7.03 | 6.97-7.03 | 6.98 |
 | Verdict | fail 0/3 | fail (2 of 3 under 11, none under 7.03) | fail 0/3 | **pass 3/3** | pass 3/3 |
 | Bob frozen s/min (median) | 58.69 | 57.52 | 59.74 | 10.83 | 5.94 |
 | Voice ms (median) | 413 | 513 | 465 (one call 7,192) | 419 | 449 |
 | Clicks heard of 17 | 15, 14, 14 | 15, 15, 15 | 14, 15, 15 | 16, 15, 15 | 15, 15, 15 |
-| Busiest 10 s arriving at Alice, kbit/s | 2,267-2,731 | 664-692 | 1,418-2,714 | 228-243 | 961-975 |
-| Picture Alice got: width px, frames/s (median of 1 s samples) | 1280, 12-15 | 640, 19 (lkts1-2) | 1280, 16 (lktp3) | **320 (lktq3 240), 15** | 480-960, 27-28 |
+| Busiest 10 s arriving at Alice, kbit/s | 2,267-2,731 | 664-692 | 1,418-2,714 | 242-243 | 961-975 |
+| Picture Alice got while frames were decoded: width px, frames/s (median) | 1280, 11-15, in only 2-3 s per call | 640, 19 (lkts1-2) | 640 (lktp3; 480-1280; frames in 50 of 173 s), 15 | **320 (lktq3 240), 15** | 480-960, 27-28 |
 
 What it shows:
 
 - **Q passes P3**, and was the only arm to. Bob's picture reached Alice
   at 240-320 px wide and 15 frames/s; ours at 480-960 px and 27-28 frames/s.
-  It held because nothing overfilled her link: 130-164 kbit/s in the first
-  10 s and 216-243 after, against the baseline's 1.2-2.7 Mbit/s burst. Her
+  Nothing overfilled her link: 130-164 kbit/s in the first 10 s and
+  216-243 after, against the baseline's busiest 10 s of 2.27-2.73 Mbit/s.
+  The frozen-picture detector does see freezes in a picture this small: a
+  10 s held frame planted in lktq1's recording was found as 10.0 s
+  ([freeze_plant_check.txt](freeze_plant_check.txt)). Her
   guards turned video on at 13.2-13.4 s and never off. Her own video then
   went out at 715-966 kbit/s, so Bob's frozen time fell too (10.83).
   The cap was LOW for the whole call: a cap that rises later was not tried.
-- **S halves the start burst** (664-692 kbit/s) and kept Bob's video on
+- **S cut the busiest 10 s to about a quarter** (664-692 against
+  2,267-2,731 kbit/s); in lkts1-2 that rate then kept arriving all call. It kept Bob's video on
   for Alice in 2 of 3 calls (lkts1, lkts2, at 640 px, 19 frames/s, about
   546-630 kbit/s arriving), but still over WhatsApp's 7.03. In lkts3 her
   guard stopped it at 22.2 s.
-- **P changed nothing measurable**: no pause was ever sent. In lktp3, from
-  about 50 s on, 1.2-1.7 Mbit/s arrived at Alice (60 s from 100 s: video
-  1,080 kbit/s plus its resends 357) after her guard had asked at 9.2 s
-  not to receive Bob's video; why it still came: not measured. lktp2 had
+- **P changed nothing measurable**: no pause was ever sent. In lktp3 Bob's
+  video kept arriving after Alice's guard had asked at 9.2 s not to receive
+  it: about 470 kbit/s of video from 20 to 50 s (decoded at 640 px from 24
+  to 59 s, hence lktp3's 47.47), then 1.2-1.7 Mbit/s from about 60 s on
+  (100-160 s: video 1,080 kbit/s plus its resends 357). Why it still came:
+  not measured. lktp2 had
   the only reconnect (3 log lines).
 - Not tried: S and Q together, and a cap of MEDIUM.
 
