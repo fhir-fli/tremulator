@@ -7,8 +7,18 @@
 //   callee, once in the room with its media published), `signal-received`
 //   (the callee, when the caller joins), `connected` (either, when the
 //   other's sound is subscribed), `stats` (inbound-rtp per remote track,
-//   every second), `call-ended` (the caller as it leaves; the callee when
-//   the caller has left), `done`.
+//   every second), `call-ended` (the caller as it leaves; the callee on
+//   the caller's hang-up message), `done`.
+//
+// A participant leaving the room is not a hang-up: LiveKit drops and
+// rejoins a participant whose connection fails (lkl1 P2-blocked,
+// 2026-12-08: the server closed Alice with PEER_CONNECTION_DISCONNECTED
+// 50 s in, and this app, then ending on any leave, hung up a call the SDK
+// was about to rebuild). The caller hangs up with a reliable data message
+// `hangup`, as our app sends its hang-up through the mailbox; the callee
+// also ends if the caller has been out of the room for [_callerGone]
+// (the lab's own bound, so a lost hang-up cannot hold the callee), or
+// when the SDK gives up (RoomDisconnectedEvent). Reconnects are logged.
 //
 // The room's encryption is LiveKit's own end-to-end frame encryption with a
 // shared key (`--key`), as its Flutter README and E2EEOptions.sharedKey
@@ -22,6 +32,10 @@ import 'package:args/args.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+
+/// How long the callee waits for a caller who has left the room to come
+/// back before ending the call (lab bound, not LiveKit's).
+const _callerGone = Duration(seconds: 60);
 
 void main(List<String> argv) {
   WidgetsFlutterBinding.ensureInitialized();
@@ -139,6 +153,7 @@ Future<void> _run(
   final connected = Completer<void>();
   final callerJoined = Completer<void>();
   final ended = Completer<String>();
+  Timer? callerGoneTimer;
   final remoteTracks = <Track>[];
   final listener = room.createListener()
     ..on<ParticipantConnectedEvent>((e) {
@@ -176,10 +191,27 @@ Future<void> _run(
     })
     ..on<ParticipantDisconnectedEvent>((e) {
       log({'event': 'participant-left', 'who': e.participant.identity});
-      if (!ended.isCompleted) {
+      if (!caller) {
+        callerGoneTimer?.cancel();
+        callerGoneTimer = Timer(_callerGone, () {
+          if (!ended.isCompleted) {
+            ended.complete('caller-gone');
+          }
+        });
+      }
+    })
+    ..on<DataReceivedEvent>((e) {
+      if (e.topic == 'hangup' && !ended.isCompleted) {
+        log({'event': 'hangup-received'});
         ended.complete('remote-hung-up');
       }
     })
+    ..on<RoomReconnectingEvent>((_) => log({'event': 'reconnecting'}))
+    ..on<RoomResumingEvent>((_) => log({'event': 'resuming'}))
+    ..on<RoomAttemptReconnectEvent>(
+      (e) => log({'event': 'reconnect-attempt', 'attempt': e.attempt}),
+    )
+    ..on<RoomReconnectedEvent>((_) => log({'event': 'reconnected'}))
     ..on<RoomDisconnectedEvent>((e) {
       log({'event': 'room-disconnected', 'reason': '${e.reason}'});
       if (!ended.isCompleted) {
@@ -191,11 +223,19 @@ Future<void> _run(
     log({'event': 'call-started', 'peer': o['peer']});
   }
   await room.connect(o['url'] as String, o['token'] as String);
+  // A track that fails to publish is logged and the call goes on without
+  // it, as a calling app would (lkl1 P1-blocked, 2026-12-08: the video
+  // track's publish timed out at 50 kbit/s and this app, then ending on
+  // it, dropped the call before Bob was heard).
   for (final t in tracks) {
-    if (t is LocalAudioTrack) {
-      await room.localParticipant!.publishAudioTrack(t);
-    } else if (t is LocalVideoTrack) {
-      await room.localParticipant!.publishVideoTrack(t);
+    try {
+      if (t is LocalAudioTrack) {
+        await room.localParticipant!.publishAudioTrack(t);
+      } else if (t is LocalVideoTrack) {
+        await room.localParticipant!.publishVideoTrack(t);
+      }
+    } catch (e) {
+      log({'event': 'publish-failed', 'kind': t.kind.name, 'error': '$e'});
     }
   }
   log({
@@ -244,7 +284,17 @@ Future<void> _run(
     why = await ended.future;
   }
   stats.cancel();
+  callerGoneTimer?.cancel();
   if (caller) {
+    try {
+      await room.localParticipant?.publishData(
+        utf8.encode('hangup'),
+        reliable: true,
+        topic: 'hangup',
+      );
+    } catch (e) {
+      log({'event': 'hangup-send-failed', 'error': '$e'});
+    }
     await room.disconnect();
   }
   log({'event': 'call-ended', 'why': why});

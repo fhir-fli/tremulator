@@ -883,6 +883,11 @@ def run_profile(name):
     # call (4 of 6 video profiles lost).
     for c in (alice, bob):
         dx(c, "sh", "-c", "pkill -x ffplay; true")
+    # And the click and speech players: lkl1 P2-blocked ended 40 s into a
+    # 180 s call, its click track played on into P3-blocked's microphone,
+    # and P3's sent recording read as two interleaved click tracks.
+    for c in (alice, bob):
+        dx(c, "sh", "-c", "pkill -x paplay; true")
     for c in (alice, bob):
         for _ in range(60):
             if dx(c, "pgrep", "-x", "ffmpeg", timeout=10).returncode != 0:
