@@ -348,7 +348,6 @@ Future<void> _run(
     log({
       'event': 'joined',
       'published': published,
-      'start-bitrate': await _startBitrate(room),
     });
   }());
   // The callee is ready once in the room. The eavesdropper joins a call
@@ -461,6 +460,10 @@ Future<void> _run(
   }
   stats.cancel();
   callerGoneTimer?.cancel();
+  // Read at the end: the offer that carries video is made after publishing
+  // returns (LiveKit debounces negotiation), so at `joined` it was not
+  // there yet (ftchk-l-with: none found).
+  log({'event': 'start-bitrate', 'kbps': await _startBitrate(room)});
   if (caller) {
     // The hang-up message gets 2 s: a reliable send waits while the SDK
     // is reconnecting, and lkl2 P2-blocked's call, due to end at 182.5 s,
