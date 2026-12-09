@@ -223,33 +223,58 @@ Future<void> _run(
     log({'event': 'call-started', 'peer': o['peer']});
   }
   await room.connect(o['url'] as String, o['token'] as String);
-  // A track that fails to publish is logged and the call goes on without
-  // it, as a calling app would (lkl1 P1-blocked, 2026-12-08: the video
-  // track's publish timed out at 50 kbit/s and this app, then ending on
-  // it, dropped the call before Bob was heard).
-  for (final t in tracks) {
-    try {
-      if (t is LocalAudioTrack) {
-        await room.localParticipant!.publishAudioTrack(t);
-      } else if (t is LocalVideoTrack) {
-        await room.localParticipant!.publishVideoTrack(t);
+  // Publishing runs beside the call, not before it. `connected` is when
+  // the other side's sound arrives, as our app's `connected` is when its
+  // media path is up; until 2026-12-08 this app published first, so a
+  // publish that timed out (about 10 s each) delayed `connected`, the
+  // clicks and the caller's 180 s timer (review of lkl1-3: Bob's sound
+  // reached Alice at 3.1 s, `connected` logged at 18.0 s). A track that
+  // fails to publish is logged and the call goes on without it, as a
+  // calling app would (lkl1 P1-blocked's video publish timed out at
+  // 50 kbit/s).
+  unawaited(() async {
+    for (final t in tracks) {
+      try {
+        if (t is LocalAudioTrack) {
+          await room.localParticipant!.publishAudioTrack(t);
+        } else if (t is LocalVideoTrack) {
+          await room.localParticipant!.publishVideoTrack(t);
+        }
+      } catch (e) {
+        log({'event': 'publish-failed', 'kind': t.kind.name, 'error': '$e'});
       }
-    } catch (e) {
-      log({'event': 'publish-failed', 'kind': t.kind.name, 'error': '$e'});
     }
-  }
-  log({
-    'event': 'joined',
-    'published': [for (final t in tracks) t.kind.name],
-  });
-  // The eavesdropper joins a call already under way: no one joins after it.
+    log({
+      'event': 'joined',
+      'published': [for (final t in tracks) t.kind.name],
+    });
+  }());
+  // The callee is ready once in the room. The eavesdropper joins a call
+  // already under way: no one joins after it.
   if (!caller && !listenOnly) {
     log({'event': 'waiting-for-call'});
-    await callerJoined.future;
-    log({'event': 'signal-received'});
+    unawaited(
+      callerJoined.future.then((_) => log({'event': 'signal-received'})),
+    );
   }
-  await connected.future;
-  log({'event': 'connected', 'route': 'livekit-server'});
+  // The callee does not wait on `connected` to watch for the end: lkl3
+  // P1-blocked's Bob never heard Alice (her audio did not publish), sat
+  // at that wait, and his caller-gone timer completed `ended` with no one
+  // waiting on it until he heard the next call's Alice 13 min later.
+  unawaited(
+    connected.future.then(
+      (_) => log({'event': 'connected', 'route': 'livekit-server'}),
+    ),
+  );
+  if (caller || listenOnly) {
+    final first = await Future.any([
+      connected.future.then((_) => ''),
+      ended.future,
+    ]);
+    if (first.isNotEmpty) {
+      log({'event': 'never-connected', 'why': first});
+    }
+  }
 
   final every = Duration(milliseconds: int.parse(o['stats-ms'] as String));
   final stats = Timer.periodic(every, (_) async {
@@ -286,12 +311,14 @@ Future<void> _run(
   stats.cancel();
   callerGoneTimer?.cancel();
   if (caller) {
+    // The hang-up message gets 2 s: a reliable send waits while the SDK
+    // is reconnecting, and lkl2 P2-blocked's call, due to end at 182.5 s,
+    // ended at 274.5 s, 0.3 s after `reconnected` (review of lkl1-3). The
+    // callee's caller-gone bound covers a message that does not arrive.
     try {
-      await room.localParticipant?.publishData(
-        utf8.encode('hangup'),
-        reliable: true,
-        topic: 'hangup',
-      );
+      await room.localParticipant
+          ?.publishData(utf8.encode('hangup'), reliable: true, topic: 'hangup')
+          .timeout(const Duration(seconds: 2));
     } catch (e) {
       log({'event': 'hangup-send-failed', 'error': '$e'});
     }
