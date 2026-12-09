@@ -427,6 +427,7 @@ Future<void> _run(
   // read failed from Alice's first reconnect on).
   var statsBusy = false;
   var lastDecoded = 0;
+  var holdLogged = false;
   final stats = Timer.periodic(every, (_) async {
     if (statsBusy) {
       return;
@@ -480,13 +481,21 @@ Future<void> _run(
         final view = viewGuard;
         final held = remoteVideo;
         final decoded = _framesDecoded(reports);
-        if (view != null &&
-            !view.sending &&
-            held != null &&
-            decoded != null &&
-            decoded > lastDecoded) {
-          // Frames decoded while the guard holds: the hold was lost.
-          _reassertHold(held, log, 'frames-decoded');
+        if (view != null && !view.sending && held != null) {
+          // Re-send the hold every tick while it stands: the server clears
+          // it when it binds the track, which can come after the
+          // subscription (lkh1: bound 0.46 s after `connected`, Bob's video
+          // arrived 2 s later and 12 frames decoded before re-sends caught
+          // up). Logged when frames decoded under the hold, and once per
+          // hold otherwise.
+          if (decoded != null && decoded > lastDecoded) {
+            _reassertHold(held, log, 'frames-decoded');
+          } else {
+            _reassertHold(held, holdLogged ? null : log, 'tick');
+          }
+          holdLogged = true;
+        } else {
+          holdLogged = false;
         }
         if (decoded != null) {
           lastDecoded = decoded;
@@ -574,11 +583,11 @@ Future<void> _run(
 /// publication's own state, in which the app's disable stands.
 void _reassertHold(
   RemoteTrackPublication publication,
-  _Log log,
+  _Log? log,
   String why,
 ) {
   publication.sendUpdateTrackSettings();
-  log({'event': 'view-hold-reasserted', 'why': why});
+  log?.call({'event': 'view-hold-reasserted', 'why': why});
 }
 
 /// Frames decoded so far on the subscriber's video, or null without one.
