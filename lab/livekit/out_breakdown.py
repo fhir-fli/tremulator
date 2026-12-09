@@ -1,7 +1,7 @@
 """What Alice sends, by RTP payload type, after a given second of the
 capture (g2c-alice_media.pcap): kbit/s of IP+UDP bytes per type, and the
 packet-size spread. RTP header byte 1 low 7 bits = payload type (header is
-clear under SRTP; RTCP 72-76 = 200-204 shown as rtcp).
+clear under SRTP; RTCP 72-79 = 200-207, feedback included, shown as rtcp).
     python3 lab/livekit/out_breakdown.py <call dir> <from s> <to s> [in]
 With "in", what arrives at Alice instead (per SSRC too)."""
 import collections, subprocess, sys
@@ -30,7 +30,7 @@ for t, s, dst, ln, hx in pkts:
     if b0 >> 6 != 2: k = f'non-rtp(first byte {b0})'
     else:
         b1 = int(pl[2:4], 16)
-        k = 'rtcp' if 72 <= (b1 & 0x7f) <= 76 else f'pt{b1 & 0x7f}' + ('+pad' if b0 & 0x20 else '')
+        k = 'rtcp' if 72 <= (b1 & 0x7f) <= 79 else f'pt{b1 & 0x7f}' + ('+pad' if b0 & 0x20 else '')
         if inbound and k != 'rtcp': k += ' ssrc ' + pl[16:24]
     by[k] += ln + 28; n[k] += 1; sizes[k].append(ln)
 for k in sorted(by, key=lambda k: -by[k]):

@@ -33,7 +33,6 @@ Got dependencies!
 12 packages have newer versions incompatible with dependency constraints.
 Try `flutter pub outdated` for more information.
 Building Linux application...                                   
-download: https://github.com/webrtc-sdk/webrtc-build/releases/download/m150.7871.09/libwebrtc-linux-x64-release.zip
 CMake Warning at flutter/ephemeral/.plugin_symlinks/flutter_webrtc/linux/CMakeLists.txt:88 (message):
   flutter_webrtc: libpulse NOT found -- Linux system-audio loopback capture
   disabled (getDisplayMedia({audio:true}) yields no audio track).  Install
@@ -53,4 +52,4 @@ liblivekit_ffi.so: GLIBC_2.28
 libwebrtc.so: GLIBC_2.17
 nm_stub: GLIBC_2.18
 build_app.sh: newest glibc asked for: GLIBC_2.38
-rc=0
+exit 0
