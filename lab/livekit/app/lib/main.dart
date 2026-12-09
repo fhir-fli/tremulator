@@ -69,7 +69,13 @@ void main(List<String> argv) {
     ..addFlag('listen-only', help: 'publish nothing (the eavesdropper)')
     ..addOption('stats-ms', defaultsTo: '1000')
     ..addOption('until-file', help: 'the callee stays until this file exists')
-    ..addMultiOption('webrtc-field-trial', help: 'added to our defaults')
+    // Whole entries: a trial's value holds commas (check_trials.sh's first
+    // LiveKit run split one into three, as our app's option does not).
+    ..addMultiOption(
+      'webrtc-field-trial',
+      help: 'added to our defaults',
+      splitCommas: false,
+    )
     ..addFlag('default-field-trials', defaultsTo: true)
     ..addFlag(
       'video-guard',
@@ -322,12 +328,15 @@ Future<void> _run(
   // calling app would (lkl1 P1-blocked's video publish timed out at
   // 50 kbit/s).
   unawaited(() async {
+    final published = <String>[];
     for (final t in tracks) {
       try {
         if (t is LocalAudioTrack) {
           await room.localParticipant!.publishAudioTrack(t);
+          published.add(t.kind.name);
         } else if (t is LocalVideoTrack) {
           await room.localParticipant!.publishVideoTrack(t);
+          published.add(t.kind.name);
           if (sendGuard != null && !sendGuard.sending) {
             await _sendVideo(t, false, log, 'start-hold');
           }
@@ -338,10 +347,7 @@ Future<void> _run(
     }
     log({
       'event': 'joined',
-      'published': [
-        for (final p in room.localParticipant!.trackPublications.values)
-          p.kind.name,
-      ],
+      'published': published,
       'start-bitrate': await _startBitrate(room),
     });
   }());

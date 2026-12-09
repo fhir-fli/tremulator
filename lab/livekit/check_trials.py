@@ -1,5 +1,5 @@
 """Each phone's sender estimates (availableOutgoingBitrate on the selected
-candidate pair) per run label, for check_trials.sh: min, median, max, and
+candidate pair; for the LiveKit app its publisher connection) per run label, for check_trials.sh: min, median, max, and
 how many were under 4,000,000 bit/s."""
 import json
 import os
@@ -18,6 +18,10 @@ for label in sys.argv[1:]:
                     continue
                 for x in r.get("reports", []):
                     v = x.get("availableOutgoingBitrate")
+                    # LiveKit's app logs both its connections; the sender's
+                    # estimate is the publisher's.
+                    if x.get("pc") not in (None, "publisher"):
+                        continue
                     if x.get("type") == "candidate-pair" and v not in (None, "null"):
                         est.append(float(v))
         out = {"label": label, "who": who, "n": len(est)}
