@@ -19,6 +19,7 @@ screen and speaker are recorded.
                                [--clicks-from alice|bob] [--alice-speech]
                                [--bob-audio-off echoCancellation,...] [--click-lead S]
                                [--webrtc-log info|verbose|warning|error]
+                               [--media livekit [--no-e2ee] [--eavesdrop key|nokey]]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -78,6 +79,19 @@ frozen-video window is Alice placing the call to Alice's hang-up, the window
 WhatsApp's numbers were recomputed over; the connected window is reported
 beside it.
 
+`--media livekit` (docs/LIVEKIT-PLAN.md): the same call through a LiveKit
+server instead of our app's own calls. Both phones run the LiveKit lab app
+(lab/livekit/app, livekit_client 2.15.0) with the same flags, inputs and log
+events; the relay's container runs the pinned livekit-server (1.13.11, the
+release tarball's sha256 checked) where coturn would run, shaped the same.
+Encryption is LiveKit's end-to-end frame encryption with a random shared key
+per call, unless `--no-e2ee`. `--eavesdrop key|nokey`: a third member joins
+from the server's own container, publishing nothing, with the call's key or
+without it, and its speaker is recorded (eve_heard.mkv); the clicks it hears
+are counted against what Bob sent (the encryption check: with no key it must
+hear none; with the key, or with `--no-e2ee`, it must hear them). Our app's
+call options (opus, field trials, video guard) do not apply and are refused.
+
 Do not start a run without Grey's go (docs/GATE1.md).
 """
 import ipaddress
@@ -129,6 +143,34 @@ TURN_PORT = 3478
 
 def argval(flag, default):
     return sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else default
+
+
+# `--media livekit`: LiveKit in place of our app's calls (docs/LIVEKIT-PLAN.md).
+media_kind = argval("--media", "ours")
+if media_kind not in ("ours", "livekit"):
+    raise SystemExit(f"--media {media_kind}: ours or livekit")
+livekit = media_kind == "livekit"
+LK_APP = os.path.join(REPO, "lab", "livekit", "app")
+# Built on Ubuntu 24.04, the phones' release (lab/livekit/build_app.sh).
+LK_BUNDLE = os.path.join(LK_APP, "build-u2404", "bundle")
+LK_CONTEXT = os.path.join(HERE, "build", "livekit-context")
+LK_IMG = "tremulator-g2-livekit:latest"
+# livekit/livekit release v1.13.11 (latest on 2026-12-08); the tarball's
+# sha256 as GitHub lists it for the asset and as downloaded that day.
+LK_VERSION = "1.13.11"
+LK_URL = (f"https://github.com/livekit/livekit/releases/download/v{LK_VERSION}/"
+          f"livekit_{LK_VERSION}_linux_amd64.tar.gz")
+LK_SHA256 = "1e9ee90ca301e1842b2887fc77cb122759756a9c8aeb4334ee91de3325ec43fb"
+LK_TARBALL = os.path.join(HERE, "build", f"livekit_{LK_VERSION}_linux_amd64.tar.gz")
+LK_PORT = 7880
+LK_API_KEY = "lab"
+LK_API_SECRET = "lab-secret-not-for-use-outside-the-lab-0001"  # >= 32 characters
+lk_e2ee = "--no-e2ee" not in sys.argv
+eavesdrop = argval("--eavesdrop", None)
+if eavesdrop not in (None, "key", "nokey"):
+    raise SystemExit(f"--eavesdrop {eavesdrop}: key or nokey")
+if (eavesdrop or "--no-e2ee" in sys.argv) and not livekit:
+    raise SystemExit("--eavesdrop and --no-e2ee need --media livekit")
 
 
 label = argval("--label", time.strftime("calls-%Y%m%d-%H%M"))
@@ -269,6 +311,8 @@ if clicks_from not in ("alice", "bob"):
 alice_speech = "--alice-speech" in sys.argv
 if alice_speech and clicks_from != "bob":
     raise SystemExit("--alice-speech needs --clicks-from bob (speech and clicks on different phones)")
+if eavesdrop and clicks_from != "bob":
+    raise SystemExit("--eavesdrop needs --clicks-from bob (the eavesdropper hears Bob's clicks)")
 # `--bob-audio-off echoCancellation[,noiseSuppression,autoGainControl]`:
 # Bob's app turns that part of his microphone's processing off (W3C Media
 # Capture names; the app's default keeps all on). Only Bob's, so with
@@ -293,6 +337,13 @@ PATTERN = {"alice": "testsrc2=size=1280x720:rate=30",
            "bob": "testsrc2=size=1280x720:rate=30,hue=h=180"}
 VOICE = {"alice": ("alice_sent", "bob_heard"), "bob": ("bob_sent", "alice_heard")}
 turn_pass = " --turn-pass not-the-password" if wrong_relay_password else ""
+if livekit:
+    ours_only = [f for f in ("--browser", "--plant-changed-fingerprint", "--wrong-relay-password",
+                             "--relay-capture", "--lip-drift", "--improve-to", "--tap-video-after")
+                 if f in sys.argv]
+    if opus_args.strip() or ours_only:
+        raise SystemExit(f"--media livekit: our app's call options do not apply "
+                         f"({opus_args.strip()} {' '.join(ours_only)})")
 outroot = os.path.join(HERE, "results", label)
 os.makedirs(outroot, exist_ok=True)
 summary = open(os.path.join(HERE, "results", f"{label}.jsonl"), "a")
@@ -326,6 +377,9 @@ def parse(name):
 
 
 def build():
+    if livekit:
+        build_livekit()
+        return
     sh(["flutter", "build", "linux", "--release"], cwd=APP, check=True, timeout=1800)
     shutil.rmtree(CONTEXT, ignore_errors=True)
     os.makedirs(CONTEXT)
@@ -342,6 +396,90 @@ def build():
        check=True, timeout=1800)
     if browser:
         build_browser()
+
+
+def livekit_server_binary():
+    """The pinned livekit-server, from the release tarball downloaded once
+    and checked against its recorded sha256 every time it is used."""
+    import hashlib
+    import tarfile
+    if not os.path.exists(LK_TARBALL):
+        os.makedirs(os.path.dirname(LK_TARBALL), exist_ok=True)
+        sh(["curl", "-fsSL", "-o", LK_TARBALL + ".part", LK_URL], check=True, timeout=1800)
+        os.replace(LK_TARBALL + ".part", LK_TARBALL)
+    h = hashlib.sha256(open(LK_TARBALL, "rb").read()).hexdigest()
+    if h != LK_SHA256:
+        raise RuntimeError(f"{LK_TARBALL}: sha256 {h}, expected {LK_SHA256}")
+    out = os.path.join(LK_CONTEXT, "livekit-server")
+    with tarfile.open(LK_TARBALL) as t:
+        member = t.getmember("livekit-server")
+        with t.extractfile(member) as src, open(out, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    os.chmod(out, 0o755)
+
+
+def build_livekit():
+    """The LiveKit lab app and its image, on top of the phone image, which
+    must already be built from this tree (an arm O call builds it)."""
+    if sh(["docker", "image", "inspect", PHONE_IMG]).returncode != 0:
+        raise SystemExit(f"{PHONE_IMG} is missing: run one call of ours first (it builds it)")
+    sh(["bash", os.path.join(REPO, "lab", "livekit", "build_app.sh")], check=True, timeout=3600)
+    shutil.rmtree(LK_CONTEXT, ignore_errors=True)
+    os.makedirs(LK_CONTEXT)
+    shutil.copytree(LK_BUNDLE, os.path.join(LK_CONTEXT, "bundle"))
+    shutil.copy(os.path.join(os.path.dirname(LK_BUNDLE), "nm_stub"), LK_CONTEXT)
+    for f in ("lk_phone.sh", "lab-system-bus.conf"):
+        shutil.copy(os.path.join(REPO, "lab", "livekit", f), LK_CONTEXT)
+    livekit_server_binary()
+    sh(["docker", "build", "-t", LK_IMG, "-f", os.path.join(REPO, "lab", "livekit", "Dockerfile.livekit"),
+        LK_CONTEXT], check=True, timeout=1800)
+
+
+def lk_token(identity):
+    """A LiveKit join token (an HS256 JSON Web Token, RFC 7519) for room
+    "lab", signed with the lab's key, valid for a day."""
+    import base64
+    import hashlib
+    import hmac
+    def b64(b):
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    now = int(time.time())
+    head = {"alg": "HS256", "typ": "JWT"}
+    claims = {"iss": LK_API_KEY, "sub": identity, "name": identity, "nbf": now - 60,
+              "exp": now + 86400,
+              "video": {"room": "lab", "roomJoin": True, "canPublish": True, "canSubscribe": True}}
+    signing = f"{b64(json.dumps(head).encode())}.{b64(json.dumps(claims).encode())}"
+    sig = hmac.new(LK_API_SECRET.encode(), signing.encode(), hashlib.sha256).digest()
+    return f"{signing}.{b64(sig)}"
+
+
+def start_livekit(turn, d, host_d):
+    """A fresh livekit-server for the profile in the relay's container: its
+    own address as the node's, UDP media on 50000-50999, the lab's key; its
+    log in the profile's directory. Everything else is LiveKit's default."""
+    ip = ip_of(turn)
+    os.makedirs(host_d, exist_ok=True)
+    with open(os.path.join(host_d, "livekit.yaml"), "w") as f:
+        f.write(f"port: {LK_PORT}\n"
+                f"rtc:\n  tcp_port: 7881\n  port_range_start: 50000\n  port_range_end: 50999\n"
+                f"  use_external_ip: false\n  node_ip: {ip}\n"
+                f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
+                f"logging:\n  level: info\n")
+    sh(["docker", "exec", "-d", turn, "sh", "-c",
+        f"livekit-server --config {d}/livekit.yaml > {d}/livekit.log 2>&1 & echo $! > {d}/livekit.pid"])
+    for _ in range(30):
+        if dx(turn, "sh", "-c", f"ss -ltn | grep -q ':{LK_PORT} '", timeout=10).returncode == 0:
+            return f"ws://{ip}:{LK_PORT}"
+        time.sleep(1)
+    raise RuntimeError(f"livekit-server on {turn} never listened: "
+                       f"{dx(turn, 'tail', '-5', f'{d}/livekit.log').stdout}")
+
+
+def stop_livekit(turn, d, host_d):
+    dx(turn, "sh", "-c", f"kill -INT $(cat {d}/livekit.pid); sleep 2; kill -KILL $(cat {d}/livekit.pid) 2>/dev/null; true")
+    p = os.path.join(host_d, "livekit.log")
+    text = open(p, errors="replace").read() if os.path.exists(p) else ""
+    return {"livekit_version": LK_VERSION, "livekit_log_lines": text.count("\n")}
 
 
 def chrome_zip():
@@ -402,13 +540,18 @@ def setup(internals):
         sh(["docker", "run", "-d", "--rm", "--name", srv, "--network", net, "--cap-add", "NET_ADMIN",
             "-v", f"{outroot}:/out", SRV_IMG], check=True)
         # The relay is the phone image (it carries coturn) with no screen.
+        # With LiveKit it is the LiveKit image and runs livekit-server; with
+        # an eavesdropper it also gets its screen and sound card.
+        relay_img = LK_IMG if livekit else PHONE_IMG
+        relay_cmd = [] if eavesdrop else ["sleep", "infinity"]
         sh(["docker", "run", "-d", "--rm", "--name", turn, "--network", net, "--cap-add", "NET_ADMIN",
-            "-v", f"{outroot}:/out", PHONE_IMG, "sleep", "infinity"], check=True)
+            "-v", f"{outroot}:/out", relay_img, *relay_cmd], check=True)
         for c, who in ((alice, "alice"), (bob, "bob")):
             sh(["docker", "run", "-d", "--rm", "--name", c, "--network", net, "--cap-add", "NET_ADMIN",
                 *(["-e", f"SCREEN={SPLIT_SCREEN}"] if split else []),
-                "-v", f"{outroot}:/out", BROWSER_IMG if browser == who else PHONE_IMG], check=True)
-        for c in (alice, bob):
+                "-v", f"{outroot}:/out",
+                BROWSER_IMG if browser == who else LK_IMG if livekit else PHONE_IMG], check=True)
+        for c in (alice, bob, *((turn,) if eavesdrop else ())):
             for _ in range(60):
                 if dx(c, "test", "-e", "/tmp/phone-ready", timeout=10).returncode == 0:
                     break
@@ -549,7 +692,11 @@ def run_profile(name):
     media_capture((alice, bob), d)
     srv_port = start_server(srv, name, port)
     url = f"http://{ip_of(srv)}:{srv_port}"
-    relay = start_relay(turn, d, internal)
+    if livekit:
+        relay = start_livekit(turn, d, host_d)
+        lk_key = __import__("secrets").token_urlsafe(32) if lk_e2ee else None
+    else:
+        relay = start_relay(turn, d, internal)
     if relay_capture:
         capture_start(turn, d, "relay", "udp")
     stop = f"{d}/alice.done"
@@ -562,9 +709,12 @@ def run_profile(name):
         start_pattern(bob, "bob")
     bob_video_args = "--video --video-window pattern-bob " if bob_video else ""
 
+    bob_cmd = (f"{lk_cmd('bob', d, relay, lk_key)} {bob_video_args}--audio {bob_audio_args}"
+               f"--until-file {stop}" if livekit else
+               f"{app_cmd('bob', d)} --lab --server {url} --name bob --state /tmp/state --out {d}/bob.jsonl "
+               f"{bob_video_args}--audio {bob_audio_args}{opus_args}--turn '{relay}'{turn_pass} --until-file {stop}")
     sh(["docker", "exec", "-d", bob, "sh", "-c",
-        f"{app_cmd('bob', d)} --lab --server {url} --name bob --state /tmp/state --out {d}/bob.jsonl "
-        f"{bob_video_args}--audio {bob_audio_args}{opus_args}--turn '{relay}'{turn_pass} --until-file {stop} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
+        f"{bob_cmd} > {d}/bob.stdout 2>&1; echo $? > {d}/bob.exit"])
     if not wait_for(bob, f"{d}/bob.jsonl", "waiting-for-call", 90):
         # P0 is the known negative: Bob cannot reach the server, so no call
         # can be placed. That is a result, logged; calls8 raised here and
@@ -573,10 +723,12 @@ def run_profile(name):
         # ended by hand at 57 s), so what her app does with it is measured:
         # how long until it gives up, how it ends, and that it exits (E5).
         t0 = time.time()
+        alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob --audio --call-s {call_s}"
+                     if livekit else
+                     f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
+                     f"--peer bob --audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s}")
         sh(["docker", "exec", "-d", alice, "sh", "-c",
-            f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
-            f"--peer bob --audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s} "
-            f"> {d}/alice.stdout 2>&1; echo $? > {d}/alice.exit"])
+            f"{alice_cmd} > {d}/alice.stdout 2>&1; echo $? > {d}/alice.exit"])
         for _ in range(call_s + 240):
             if dx(alice, "test", "-e", f"{d}/alice.exit", timeout=10).returncode == 0:
                 break
@@ -589,7 +741,7 @@ def run_profile(name):
             for line in sh(["python3", "-I", SUMMARY, alice_log]).stdout.splitlines():
                 alice_summary = {k: v for k, v in json.loads(line).items() if k != "log"}
         stop_server(srv, name, port)
-        relay_facts = stop_relay(turn, d, host_d)
+        relay_facts = stop_livekit(turn, d, host_d) if livekit else stop_relay(turn, d, host_d)
         media_stop((alice, bob), d)
         clear_shaping(nodes)
         unblock_direct(alice, bob)
@@ -634,6 +786,8 @@ def run_profile(name):
     for c, who in ((alice, "alice"), (bob, "bob")):
         for kind, source in (("sent", "mic.monitor"), ("heard", "speaker.monitor")):
             sh(["docker", "exec", "-d", c, "sh", "-c", record_cmd(source, f"{d}/{who}_{kind}", rec_s)])
+    if eavesdrop:
+        sh(["docker", "exec", "-d", turn, "sh", "-c", record_cmd("speaker.monitor", f"{d}/eve_heard", rec_s)])
     if lip:
         for c, who in ((bob, "bob"), (alice, "alice")):
             sh(["docker", "exec", "-d", c, "sh", "-c", grab_cmd(f"{d}/{who}", rec_s)])
@@ -654,10 +808,12 @@ def run_profile(name):
         cut_links_on((alice, bob), d, seconds, f"{d}/{who}.jsonl", event)
     alice_video_args = ("--video --video-window pattern-alice " if split else "--video ") if alice_video else ""
     t0 = time.time()
+    alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob {alice_video_args}--audio --call-s {call_s}"
+                 if livekit else
+                 f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
+                 f"--peer bob {alice_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s}")
     sh(["docker", "exec", "-d", alice, "sh", "-c",
-        f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
-        f"--peer bob {alice_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s} "
-        f"> {d}/alice.stdout 2>&1; echo $? > {d}/alice.exit"])
+        f"{alice_cmd} > {d}/alice.stdout 2>&1; echo $? > {d}/alice.exit"])
     # calls6 `none`: the raise ran, yet her app window ended on top and both
     # screens were grey all call. The raise is now repeated until the stack
     # itself shows the pattern above her window, and the stack is read again
@@ -679,6 +835,13 @@ def run_profile(name):
         layout = None
         if not on_top_at_connect:
             raise_pattern(alice, 8)
+    if clicked and eavesdrop:
+        # The eavesdropper joins once the call is up: the server's own
+        # container, publishing nothing, with the call's key or without.
+        eve_key = lk_key if eavesdrop == "key" else None
+        sh(["docker", "exec", "-d", turn, "sh", "-c",
+            f"{lk_cmd('eve', d, relay, eve_key)} --listen-only --until-file {stop} "
+            f"> {d}/eve.stdout 2>&1; echo $? > {d}/eve.exit"])
     if clicked and base in CUTS:
         cut_links((alice, bob), d, CUTS[base])
     if clicked and improve_to is not None:
@@ -713,7 +876,7 @@ def run_profile(name):
     # recording's end. rec_s is only a cap.
     bob_ended = wait_for(bob, f"{d}/bob.jsonl", '"event": *"call-ended"', 300)
     time.sleep(5)
-    for c in (alice, bob):
+    for c in (alice, bob, *((turn,) if eavesdrop else ())):
         dx(c, "sh", "-c", "pkill -INT -x ffmpeg; true")
     # Both phones' patterns: e5mp1 left Bob's running into the next
     # profile, his app found two windows titled pattern-bob and refused to
@@ -730,8 +893,13 @@ def run_profile(name):
         if dx(bob, "test", "-e", f"{d}/bob.exit", timeout=10).returncode == 0:
             break
         time.sleep(1)
+    if eavesdrop:
+        for _ in range(60):
+            if dx(turn, "test", "-e", f"{d}/eve.exit", timeout=10).returncode == 0:
+                break
+            time.sleep(1)
     stop_server(srv, name, port)
-    relay_facts = stop_relay(turn, d, host_d)
+    relay_facts = stop_livekit(turn, d, host_d) if livekit else stop_relay(turn, d, host_d)
     if relay_capture:
         capture_stop(turn, d, "relay")
         relay_facts.update(relay_control(turn, alice, d, host_d))
@@ -747,7 +915,8 @@ def run_profile(name):
         if os.path.exists(os.path.join(host_d, track)):
             os.remove(os.path.join(host_d, track))
 
-    rec = {"profile": name, "browser": browser, "planted_changed_fingerprint": planted,
+    rec = {"profile": name, "media": media_kind, "livekit_e2ee": lk_e2ee if livekit else None,
+           "eavesdrop": eavesdrop, "browser": browser, "planted_changed_fingerprint": planted,
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
            "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": True, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
            "pattern_on_top_at_connect": on_top_at_connect,
@@ -771,6 +940,9 @@ def run_profile(name):
         rec["pattern_bob"] = recording_facts(host_d, "bob", split, "pattern")
         rec["pattern_alice"] = recording_facts(host_d, "alice", split, "pattern")
     rec["voice"] = voice_facts(host_d, speech, clicks_from)
+    if eavesdrop:
+        rec["eve_exit"] = read(turn, f"{d}/eve.exit")
+        rec["eve_voice"] = eve_voice_facts(host_d)
     if base in CUTS:
         rec["cut"] = cut_facts(host_d, CUTS[base])
     if improve_to is not None:
@@ -784,6 +956,23 @@ def run_profile(name):
     rec.update(fingerprint_hunt(host_d))
     rec["outside_pkts"] = outside_packets(host_d, (alice, bob))
     log(rec)
+
+
+def lk_cmd(who, d, url, key):
+    """The LiveKit lab app's start, up to the call's own flags."""
+    return (f"/app/tremulator --lab --url {url} --token {lk_token(who)} --name {who} "
+            f"--out {d}/{who}.jsonl" + (f" --key {key}" if key else ""))
+
+
+def eve_voice_facts(host_d):
+    """The clicks Bob sent, as the eavesdropper's speaker heard them."""
+    sent, heard = (os.path.join(host_d, f) for f in ("bob_sent.mkv", "eve_heard.mkv"))
+    if not (os.path.exists(sent) and os.path.exists(heard)):
+        return {"missing": [os.path.basename(p) for p in (sent, heard) if not os.path.exists(p)]}
+    try:
+        return voice_delay(sent, heard, os.path.join(host_d, "eve_voice_delay.jsonl"), speech)
+    except RuntimeError as e:
+        return {"error": str(e)[:500]}
 
 
 def last_lines(path, n):

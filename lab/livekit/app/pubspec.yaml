@@ -1,0 +1,26 @@
+name: tremulator_livekit_lab
+description: >-
+  The lab's LiveKit phone: one call through a LiveKit server with the same
+  command line, inputs and log events as the tremulator app's lab mode, so
+  lab/gate2/calls.py can measure LiveKit's calls the way it measures ours
+  (docs/LIVEKIT-PLAN.md). Not shipped.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  args: ^2.7.0
+  flutter:
+    sdk: flutter
+  flutter_webrtc: 1.7.0
+  livekit_client: 2.15.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^10.0.0
+
+flutter:
+  uses-material-design: false

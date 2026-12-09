@@ -1,0 +1,11 @@
+name: nm_stub
+description: >-
+  A stand-in for NetworkManager on the lab phones' system D-Bus, reporting a
+  full wired connection, so the LiveKit Flutter SDK's connectivity check
+  (connectivity_plus on Linux reads NetworkManager) passes in a container
+  that has no NetworkManager. Lab only.
+publish_to: none
+environment:
+  sdk: ^3.10.0
+dependencies:
+  dbus: 0.8.1

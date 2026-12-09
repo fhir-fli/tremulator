@@ -1,0 +1,16 @@
+# The lab's LiveKit phone and server (docs/LIVEKIT-PLAN.md): the calls lab's
+# phone image (Dockerfile.calls, so the same Ubuntu, libraries, screen,
+# sound card, ffmpeg and tc), with the LiveKit lab app in place of the
+# tremulator app at /app, the pinned livekit-server binary (run in the
+# relay's container where the relay would be), and nm_stub on a system
+# D-Bus of its own (lk_phone.sh).
+# Build context: a staging directory calls.py fills (bundle/, livekit-server,
+# nm_stub, lab-system-bus.conf, lk_phone.sh).
+FROM tremulator-g2-calls:latest
+USER root
+RUN rm -rf /app && mkdir -p /run/dbus && chown ubuntu:ubuntu /run/dbus
+COPY bundle /app
+COPY livekit-server nm_stub lk_phone.sh /usr/local/bin/
+COPY lab-system-bus.conf /etc/lab-system-bus.conf
+USER ubuntu
+CMD ["/usr/local/bin/lk_phone.sh"]
