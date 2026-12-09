@@ -35,8 +35,12 @@ LiveKit call (image 07:57 UTC). Tables:
 What the logs and captures show:
 
 - The video stop now holds: every `setParameters` in lkl15-17 returned
-  true, and after the stop Alice sent 66-70 kbit/s per 10 s on P3 (sound
-  only; [rate_at_alice_fair2_p3.txt](rate_at_alice_fair2_p3.txt)).
+  true. A reconnect turns the layers back on for about a second (lkl17 P3:
+  all three active at 09:06:24.57, q 168 to 184 frames, h 0 to 21; reset
+  at 09:06:24.59). From about 20 s after the stop Alice sent 66-70 kbit/s
+  per 10 s on P3, sound only; in the first 20 s 81-182 kbit/s, part of it
+  200-1,000-byte packets that are not encoded video (what they are: not
+  measured; [rate_at_alice_fair2_p3.txt](rate_at_alice_fair2_p3.txt)).
 - **P1**: Alice's connection to the server began reconnecting 7 s after
   connecting (lkl15 07:57:32 connected, 07:57:39.9 first attempt); her video
   publish failed 6 s into that (07:57:46), so not at the publish timeout
@@ -45,11 +49,12 @@ What the logs and captures show:
 - **P2**: 20-22 reconnect attempts per call, 2-3 recovered. Clicks 0-1 of
   17 here against 14 of 17 in the one lkl13 call with the same timeouts:
   the spread is wide and the cause is not measured.
-- **P3**: no reconnects, sound as good as ours. The server's burst is still
-  there in all three: Bob's video at 2.27, 2.50 and 2.73 Mbit/s in the
-  busiest 10 s bucket from capture start, into Alice's 1 Mbit/s link; ours
-  never passed 975 kbit/s. The round trip went to 4.9-8.5 s and the guards
-  stopped video. In lkl16 Alice's send guard never allowed video (5.4 s
+- **P3**: one reconnect in lkl15 and lkl17 (recovered in 7-10 s), none in
+  lkl16; sound as good as ours. The burst is still there in all three:
+  2.27, 2.50 and 2.73 Mbit/s of everything arriving at Alice (all UDP, so
+  sound and any padding included) in the busiest 10 s bucket from capture
+  start, into her 1 Mbit/s link; ours never passed 975 kbit/s. The guards
+  stopped video at round trips of 2.9-8.5 s. In lkl16 Alice's send guard never allowed video (5.4 s
   round trip at the end of its start hold).
 
 ## First run (lko7-9, lkl7-9): superseded
@@ -139,8 +144,9 @@ on Alice's link.
   layer), and libwebrtc refused it every time (lkl13 P3: 169 of 169
   `set-ok: false`). It now sends only each layer's `active`; while the guard
   has video off it re-sends that each second if the stats show a layer
-  active (`video-kept-off`). lkl14 P3: every set accepted, layers
-  inactive from the stop on, Alice sending about 68 kbit/s. That
+  active (`video-kept-off`). lkl14 P3: every set accepted; layers inactive
+  after the stop except briefly after a reconnect (0 frames encoded);
+  Alice sending about 68 kbit/s. That
   setParameters refusal also hits LiveKit's own layer switching, which
   sends the held parameters the same way; how often: not measured.
 
