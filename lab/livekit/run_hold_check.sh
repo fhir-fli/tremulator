@@ -11,7 +11,11 @@
 # (view-hold-reasserted), and no frames decode while the hold stands
 # (view_hold_check.py: held decoding under 3 s, first frame after release).
 #
-#     bash lab/livekit/run_hold_check.sh   (log: lab/livekit/run_hold_check.log)
+# lkh1-3 (first fix, re-send on stream-active / frames decoded): server
+# bound 0.46 s after connect, 12 frames still decoded, start freeze 5.4-5.6
+# s: not held. lkh4-6: the app re-sends the hold every second it stands.
+#
+#     bash lab/livekit/run_hold_check.sh [n n n]   (default 1 2 3; log: run_hold_check.log)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/../.."
@@ -20,7 +24,7 @@ M="$M --lk-subscribe-quality low --lk-log-level debug"
 PROF=P3-blocked
 code=0
 build=""
-for n in 1 2 3; do
+for n in ${*:-1 2 3}; do
   label=lkh$n
   r=lab/gate2/results/$label/$PROF
   [ -e "$r" ] && mv "$r" "$r-incomplete-$(date +%Y%m%d%H%M%S)"
@@ -30,6 +34,6 @@ for n in 1 2 3; do
   echo "  server bind-enable lines: $(grep -c 'enabling subscriber track settings on bind' "$r/livekit.log")"
 done
 python3 lab/livekit/view_hold_check.py > lab/livekit/view_hold_check.txt || code=$?
-grep '^lkh' lab/livekit/view_hold_check.txt
+for n in ${*:-1 2 3}; do grep "^lkh$n " lab/livekit/view_hold_check.txt; done
 echo "run_hold_check.sh: done (code $code)"
 exit "$code"
