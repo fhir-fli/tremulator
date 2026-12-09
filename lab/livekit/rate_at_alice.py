@@ -1,5 +1,5 @@
 import subprocess,sys,re,collections
-# kbit/s per 10 s window of UDP payload arriving at Alice (before her shaper), split by source
+# kbit/s per 10 s window of IP+UDP bytes arriving at Alice (before her shaper), split by direction
 for d in sys.argv[1:]:
     out=subprocess.run(['tcpdump','-nn','-tt','-r',f'{d}/g2c-alice_media.pcap'],capture_output=True,text=True).stdout
     ip=None

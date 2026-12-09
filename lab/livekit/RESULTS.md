@@ -95,7 +95,8 @@ Queue peaks, Alice inbound, packets: LiveKit P1 1000/1000/1000, P2
 ## How fast each server sends to Alice (lab/livekit/rate_at_alice.py)
 
 UDP arriving at Alice's network card, before her link shaper (her eth0
-capture), kbit/s over the first three 10 s windows of the capture
+capture), kbit/s (IP+UDP bytes) over the first three 10 s windows,
+counted from the first UDP packet (about 12 s after the capture starts)
 (lab/livekit/rate_at_alice.txt):
 
 | Call | P2 (link 300) | P3 (link 1,000) |
@@ -105,9 +106,12 @@ capture), kbit/s over the first three 10 s windows of the capture
 
 LiveKit's server opens at 4-6 times Alice's P2 link and above her P3
 link in every call; ours starts low and climbs to just under the link.
-On P2 the opening burst comes before Alice's first reconnect attempt
-(20 s in lkl5, 27 s in lkl6), and later bursts (lkl5 1,341 at 90-100 s,
-lkl6 1,221 at 130-140 s) sit near her full reconnects. That the burst
+On P2 the opening burst (1.6-1.9 Mbit/s each second) ran from 13 to
+27 s after the capture started in lkl5, overlapping Alice's first
+reconnect attempt at 19.7 s; in lkl6 it ran 13-20 s, before her first
+attempt at 27.3 s. The later bursts start at full reconnects: lkl5's
+1,341 window opens at 03:19:46.3Z, "reconnected" 03:19:46.13Z; lkl6's
+1,221 window at 03:44:09.9Z, "reconnecting" 03:44:10.35Z. That the burst
 fills the queue and the full queue then breaks her connection to the
 server is consistent with these timings but not tested. The server ran
 with no congestion-control settings of its own (livekit.yaml), so its
