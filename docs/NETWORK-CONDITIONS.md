@@ -52,14 +52,19 @@ the connection."
 
 ### Our links against them
 
-| Link | ATA 384 kbit/s each way | G.1010 one-way delay | G.1010 loss: voice < 3%, video < 1% |
-|---|---|---|---|
-| P1 | below (50) | 200 ms: over preferred, inside limit | 5%: over both |
-| P2 | below (300) | 100 ms: inside preferred | 2%: voice inside, video over |
-| P3 | above (1,000) | 350 ms: over preferred, inside limit | 1%: at the video limit |
+| Link | ATA 384 kbit/s each way | One-way delay the link adds (G.1010: < 150 preferred, < 400 limit) | Measured mouth to ear | G.1010 loss: voice < 3%, video < 1% |
+|---|---|---|---|---|
+| P1 | below (50) | 200 ms | WhatsApp 690-696 ms (GATE1.md); ours 2,356 and 3,666 ms (RESULTS-fair.md) | 5%: over both |
+| P2 | below (300) | 100 ms | not settled (GATE1.md) | 2%: voice inside, video over |
+| P3 | above (1,000) | 350 ms | ours 449 and 593, LiveKit 413 and 469 ms (RESULTS-fair.md) | 1%: voice inside, video not under |
 
-So no guideline expects video to work on P1 or P2. P1's loss is over the
-voice target too. P3 is the only link where the guidelines expect video.
+The guidelines' delay is end to end, "mouth-to-ear" (G.114). The link's
+delay alone is inside 400 ms on all three; what callers heard on P1 and P3
+was over it. P1 and P2 are below ATA's 384 kbit/s floor (which the health
+professional may lower) and over G.1010's video loss target; G.1010's
+typical videophone rate, 16-384 kbit/s, includes both. P3 meets ATA's rate;
+its 1% loss is at, not under, G.1010's video target. P1's loss is over the
+voice target too.
 
 ## How common these links are
 
@@ -87,7 +92,12 @@ https://www.itu.int/en/ITU-D/Emergency-Telecommunications/Documents/2026/Refugee
   with all three numbers ranged 4.5-39.9 Mbps down, 0.7-11.3 Mbps up
   (Kyaki II 0.7 up, 14 tests), 49.3-77.3 ms latency. Three camps had one
   test each and a column missing in the table.
-- Ookla, Q2 2024: 18 tests from 6 camps; 12.3 down, 6.0 up, 28.7 ms.
+- Ookla, Q2 2024: 18 tests from 6 camps; 12.3 down, 6.0 up, 28.7 ms;
+  camp latencies 12-47 ms.
+- The source's averages do not reproduce from its own rows. The same 11
+  Speedchecker rows carry 19.7/5.5/66.7 on one slide and 21.1/5.1/65.9 on
+  another; weighted by test count they give 19.1/5.3/66.7. The Ookla rows
+  weighted give 9.9/5.1/31.4, not 12.3/6.0/28.7.
 - One satellite provider in the national list (Skylogic, 5 tests): 639 ms
   latency, 11.5 down, 3.6 up. That is P3's kind of delay.
 
@@ -107,8 +117,9 @@ https://www.itu.int/en/ITU-D/Emergency-Telecommunications/Documents/2026/Refugee
 
 ## What this means for the LiveKit comparison
 
-The one measured place (Uganda's camps) mostly has links tens of times
-faster than P3, with round trips of 50-110 ms, except for some camps'
-upload and the geostationary satellite users. LiveKit has been measured
+In the one measured place (Uganda's camps), download is mostly 10-60
+times P3's rate. Upload is 0.7-11.3 Mbit/s, under 10 times P3 in 7 of 8
+camps. Latency is 44-112 ms (Speedchecker) or 12-47 ms (Ookla). The
+geostationary satellite users see P3's kind of delay. LiveKit has been measured
 only on P1-P3 (lab/livekit/RESULTS-fair.md). How it does on a link like
 the camps' average is unmeasured.
