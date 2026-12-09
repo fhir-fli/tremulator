@@ -21,6 +21,14 @@
 # then ran all call and its messages queue during reconnects; it now runs
 # 10 s, only while connected. lkh10: P1, P2 and P3, 180 s each, to cover
 # reconnects and later guard stops, as the fair runs (no LOW cap).
+# lkh10 result: P1 (guard never released, reconnects) held, 0 s decoded;
+# P3 held (start freeze 18.1 s); P2 held to the release, then after the
+# guard's stop at 162.7 s Bob's video went on to the end (14 s decoded).
+# The server log shows why: Alice's signalling ran 5-7 s late (a ping sent
+# 20:01:55.458 arrived 20:02:00.397), nothing from her arrived from
+# 20:02:00.4 until her session resumed at 20:02:13.3, and her disable never
+# reached the server. The hold travels over the weak link in LiveKit's
+# design; our app's sender stops its own video and needs no message.
 #
 #     QUALITY=none PROFS=P1-blocked,P2-blocked,P3-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 10
 #
