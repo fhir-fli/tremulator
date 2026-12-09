@@ -10,6 +10,14 @@ first stream-state active; a negative number means before the release.
 come once a second). Then the start freeze on Alice's recording (the
 freezedetect span covering the start of the call window).
 
+Held decoding (review 2026-12-09: the first version skipped calls whose
+guard never released, 9 of them leaking): the guard holds from the start
+and again after each remote-video-guard sending:false; seconds of stats in
+which framesDecoded rose while it held, not counting the first 3 s after a
+stop (frames already on the way). A call "leaks" with 3 or more such
+seconds. view-hold-reasserted: the app's re-sends of the hold (from the
+2026-12-09 fix).
+
     python3 lab/livekit/view_hold_check.py > lab/livekit/view_hold_check.txt
 """
 import glob
@@ -40,15 +48,29 @@ def start_freeze(d, profile, label):
     return 0.0
 
 
-checked = early = 0
-for d in sorted(glob.glob(os.path.join(RES, "lk[lt]*", "*"))):
+checked = early = leaks = 0
+for d in sorted(glob.glob(os.path.join(RES, "lk[lth]*", "*"))):
     p = os.path.join(d, "alice.jsonl")
     if not os.path.exists(p):
         continue
     active = release = first = None
+    holding, stopped_at, last_dec, held_dec, reasserted, guarded = True, None, 0, 0, 0, False
     for line in open(p):
         j = json.loads(line)
         e = j.get("event")
+        if e == "livekit-options" and j.get("video-guard"):
+            guarded = True
+        if e == "remote-video-guard":
+            holding = not j.get("sending")
+            stopped_at = ts(j["t"]) if holding else None
+        if e == "view-hold-reasserted":
+            reasserted += 1
+        if e == "stats":
+            dec = sum(int(r.get("framesDecoded") or 0) for r in j.get("reports", [])
+                      if r.get("type") == "inbound-rtp" and r.get("kind") == "video")
+            if dec > last_dec and holding and (stopped_at is None or ts(j["t"]) - stopped_at > 3):
+                held_dec += 1
+            last_dec = max(last_dec, dec)
         if e == "stream-state" and j.get("kind") == "VIDEO" and j.get("state") == "active" and active is None:
             active = ts(j["t"])
         if e == "remote-video-guard" and j.get("sending") and release is None:
@@ -57,13 +79,18 @@ for d in sorted(glob.glob(os.path.join(RES, "lk[lt]*", "*"))):
             for r in j.get("reports", []):
                 if r.get("type") == "inbound-rtp" and r.get("kind") == "video" and (r.get("framesDecoded") or 0) > 0:
                     first = ts(j["t"])
-    if release is None:
+    if not guarded:  # the app ran without our video guard (lkl1-6)
         continue
     checked += 1
-    is_early = first is not None and first < release - 0.5
+    is_early = release is not None and first is not None and first < release - 0.5
     early += is_early
+    leaks += held_dec >= 3
     label, profile = d.split(os.sep)[-2:]
-    print(f"{label} {profile}: first decoded {None if first is None else round(first - release, 1)} s, "
-          f"stream active {None if active is None else round(active - release, 1)} s from guard release; "
-          f"start freeze {start_freeze(d, profile, label)} s{'  EARLY' if is_early else ''}", flush=True)
-print(f"checked {checked} LiveKit calls with a guard release; {early} early", flush=True)
+    rel = (f"first decoded {None if first is None else round(first - release, 1)} s, "
+           f"stream active {None if active is None else round(active - release, 1)} s from guard release"
+           if release is not None else "guard never released")
+    print(f"{label} {profile}: {rel}; start freeze {start_freeze(d, profile, label)} s; "
+          f"held decoding {held_dec} s; reasserted {reasserted}"
+          f"{'  EARLY' if is_early else ''}{'  LEAK' if held_dec >= 3 else ''}", flush=True)
+print(f"checked {checked} LiveKit calls; {early} early before a release; {leaks} leak (3+ s decoded while held)",
+      flush=True)

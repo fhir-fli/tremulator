@@ -314,6 +314,13 @@ Future<void> _run(
         'kind': e.publication.kind.name,
         'state': e.streamState.name,
       });
+      // The server forwards video the guard holds: re-send the hold.
+      if (e.streamState == StreamState.active &&
+          identical(e.publication, remoteVideo) &&
+          viewGuard != null &&
+          !viewGuard.sending) {
+        _reassertHold(e.publication, log, 'stream-active');
+      }
     })
     ..on<TrackSubscriptionExceptionEvent>((e) {
       log({'event': 'subscribe-failed', 'reason': '${e.reason}'});
@@ -419,6 +426,7 @@ Future<void> _run(
   // reconnect the old receivers are gone (review of lkl4-6: every stats
   // read failed from Alice's first reconnect on).
   var statsBusy = false;
+  var lastDecoded = 0;
   final stats = Timer.periodic(every, (_) async {
     if (statsBusy) {
       return;
@@ -470,6 +478,19 @@ Future<void> _run(
           }
         }
         final view = viewGuard;
+        final held = remoteVideo;
+        final decoded = _framesDecoded(reports);
+        if (view != null &&
+            !view.sending &&
+            held != null &&
+            decoded != null &&
+            decoded > lastDecoded) {
+          // Frames decoded while the guard holds: the hold was lost.
+          _reassertHold(held, log, 'frames-decoded');
+        }
+        if (decoded != null) {
+          lastDecoded = decoded;
+        }
         final viewRtt = _roundTrip(reports, 'subscriber');
         if (view != null && viewRtt != null) {
           final change = view.sample(now, viewRtt);
@@ -542,6 +563,39 @@ Future<void> _run(
 }
 
 /// The connected pair's current round trip in seconds on [pc]'s
+/// Re-sends this phone's hold on the other side's video. livekit-server
+/// 1.13.11 clears a subscriber's `disabled` setting when it binds the track
+/// with adaptive stream on (pkg/rtc/subscribedtrack.go `Bound`: "remove
+/// `disabled` flag to force a visibility update"), and livekit_client
+/// 2.15.0's `disable()` sends nothing when already disabled
+/// (publication/remote.dart), so a hold sent before the bind was lost for
+/// the rest of the call (lab/livekit/view_hold_check.txt: 20 of 34 calls).
+/// `sendUpdateTrackSettings` re-sends the settings built from the
+/// publication's own state, in which the app's disable stands.
+void _reassertHold(
+  RemoteTrackPublication publication,
+  _Log log,
+  String why,
+) {
+  publication.sendUpdateTrackSettings();
+  log({'event': 'view-hold-reasserted', 'why': why});
+}
+
+/// Frames decoded so far on the subscriber's video, or null without one.
+int? _framesDecoded(List<Map<String, Object?>> reports) {
+  int? n;
+  for (final r in reports) {
+    if (r['type'] == 'inbound-rtp' && r['kind'] == 'video') {
+      final v = r['framesDecoded'];
+      final f = v is num ? v.toInt() : int.tryParse('$v');
+      if (f != null) {
+        n = (n ?? 0) + f;
+      }
+    }
+  }
+  return n;
+}
+
 /// connection, as our app reads it (calls.dart `_roundTrip`: transport,
 /// selectedCandidatePairId, currentRoundTripTime), or null.
 double? _roundTrip(List<Map<String, Object?>> reports, String pc) {

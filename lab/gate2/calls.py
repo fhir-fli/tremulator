@@ -20,7 +20,8 @@ screen and speaker are recorded.
                                [--bob-audio-off echoCancellation,...] [--click-lead S]
                                [--webrtc-log info|verbose|warning|error]
                                [--media livekit [--no-e2ee] [--eavesdrop key|nokey]
-                                [--lk-cc KEY=VALUE ...] [--lk-subscribe-quality low|medium|high]]
+                                [--lk-cc KEY=VALUE ...] [--lk-subscribe-quality low|medium|high]
+                                [--lk-log-level debug|info]]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -94,7 +95,10 @@ hear none; with the key, or with `--no-e2ee`, it must hear them).
 `--lk-cc KEY=VALUE` (repeatable): one setting under the server's
 rtc.congestion_control (livekit-server parses its config strictly, so an
 unknown key stops it). `--lk-subscribe-quality`: Alice's app caps the layer
-it asks of Bob's video. Both are tuning arms, recorded with each call. Our app's
+it asks of Bob's video. Both are tuning arms, recorded with each call.
+`--lk-log-level debug|info`: the server's log level (default info; debug
+shows its settings handling, e.g. "enabling subscriber track settings on
+bind"), recorded with each call. Our app's
 call options (opus, field trials, video guard) do not apply and are refused.
 
 Do not start a run without Grey's go (docs/GATE1.md).
@@ -188,8 +192,11 @@ for i, a in enumerate(sys.argv[:-1]):
 lk_subscribe_quality = argval("--lk-subscribe-quality", None)
 if lk_subscribe_quality not in (None, "low", "medium", "high"):
     raise SystemExit(f"--lk-subscribe-quality {lk_subscribe_quality}: low, medium or high")
-if (lk_cc or lk_subscribe_quality) and not livekit:
-    raise SystemExit("--lk-cc and --lk-subscribe-quality need --media livekit")
+lk_log_level = argval("--lk-log-level", "info")
+if lk_log_level not in ("debug", "info"):
+    raise SystemExit(f"--lk-log-level {lk_log_level}: debug or info")
+if (lk_cc or lk_subscribe_quality or lk_log_level != "info") and not livekit:
+    raise SystemExit("--lk-cc, --lk-subscribe-quality and --lk-log-level need --media livekit")
 
 
 label = argval("--label", time.strftime("calls-%Y%m%d-%H%M"))
@@ -500,7 +507,7 @@ def start_livekit(turn, d, host_d):
                 + ("  congestion_control:\n" + "".join(f"    {k}: {v}\n" for k, v in lk_cc.items())
                    if lk_cc else "")
                 + f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
-                f"logging:\n  level: info\n")
+                f"logging:\n  level: {lk_log_level}\n")
     sh(["docker", "exec", "-d", turn, "sh", "-c",
         f"livekit-server --config {d}/livekit.yaml > {d}/livekit.log 2>&1 & echo $! > {d}/livekit.pid"])
     for _ in range(30):
@@ -972,6 +979,7 @@ def run_profile(name):
            "field_link": FIELD_LINKS.get(name.partition("-")[0]),
            "livekit_congestion_control": lk_cc if livekit else None,
            "livekit_subscribe_quality": lk_subscribe_quality if livekit else None,
+           "livekit_log_level": lk_log_level if livekit else None,
            "eavesdrop": eavesdrop, "browser": browser, "planted_changed_fingerprint": planted,
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
            "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": True, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
