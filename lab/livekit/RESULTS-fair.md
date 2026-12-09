@@ -83,14 +83,22 @@ control turns layers on when the server says someone watches
 touches what Bob sees of Alice (Bob frozen) in every call, and adds load
 on Alice's link.
 
-## Fixes, being checked (lkl10)
+## Fixes, being checked
 
 - LiveKit's timeouts set to ours: 90 s for connection, publish, subscribe
   and peer connection, 30 s for ICE restart.
 - While the guard has video off (start hold included), each second the app
-  sets any layer LiveKit turned on inactive again and logs
-  `video-kept-off`.
+  sets any layer the stats show active inactive again and logs
+  `video-kept-off` (or `video-keep-off-skipped` with the reason).
 
-[run_fix_check.sh](run_fix_check.sh) makes one call each on P1, P3, P2.
+**lkl10-12 did not test them.** calls.py bakes the LiveKit app into the
+phone image, and `--skip-build` (which run_fix_check.sh passed) keeps the
+image as it was: built 2026-12-09 05:32 UTC, during lkl7, before either fix.
+So lkl10-12 are three more calls of the lkl7-9 app. Their numbers
+(lkl10: P1 5 of 17 clicks, P2 14 of 17 and 493 ms voice, frozen 57.7-59.8)
+are run-to-run spread of that app, not an effect of the fixes; I reported
+them as an effect on 2026-12-09 and that was wrong. run_fix_check.sh now
+builds on its first call; lkl13 (P3, P1, P2) is the real check.
+
 Then the full rerun, then the server's congestion settings one at a time
 on P3 (the "tune on their end" question).
