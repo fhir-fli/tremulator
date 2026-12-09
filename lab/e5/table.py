@@ -50,7 +50,8 @@ def wa_frozen_same_length(base, length_s):
     return round(sum(max(0.0, min(e, length_s) - s) for s, e in w["frozen_spans_s"]) * 60 / length_s, 2)
 WA_VOICE_NOTE = ("no WhatsApp number: GATE1.md's P1 click pair precedes the call's media "
                  "(lab/baseline/results/p1_voice_check.txt)")
-ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked"]
+ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked",
+         "U0", "U1", "U0-blocked", "U1-blocked"]
 
 
 def med(xs):

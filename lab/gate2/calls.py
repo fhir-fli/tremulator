@@ -108,7 +108,7 @@ import subprocess
 import sys
 import time
 
-from labkit import (PORTS, PROFILES, REPO, build_server, clear_shaping, dx,
+from labkit import (FIELD_LINKS, PORTS, PROFILES, REPO, build_server, clear_shaping, dx,
                     freeze_spans, ip_of,
                     netem, netem_in, pin_neighbours, sh, start_duty_loop, start_loop, start_server, stop_server, utc)
 from lip_drift import grab_cmd, picture_filter
@@ -395,6 +395,11 @@ def parse(name):
         shape = (0, 0, 100, False)
     elif base in PROFILES:
         shape = PROFILES[base]
+    elif base in FIELD_LINKS:
+        if not shape_only:
+            raise ValueError(f"{name}: a field link needs --shape-only (its down rate is the phone's ingress)")
+        up, _down, rtt, loss, internal = FIELD_LINKS[base]
+        shape = (up, rtt, loss, internal)
     elif base in CHECKS:
         shape = CHECKS[base]
     elif base in CUTS or base in SETUP_CUTS:
@@ -708,10 +713,12 @@ def run_profile(name):
         shaped = (alice if shape_only == "alice" else bob,)
     if shape is not None:
         rate, rtt, loss, _internal = shape
+        # A field link's down rate differs from its up rate (FIELD_LINKS).
+        down = FIELD_LINKS[base][1] if base in FIELD_LINKS else rate
         for c in shaped:
             netem(c, rate, rtt / 2, loss)
             if shape_only:
-                netem_in(c, rate, rtt / 2, loss)
+                netem_in(c, down, rtt / 2, loss)
         if base == "P4":
             start_duty_loop(shaped, rate, rtt, loss, both_ways=bool(shape_only))
     # After the shaping: netem_in replaces the phone's ingress qdisc, and
@@ -962,6 +969,7 @@ def run_profile(name):
             os.remove(os.path.join(host_d, track))
 
     rec = {"profile": name, "media": media_kind, "livekit_e2ee": lk_e2ee if livekit else None,
+           "field_link": FIELD_LINKS.get(name.partition("-")[0]),
            "livekit_congestion_control": lk_cc if livekit else None,
            "livekit_subscribe_quality": lk_subscribe_quality if livekit else None,
            "eavesdrop": eavesdrop, "browser": browser, "planted_changed_fingerprint": planted,

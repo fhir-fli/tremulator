@@ -125,9 +125,20 @@ def start_loop(c, body):
     sh(["docker", "exec", "-d", "-u", "0", c, "sh", "-c", f"echo $$ >> {LOOP_PIDS}; {body}"])
 
 
+# Links set from a place we may deploy, not invented
+# (docs/NETWORK-CONDITIONS.md): (up_kbit, down_kbit, rtt_ms, loss_pct,
+# internal_network). U0/U1: the mobile speed tests in Uganda's refugee
+# camps (ITU, Speedchecker 12 Oct - 11 Nov 2024, 113 tests, 11 camps),
+# averaged from the source's rows weighted by test count: 19.15 Mbit/s
+# down (113 tests), 5.26 up (110), 66.66 ms latency (113), taken as the
+# round trip. The source gives no loss: U0 0%, U1 1%. Only with
+# `--shape-only`: the down rate is her ingress.
+FIELD_LINKS = {"U0": (5260, 19150, 67, 0, False),
+               "U1": (5260, 19150, 67, 1, False)}
+
 PORTS = {"P1": 8081, "P2": 8082, "P3": 8083, "P4": 8084, "P5": 8085, "P0": 8080,
          "none": 8086, "plus500": 8087, "cut20": 8088, "cut60": 8089, "cut120": 8090,
-         "offercut60": 8091, "answercut60": 8092}
+         "offercut60": 8091, "answercut60": 8092, "U0": 8093, "U1": 8094}
 
 
 def start_server(srv, profile, port=None):
