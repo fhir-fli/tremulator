@@ -10,6 +10,53 @@ per profile, the arms alternating call by call. Tables:
 [lklfair.md](../e5/results/lklfair.md) (LiveKit, lkl7-9). All P1-P3 relayed
 (`-blocked`); only Alice's link shaped.
 
+## Rerun with both fixes (lko15-17, lkl15-17), the result to use
+
+Run 2026-12-09 07:52-09:10 UTC, as the first run, with the LiveKit app's
+timeouts set to ours and its video stop holding (PARITY.md rows 18 and 22;
+proved on lkl14, below). The LiveKit phone image was rebuilt on the first
+LiveKit call (image 07:57 UTC). Tables:
+[lkofair151617.md](../e5/results/lkofair151617.md),
+[lklfair151617.md](../e5/results/lklfair151617.md).
+
+| Profile | Measure | Ours | LiveKit | WhatsApp, same length |
+|---|---|---|---|---|
+| P1 | clicks heard | 13, 14, 14 of 17 | 0 of 15, 0 of 17, 0 of 14 | - |
+| P1 | voice delay ms | 2,356 | none measured | - |
+| P2 | Alice frozen s/min | 5.75 (pass, 3 of 3) | 55.29 (fail, 0 of 3) | 7.55 ours, 7.52 LiveKit's |
+| P2 | Bob frozen s/min | 6.08 | 50.96 | - |
+| P2 | voice delay ms | 218 | 211 and 24,878 (one call none) | - |
+| P2 | clicks heard | 16, 16, 16 of 17 | 0, 1, 1 of 17 | - |
+| P3 | Alice frozen s/min | 5.78 (pass, 3 of 3) | 58.97 (fail, 0 of 3) | 6.98 ours, 7.03 LiveKit's |
+| P3 | Bob frozen s/min | 5.94 | 58.69 | - |
+| P3 | voice delay ms | 449 | 413 | - |
+| P3 | clicks heard | 15, 15, 15 of 17 | 15, 14, 14 of 17 | - |
+
+What the logs and captures show:
+
+- The video stop now holds: every `setParameters` in lkl15-17 returned
+  true, and after the stop Alice sent 66-70 kbit/s per 10 s on P3 (sound
+  only; [rate_at_alice_fair2_p3.txt](rate_at_alice_fair2_p3.txt)).
+- **P1**: Alice's connection to the server began reconnecting 7 s after
+  connecting (lkl15 07:57:32 connected, 07:57:39.9 first attempt); her video
+  publish failed 6 s into that (07:57:46), so not at the publish timeout
+  (now 90 s). All three calls ended with `reconnectAttemptsExceeded` after
+  10 reconnecting rounds. What starts the reconnect: not measured.
+- **P2**: 20-22 reconnect attempts per call, 2-3 recovered. Clicks 0-1 of
+  17 here against 14 of 17 in the one lkl13 call with the same timeouts:
+  the spread is wide and the cause is not measured.
+- **P3**: no reconnects, sound as good as ours. The server's burst is still
+  there in all three: Bob's video at 2.27, 2.50 and 2.73 Mbit/s in the
+  busiest 10 s bucket from capture start, into Alice's 1 Mbit/s link; ours
+  never passed 975 kbit/s. The round trip went to 4.9-8.5 s and the guards
+  stopped video. In lkl16 Alice's send guard never allowed video (5.4 s
+  round trip at the end of its start hold).
+
+## First run (lko7-9, lkl7-9): superseded
+
+Kept for the record; LiveKit here had 10 s timeouts and a video stop that
+never held.
+
 ## Numbers (medians of 3)
 
 | Profile | Measure | Ours | LiveKit | WhatsApp, same length |
@@ -83,22 +130,26 @@ control turns layers on when the server says someone watches
 touches what Bob sees of Alice (Bob frozen) in every call, and adds load
 on Alice's link.
 
-## Fixes, being checked
+## Fixes and how they were checked
 
-- LiveKit's timeouts set to ours: 90 s for connection, publish, subscribe
+- Timeouts: LiveKit's set to ours, 90 s for connection, publish, subscribe
   and peer connection, 30 s for ICE restart.
-- While the guard has video off (start hold included), each second the app
-  sets any layer the stats show active inactive again and logs
-  `video-kept-off` (or `video-keep-off-skipped` with the reason).
+- Video stop: the app sent the whole parameter set flutter_webrtc held
+  (rid null, numTemporalLayers 1, scaleResolutionDownBy 1.0 on every
+  layer), and libwebrtc refused it every time (lkl13 P3: 169 of 169
+  `set-ok: false`). It now sends only each layer's `active`; while the guard
+  has video off it re-sends that each second if the stats show a layer
+  active (`video-kept-off`). lkl14 P3: every set accepted, layers
+  inactive from the stop on, Alice sending about 68 kbit/s. That
+  setParameters refusal also hits LiveKit's own layer switching, which
+  sends the held parameters the same way; how often: not measured.
 
 **lkl10-12 did not test them.** calls.py bakes the LiveKit app into the
 phone image, and `--skip-build` (which run_fix_check.sh passed) keeps the
 image as it was: built 2026-12-09 05:32 UTC, during lkl7, before either fix.
-So lkl10-12 are three more calls of the lkl7-9 app. Their numbers
-(lkl10: P1 5 of 17 clicks, P2 14 of 17 and 493 ms voice, frozen 57.7-59.8)
-are run-to-run spread of that app, not an effect of the fixes; I reported
-them as an effect on 2026-12-09 and that was wrong. run_fix_check.sh now
-builds on its first call; lkl13 (P3, P1, P2) is the real check.
+So lkl10-12 are three more calls of the lkl7-9 app; their numbers are not an
+effect of the fixes, though I first reported them as one. run_fix_check.sh
+now builds on its first call (lkl13, lkl14).
 
-Then the full rerun, then the server's congestion settings one at a time
-on P3 (the "tune on their end" question).
+Next: the server's congestion settings and the starting quality, one at a
+time on P3 (the "tune on their end" question), on Grey's go.
