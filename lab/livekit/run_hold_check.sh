@@ -17,25 +17,36 @@
 # connect, video at 2.2 s, 4-7 frames, start freeze 5.4-6.5 s: not held.
 # lkh7-9: re-send every 200 ms from subscription: held in 3 of 3 (no frames
 # under the hold, first frame 0.9-1.9 s after release, start freeze
-# 17.2-19.1 s, as the calls that held before).
+# 17.2-19.1 s, as the calls that held before). Review of lkh7-9: the timer
+# then ran all call and its messages queue during reconnects; it now runs
+# 10 s, only while connected. lkh10: P1, P2 and P3, 180 s each, to cover
+# reconnects and later guard stops, as the fair runs (no LOW cap).
+#
+#     QUALITY=none PROFS=P1-blocked,P2-blocked,P3-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 10
 #
 #     bash lab/livekit/run_hold_check.sh [n n n]   (default 1 2 3; log: run_hold_check.log)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/../.."
-M="--call-s 60 --shape-only alice --clicks-from bob --alice-speech --split-screen --bob-video --media livekit"
-M="$M --lk-subscribe-quality low --lk-log-level debug"
-PROF=P3-blocked
+M="--call-s ${CALL_S:-60} --shape-only alice --clicks-from bob --alice-speech --split-screen --bob-video --media livekit"
+M="$M --lk-log-level debug"
+Q=${QUALITY:-low}  # none: as the fair runs
+[ "$Q" != none ] && M="$M --lk-subscribe-quality $Q"
+PROF=${PROFS:-P3-blocked}
 code=0
 build=""
 for n in ${*:-1 2 3}; do
   label=lkh$n
-  r=lab/gate2/results/$label/$PROF
-  [ -e "$r" ] && mv "$r" "$r-incomplete-$(date +%Y%m%d%H%M%S)"
+  for p in ${PROF//,/ }; do
+    r=lab/gate2/results/$label/$p
+    [ -e "$r" ] && mv "$r" "$r-incomplete-$(date +%Y%m%d%H%M%S)"
+  done
   python3 lab/gate2/calls.py --label "$label" --profiles "$PROF" $M $build || code=$?
   build="--skip-build"
   echo "run_hold_check.sh $label: done (code so far $code)"
-  echo "  server bind-enable lines: $(grep -c 'enabling subscriber track settings on bind' "$r/livekit.log")"
+  for p in ${PROF//,/ }; do
+    echo "  $p server bind-enable lines: $(grep -c 'enabling subscriber track settings on bind' "lab/gate2/results/$label/$p/livekit.log")"
+  done
 done
 python3 lab/livekit/view_hold_check.py > lab/livekit/view_hold_check.txt || code=$?
 for n in ${*:-1 2 3}; do grep "^lkh$n " lab/livekit/view_hold_check.txt; done

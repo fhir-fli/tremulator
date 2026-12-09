@@ -291,20 +291,30 @@ Future<void> _run(
           // `_reassertHold`), about 0.5 s after subscription, before the
           // stats timer's first tick (lkh4: bound 0.49 s after `connected`,
           // Bob's video active at 2.2 s, first stats tick at 3.2 s, 7
-          // frames decoded). Re-send every 200 ms from subscription while
-          // the hold stands, so it is back before Bob's video can come.
+          // frames decoded). Re-send every 200 ms for the first 10 s after
+          // subscription (the bind came 0.46-0.51 s after `connected` in
+          // lkh1-9) while the hold stands and the room is connected: the
+          // client queues signalling while it reconnects and flushes the
+          // queue at once (signal_client.dart `_sendRequest`), which on a
+          // weak link would be a burst. After that the stats tick and the
+          // stream-state / frames-decoded triggers keep the hold.
           final pub = e.publication;
+          final from = DateTime.now();
           holdTimer?.cancel();
           holdTimer = Timer.periodic(const Duration(milliseconds: 200), (
             timer,
           ) {
-            if (viewGuard.sending || !identical(remoteVideo, pub)) {
+            if (viewGuard.sending ||
+                !identical(remoteVideo, pub) ||
+                DateTime.now().difference(from) > const Duration(seconds: 10)) {
               timer.cancel();
               return;
             }
-            _reassertHold(pub, null, 'timer');
+            if (room.connectionState == ConnectionState.connected) {
+              _reassertHold(pub, null, 'timer');
+            }
           });
-          log({'event': 'view-hold-timer', 'every-ms': 200});
+          log({'event': 'view-hold-timer', 'every-ms': 200, 'for-s': 10});
         }
       }
       log({
@@ -339,6 +349,14 @@ Future<void> _run(
           viewGuard != null &&
           !viewGuard.sending) {
         _reassertHold(e.publication, log, 'stream-active');
+      }
+    })
+    ..on<TrackUnsubscribedEvent>((e) {
+      // Bob's video gone (he left, or a re-subscribe follows): stop holding
+      // a dead publication (review of lkh7-9).
+      if (identical(e.publication, remoteVideo)) {
+        remoteVideo = null;
+        holdTimer?.cancel();
       }
     })
     ..on<TrackSubscriptionExceptionEvent>((e) {
@@ -591,14 +609,14 @@ Future<void> _run(
   }
 }
 
-/// The connected pair's current round trip in seconds on [pc]'s
 /// Re-sends this phone's hold on the other side's video. livekit-server
 /// 1.13.11 clears a subscriber's `disabled` setting when it binds the track
 /// with adaptive stream on (pkg/rtc/subscribedtrack.go `Bound`: "remove
 /// `disabled` flag to force a visibility update"), and livekit_client
 /// 2.15.0's `disable()` sends nothing when already disabled
 /// (publication/remote.dart), so a hold sent before the bind was lost for
-/// the rest of the call (lab/livekit/view_hold_check.txt: 20 of 34 calls).
+/// the rest of the call (lab/livekit/view_hold_check.txt: 20 of 45 guarded
+/// calls).
 /// `sendUpdateTrackSettings` re-sends the settings built from the
 /// publication's own state, in which the app's disable stands.
 void _reassertHold(
@@ -625,6 +643,7 @@ int? _framesDecoded(List<Map<String, Object?>> reports) {
   return n;
 }
 
+/// The connected pair's current round trip in seconds on [pc]'s
 /// connection, as our app reads it (calls.dart `_roundTrip`: transport,
 /// selectedCandidatePairId, currentRoundTripTime), or null.
 double? _roundTrip(List<Map<String, Object?>> reports, String pc) {

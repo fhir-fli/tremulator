@@ -14,8 +14,9 @@ Held decoding (review 2026-12-09: the first version skipped calls whose
 guard never released, 9 of them leaking): the guard holds from the start
 and again after each remote-video-guard sending:false; seconds of stats in
 which framesDecoded rose while it held, not counting the first 3 s after a
-stop (frames already on the way). A call "leaks" with 3 or more such
-seconds. view-hold-reasserted: the app's re-sends of the hold (from the
+stop (frames already on the way). A call "leaks" with 1 or more such
+seconds (review of lkh7-9: the first threshold, 3 s, had no source and
+passed lkh1-6, which were not held). view-hold-reasserted: the app's re-sends of the hold (from the
 2026-12-09 fix).
 
     python3 lab/livekit/view_hold_check.py > lab/livekit/view_hold_check.txt
@@ -84,13 +85,13 @@ for d in sorted(glob.glob(os.path.join(RES, "lk[lth]*", "*"))):
     checked += 1
     is_early = release is not None and first is not None and first < release - 0.5
     early += is_early
-    leaks += held_dec >= 3
+    leaks += held_dec >= 1
     label, profile = d.split(os.sep)[-2:]
     rel = (f"first decoded {None if first is None else round(first - release, 1)} s, "
            f"stream active {None if active is None else round(active - release, 1)} s from guard release"
            if release is not None else "guard never released")
     print(f"{label} {profile}: {rel}; start freeze {start_freeze(d, profile, label)} s; "
           f"held decoding {held_dec} s; reasserted {reasserted}"
-          f"{'  EARLY' if is_early else ''}{'  LEAK' if held_dec >= 3 else ''}", flush=True)
-print(f"checked {checked} LiveKit calls; {early} early before a release; {leaks} leak (3+ s decoded while held)",
+          f"{'  EARLY' if is_early else ''}{'  LEAK' if held_dec >= 1 else ''}", flush=True)
+print(f"checked {checked} LiveKit calls; {early} early before a release; {leaks} leak (1+ s decoded while held)",
       flush=True)
