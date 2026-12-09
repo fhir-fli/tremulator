@@ -13,7 +13,9 @@
 #
 # lkh1-3 (first fix, re-send on stream-active / frames decoded): server
 # bound 0.46 s after connect, 12 frames still decoded, start freeze 5.4-5.6
-# s: not held. lkh4-6: the app re-sends the hold every second it stands.
+# s: not held. lkh4-6 (re-send every stats tick): first tick 3.2 s after
+# connect, video at 2.2 s, 4-7 frames, start freeze 5.4-6.5 s: not held.
+# lkh7-9: re-send every 200 ms from subscription.
 #
 #     bash lab/livekit/run_hold_check.sh [n n n]   (default 1 2 3; log: run_hold_check.log)
 set -uo pipefail
