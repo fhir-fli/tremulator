@@ -57,6 +57,56 @@ What the logs and captures show:
   stopped video at round trips of 2.9-8.5 s. In lkl16 Alice's send guard never allowed video (5.4 s
   round trip at the end of its start hold).
 
+## Tuning LiveKit on P3 (lkts, lktp, lktq 1-3)
+
+Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit
+arm (lkl15-17), three calls each on P3-blocked, the arms alternating call by
+call ([run_tuning.sh](run_tuning.sh), 15:52-16:29 UTC, one image build on
+the first call). Tables: [lkts.md](../e5/results/lkts.md),
+[lktp.md](../e5/results/lktp.md), [lktq.md](../e5/results/lktq.md).
+Settings acted, per call ([tuning_check.txt](tuning_check.txt)):
+
+- **S**, server `rtc.congestion_control.use_send_side_bwe: true`: in each
+  call's livekit.yaml, and the server logged "using send side BWE" twice
+  per call (one per phone).
+- **P**, server `allow_pause: true`: in each call's livekit.yaml
+  (livekit-server parses its config strictly; a misspelt key stopped it in
+  a check run). The server sent no `paused` stream state in any P call, so
+  the setting never visibly acted.
+- **Q**, Alice's app asks LOW of Bob's video for the whole call
+  (`setVideoQuality`): logged once per call.
+
+| Measure (P3) | LiveKit lkl15-17 | S | P | Q | Ours lko15-17 |
+|---|---|---|---|---|---|
+| Alice frozen s/min, per call | 58.97, 58.91, 59.28 | 10.96, 9.32, 58.53 | 57.29, 59.04, 47.47 | **4.82, 4.14, 4.63** | 6.01, 5.65, 5.78 |
+| WhatsApp same length | 7.03 | 7.03 | 7.02-7.03 | 6.97-7.03 | 6.98 |
+| Verdict | fail 0/3 | fail (2 of 3 under 11, none under 7.03) | fail 0/3 | **pass 3/3** | pass 3/3 |
+| Bob frozen s/min (median) | 58.69 | 57.52 | 59.74 | 10.83 | 5.94 |
+| Voice ms (median) | 413 | 513 | 465 (one call 7,192) | 419 | 449 |
+| Clicks heard of 17 | 15, 14, 14 | 15, 15, 15 | 14, 15, 15 | 16, 15, 15 | 15, 15, 15 |
+| Busiest 10 s arriving at Alice, kbit/s | 2,267-2,731 | 664-692 | 1,418-2,714 | 228-243 | 961-975 |
+| Picture Alice got: width px, frames/s (median of 1 s samples) | 1280, 12-15 | 640, 19 (lkts1-2) | 1280, 16 (lktp3) | **320 (lktq3 240), 15** | 480-960, 27-28 |
+
+What it shows:
+
+- **Q passes P3**, and was the only arm to. Bob's picture reached Alice
+  at 240-320 px wide and 15 frames/s; ours at 480-960 px and 27-28 frames/s.
+  It held because nothing overfilled her link: 130-164 kbit/s in the first
+  10 s and 216-243 after, against the baseline's 1.2-2.7 Mbit/s burst. Her
+  guards turned video on at 13.2-13.4 s and never off. Her own video then
+  went out at 715-966 kbit/s, so Bob's frozen time fell too (10.83).
+  The cap was LOW for the whole call: a cap that rises later was not tried.
+- **S halves the start burst** (664-692 kbit/s) and kept Bob's video on
+  for Alice in 2 of 3 calls (lkts1, lkts2, at 640 px, 19 frames/s, about
+  546-630 kbit/s arriving), but still over WhatsApp's 7.03. In lkts3 her
+  guard stopped it at 22.2 s.
+- **P changed nothing measurable**: no pause was ever sent. In lktp3, from
+  about 50 s on, 1.2-1.7 Mbit/s arrived at Alice (60 s from 100 s: video
+  1,080 kbit/s plus its resends 357) after her guard had asked at 9.2 s
+  not to receive Bob's video; why it still came: not measured. lktp2 had
+  the only reconnect (3 log lines).
+- Not tried: S and Q together, and a cap of MEDIUM.
+
 ## First run (lko7-9, lkl7-9): superseded
 
 Kept for the record; LiveKit here had 10 s timeouts and a video stop that
