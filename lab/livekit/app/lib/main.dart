@@ -186,7 +186,22 @@ Future<void> _run(
   );
   final room = Room(
     engine: Engine(
-      connectOptions: const ConnectOptions(),
+      // LiveKit's timeouts set to ours (PARITY.md row "Timeouts"): its
+      // defaults are 10 s each (livekit_client constants.dart), and on P1 a
+      // publish that waited 10 s failed while the server answered later
+      // (lkl9 P1: client failed 06:36:24, server "publish time out"
+      // 06:36:45). Ours gives call setup 90 s (Calls.setupDeadline) and
+      // retries an ICE restart after 30 s (Calls.restartRetry).
+      connectOptions: const ConnectOptions(
+        timeouts: Timeouts(
+          connection: Duration(seconds: 90),
+          debounce: Duration(milliseconds: 20),
+          publish: Duration(seconds: 90),
+          subscribe: Duration(seconds: 90),
+          peerConnection: Duration(seconds: 90),
+          iceRestart: Duration(seconds: 30),
+        ),
+      ),
       roomOptions: roomOptions,
       peerConnectionCreate: (config, [constraints = const {}]) =>
           rtc.createPeerConnection(config, {
@@ -418,6 +433,13 @@ Future<void> _run(
           final video = tracks.whereType<LocalVideoTrack>().firstOrNull;
           if (change != null && video != null) {
             await _sendVideo(video, change, log, 'guard', sendRtt);
+          } else if (!send.sending && video != null) {
+            // LiveKit's layer control (dynacast) turns layers back on when
+            // the server says someone watches (LocalVideoTrack
+            // setPublishingLayersForSender sets encoding.active); lkl9 P3
+            // kept sending 715-807 kbit/s after the guard stopped it. Keep
+            // it stopped, as our app's video stays stopped.
+            await _keepVideoOff(video, log);
           }
         }
         final view = viewGuard;
@@ -537,6 +559,23 @@ Future<void> _sendVideo(
     await sender.setParameters(p);
   }
   log({'event': 'video-sending', 'sending': on, 'why': why, 'rtt': ?rtt});
+}
+
+/// Sets any encoding LiveKit turned back on inactive again, and logs it.
+Future<void> _keepVideoOff(LocalVideoTrack video, _Log log) async {
+  final sender = video.sender;
+  if (sender == null) return;
+  final p = sender.parameters;
+  final on = [
+    for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[])
+      if (e.active) e.rid ?? '',
+  ];
+  if (on.isEmpty) return;
+  for (final e in p.encodings ?? <rtc.RTCRtpEncoding>[]) {
+    e.active = false;
+  }
+  await sender.setParameters(p);
+  log({'event': 'video-kept-off', 'reactivated': on});
 }
 
 /// The `x-google-start-bitrate` LiveKit put in the publisher's offer, if

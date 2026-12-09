@@ -30,10 +30,12 @@ row saying so. Branch `livekit-fair`; runner lab/livekit/run_fair.sh.
 | 15 | Start rate | libwebrtc's 300 kbit/s | LiveKit's `x-google-start-bitrate` hint: 300 on a slow setup, up to 1,000 on a fast one (core/transport.dart); logged at `joined` | architecture-adjacent: LiveKit's own rule; the log shows what each call got |
 | 16 | Who decides what reaches Alice | Bob's sender, from Alice's feedback over the relay (send-side estimate) | the server's stream allocator, choosing a simulcast layer from its estimate of Alice's link; it gives the best layer until it sees congestion (pkg/sfu/streamallocator/streamallocator.go `allocateTrack`, v1.13.11) | architecture; the server's settings are left at LiveKit's defaults, as no row of ours sets them |
 | 17 | Layers | one stream | simulcast (LiveKit's default, its way of serving each receiver) | architecture |
-| 18 | Adaptive stream, dynacast | none | on (LiveKit's recommended settings; they only lower what is sent) | architecture |
+| 18 | Adaptive stream, dynacast | none | on (LiveKit's recommended settings). Dynacast also turns layers back ON when the server says someone watches (livekit_client video.dart `setPublishingLayersForSender`): lkl9 P3 kept sending 715-807 kbit/s after our guard stopped Alice's video. From 2026-12-09 the app sets them inactive again each second while the guard has video off (`_keepVideoOff`) | architecture; the guard's stop now holds |
 | 19 | Encryption | DTLS-SRTP, keys from the call setup | LiveKit end-to-end frame encryption, shared key | as lkl1-6 |
 | 20 | Route | relay-forced through the TURN relay container | through livekit-server in the same container | as lkl1-6 |
 | 21 | Build | `flutter build linux` on the laptop | the same Flutter in an Ubuntu 24.04 container (the phones' glibc) | differs; same sources, compilers differ |
+| 22 | Timeouts | call setup 90 s (Calls.setupDeadline), ICE restart retried after 30 s (Calls.restartRetry), reconnect grace 90 s | LiveKit's defaults were 10 s for connection, publish, subscribe, peer connection and ICE restart (constants.dart); set from 2026-12-09 to 90, 90, 90, 90 and 30 s. Missed in lkl7-9: on P1 Alice's video publish gave up at 10 s in all 3 calls | equal from lkl10 |
+| 23 | Reconnect attempts | none counted; a restart is retried every 30 s within the 90 s grace | 10 attempts, delays 0 s to 7 s (engine.dart `defaultRetryDelaysInMs`, not settable), then the call ends (`reconnectAttemptsExceeded`, seen in lkl7 P1) | differs, cannot be set |
 
 Not set in either: WARP, zero playout delay (LiveKit turns these on only
 through `LiveKitClient.initialize`, which the lab app does not call; ours
