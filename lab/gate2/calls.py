@@ -19,7 +19,8 @@ screen and speaker are recorded.
                                [--clicks-from alice|bob] [--alice-speech]
                                [--bob-audio-off echoCancellation,...] [--click-lead S]
                                [--webrtc-log info|verbose|warning|error]
-                               [--media livekit [--no-e2ee] [--eavesdrop key|nokey]]
+                               [--media livekit [--no-e2ee] [--eavesdrop key|nokey]
+                                [--lk-cc KEY=VALUE ...] [--lk-subscribe-quality low|medium|high]]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -89,7 +90,11 @@ per call, unless `--no-e2ee`. `--eavesdrop key|nokey`: a third member joins
 from the server's own container, publishing nothing, with the call's key or
 without it, and its speaker is recorded (eve_heard.mkv); the clicks it hears
 are counted against what Bob sent (the encryption check: with no key it must
-hear none; with the key, or with `--no-e2ee`, it must hear them). Our app's
+hear none; with the key, or with `--no-e2ee`, it must hear them).
+`--lk-cc KEY=VALUE` (repeatable): one setting under the server's
+rtc.congestion_control (livekit-server parses its config strictly, so an
+unknown key stops it). `--lk-subscribe-quality`: Alice's app caps the layer
+it asks of Bob's video. Both are tuning arms, recorded with each call. Our app's
 call options (opus, field trials, video guard) do not apply and are refused.
 
 Do not start a run without Grey's go (docs/GATE1.md).
@@ -171,6 +176,20 @@ if eavesdrop not in (None, "key", "nokey"):
     raise SystemExit(f"--eavesdrop {eavesdrop}: key or nokey")
 if (eavesdrop or "--no-e2ee" in sys.argv) and not livekit:
     raise SystemExit("--eavesdrop and --no-e2ee need --media livekit")
+# Tuning arms (lab/livekit/RESULTS-fair.md, "Tuning"): server settings under
+# rtc.congestion_control, and the layer Alice's app asks of Bob's video.
+lk_cc = {}
+for i, a in enumerate(sys.argv[:-1]):
+    if a == "--lk-cc":
+        k, sep, v = sys.argv[i + 1].partition("=")
+        if not sep or not k or not v:
+            raise SystemExit(f"--lk-cc {sys.argv[i + 1]}: KEY=VALUE")
+        lk_cc[k] = v
+lk_subscribe_quality = argval("--lk-subscribe-quality", None)
+if lk_subscribe_quality not in (None, "low", "medium", "high"):
+    raise SystemExit(f"--lk-subscribe-quality {lk_subscribe_quality}: low, medium or high")
+if (lk_cc or lk_subscribe_quality) and not livekit:
+    raise SystemExit("--lk-cc and --lk-subscribe-quality need --media livekit")
 
 
 label = argval("--label", time.strftime("calls-%Y%m%d-%H%M"))
@@ -465,14 +484,17 @@ def lk_token(identity):
 def start_livekit(turn, d, host_d):
     """A fresh livekit-server for the profile in the relay's container: its
     own address as the node's, UDP media on 50000-50999, the lab's key; its
-    log in the profile's directory. Everything else is LiveKit's default."""
+    log in the profile's directory; `--lk-cc` settings under
+    rtc.congestion_control. Everything else is LiveKit's default."""
     ip = ip_of(turn)
     os.makedirs(host_d, exist_ok=True)
     with open(os.path.join(host_d, "livekit.yaml"), "w") as f:
         f.write(f"port: {LK_PORT}\n"
                 f"rtc:\n  tcp_port: 7881\n  port_range_start: 50000\n  port_range_end: 50999\n"
                 f"  use_external_ip: false\n  node_ip: {ip}\n"
-                f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
+                + ("  congestion_control:\n" + "".join(f"    {k}: {v}\n" for k, v in lk_cc.items())
+                   if lk_cc else "")
+                + f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
                 f"logging:\n  level: info\n")
     sh(["docker", "exec", "-d", turn, "sh", "-c",
         f"livekit-server --config {d}/livekit.yaml > {d}/livekit.log 2>&1 & echo $! > {d}/livekit.pid"])
@@ -817,7 +839,8 @@ def run_profile(name):
         cut_links_on((alice, bob), d, seconds, f"{d}/{who}.jsonl", event)
     alice_video_args = ("--video --video-window pattern-alice " if split else "--video ") if alice_video else ""
     t0 = time.time()
-    alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob {alice_video_args}--audio --call-s {call_s}"
+    alice_lk_args = f"--subscribe-quality {lk_subscribe_quality} " if lk_subscribe_quality else ""
+    alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob {alice_video_args}{alice_lk_args}--audio --call-s {call_s}"
                  if livekit else
                  f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
                  f"--peer bob {alice_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s}")
@@ -939,6 +962,8 @@ def run_profile(name):
             os.remove(os.path.join(host_d, track))
 
     rec = {"profile": name, "media": media_kind, "livekit_e2ee": lk_e2ee if livekit else None,
+           "livekit_congestion_control": lk_cc if livekit else None,
+           "livekit_subscribe_quality": lk_subscribe_quality if livekit else None,
            "eavesdrop": eavesdrop, "browser": browser, "planted_changed_fingerprint": planted,
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
            "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": True, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,

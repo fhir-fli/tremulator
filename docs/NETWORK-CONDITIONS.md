@@ -1,0 +1,114 @@
+# Network conditions: what guidelines ask, and what links clinicians meet
+
+Written 2026-12-09, after Grey asked how likely the test links are, whether
+LiveKit is good enough where we will most likely use it, and what that is
+based on.
+
+## Where our test links came from
+
+The five links (P1-P5, SUCCESS.md, Gate 1) were set in the planning corpus
+of 2026-09-20 (commit 6e5ab0cb). No source is cited for their numbers. They
+are named after kinds of link (rural 2G, congested 3G, satellite), not
+measured from any place we will deploy.
+
+| Link | Rate | Round trip (one way) | Loss |
+|---|---|---|---|
+| P1 rural 2G | 50 kbit/s | 400 ms (200) | 5% |
+| P2 congested 3G | 300 kbit/s | 200 ms (100) | 2% |
+| P3 satellite | 1 Mbit/s | 700 ms (350) | 1% |
+
+## What the guidelines ask
+
+**ITU-T G.1010 (11/2001), Table I.1/G.1010 "Performance targets for audio and
+video applications"**, read from the ITU's free PDF
+(https://www.itu.int/rec/T-REC-G.1010-200111-I/en):
+
+- Conversational voice: 4-64 kbit/s; one-way delay "<150 ms preferred",
+  "<400 ms limit"; delay variation "< 1 ms"; "< 3% packet loss ratio (PLR)".
+- Videophone: 16-384 kbit/s; one-way delay "< 150 ms preferred (Note 4)",
+  "<400 ms limit"; "< 1% PLR"; "Lip-synch: < 80 ms". Note 4: "These values
+  are to be considered as long-term target values which may not be met by
+  current technology."
+
+**ITU-T G.114 (05/2003), clause 4**, read from the ITU's free PDF
+(https://www.itu.int/rec/T-REC-G.114-200305-I/en): "Regardless of the type
+of application, it is recommended to not exceed a one-way delay of 400 ms
+for general network planning". Below 150 ms "most applications, both speech
+and non-speech, will experience essentially transparent interactivity". And:
+"An example of such an exception is an unavoidable double satellite hop for
+a hard-to-reach location".
+
+**American Telemedicine Association, "Core Operational Guidelines for
+Telehealth Services Involving Provider-Patient Interactions" (May 2014),
+page 11**, read from the copy the State of Alaska adopted by reference
+(https://www.commerce.alaska.gov/web/portals/5/pub/NUR-Telehealth-AdoptedByReference.pdf):
+live video "should provide such services at a bandwidth of at least 384 Kbps
+in each of the downlink and uplink directions. Such services should provide
+a minimum of 640 x 480 resolution at 30 frames per second. In some
+circumstances, as determined by the health professional, lower or higher
+bandwidth and frame rate may be used." And: "The videoconference software
+should be able to adapt to changing bandwidth environments without losing
+the connection."
+
+### Our links against them
+
+| Link | ATA 384 kbit/s each way | G.1010 one-way delay | G.1010 loss: voice < 3%, video < 1% |
+|---|---|---|---|
+| P1 | below (50) | 200 ms: over preferred, inside limit | 5%: over both |
+| P2 | below (300) | 100 ms: inside preferred | 2%: voice inside, video over |
+| P3 | above (1,000) | 350 ms: over preferred, inside limit | 1%: at the video limit |
+
+So no guideline expects video to work on P1 or P2. P1's loss is over the
+voice target too. P3 is the only link where the guidelines expect video.
+
+## How common these links are
+
+**ITU Facts and Figures 2024, "Mobile network coverage"**
+(https://www.itu.int/itu-d/reports/statistics/2024/11/10/ff24-mobile-network-coverage/):
+4G reaches 92 per cent of the world's people, 3G or better 96 per cent. "In
+low-income countries, however, 4G only reaches about half the population (52
+per cent)". "only 30 per cent of rural inhabitants in low-income countries
+have 4G coverage". In Africa 14 per cent of people have no mobile broadband.
+
+**ITU Facts and Figures 2026, "Mobile network coverage in urban and rural
+areas"**
+(https://www.itu.int/itu-d/reports/statistics/2026/10/13/ff26-urban-rural-mobile-network-coverage/):
+"only 54 per cent of the rural population in low-income countries covered by
+4G". In LDCs, 19 per cent of rural people have no 3G or better.
+
+**ITU, "Refugee camp connectivity assessment, Uganda"** (ITU-D Emergency
+Telecommunications, 2026 folder;
+https://www.itu.int/en/ITU-D/Emergency-Telecommunications/Documents/2026/Refugees/DCM_RefugeeCamps_Uganda.pdf).
+30 camps, 1,561,634 people (UNHCR, 30 June 2023).
+
+- Coverage: 98.9% of camp area has 3G or better; 99.6% has 2G.
+- Speedchecker, 12 Oct - 11 Nov 2024: 113 tests from 11 of the 30 camps;
+  camp average 19.7 Mbps down, 5.5 Mbps up, 66.7 ms latency. The 8 camps
+  with all three numbers ranged 4.5-39.9 Mbps down, 0.7-11.3 Mbps up
+  (Kyaki II 0.7 up, 14 tests), 49.3-77.3 ms latency. Three camps had one
+  test each and a column missing in the table.
+- Ookla, Q2 2024: 18 tests from 6 camps; 12.3 down, 6.0 up, 28.7 ms.
+- One satellite provider in the national list (Skylogic, 5 tests): 639 ms
+  latency, 11.5 down, 3.6 up. That is P3's kind of delay.
+
+### What these numbers cannot tell us
+
+- A speed test is a few seconds of full load at a moment the user chose. It
+  is not the rate a call can hold for minutes, and people test more where
+  the signal is good. The camp figures are averages, not medians, from 113
+  and 18 tests.
+- None of these sources gives packet loss. Loss is what most hurt both apps
+  in our tests.
+- Nothing found is from Gulu, Honduras, or a disaster area after a storm
+  (the Miami group's case). Those are unknown.
+- Satellite links in use now: the Uganda list holds one geostationary
+  provider. Low-orbit satellite (Starlink) figures were found only in
+  summaries, not read in the papers; not used here.
+
+## What this means for the LiveKit comparison
+
+The one measured place (Uganda's camps) mostly has links tens of times
+faster than P3, with round trips of 50-110 ms, except for some camps'
+upload and the geostationary satellite users. LiveKit has been measured
+only on P1-P3 (lab/livekit/RESULTS-fair.md). How it does on a link like
+the camps' average is unmeasured.

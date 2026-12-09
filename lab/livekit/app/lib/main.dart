@@ -77,6 +77,15 @@ void main(List<String> argv) {
       splitCommas: false,
     )
     ..addFlag('default-field-trials', defaultsTo: true)
+    // A tuning arm (RESULTS-fair.md, "Tuning"): the highest layer this
+    // phone asks of the other's video for the whole call. LiveKit merges
+    // it with adaptive stream's size and sends the smaller
+    // (RemoteTrackPublication.setVideoQuality, livekit_client 2.15.0).
+    ..addOption(
+      'subscribe-quality',
+      allowed: ['low', 'medium', 'high'],
+      help: 'cap on the layer asked of the remote video; none: no cap',
+    )
     ..addFlag(
       'video-guard',
       defaultsTo: true,
@@ -227,6 +236,7 @@ Future<void> _run(
     'degradation': videoPublish.degradationPreference?.name,
     'suspend-video': true,
     'video-guard': guarded,
+    'subscribe-quality': o['subscribe-quality'],
     'key-options': keyProvider == null
         ? null
         : {
@@ -266,6 +276,12 @@ Future<void> _run(
     })
     ..on<TrackSubscribedEvent>((e) {
       final t = e.track;
+      final cap = o['subscribe-quality'] as String?;
+      if (t is VideoTrack && cap != null) {
+        final q = VideoQuality.values.byName(cap.toUpperCase());
+        unawaited(e.publication.setVideoQuality(q));
+        log({'event': 'subscribe-quality-set', 'quality': q.name});
+      }
       if (t is VideoTrack && viewGuard != null) {
         remoteVideo = e.publication;
         if (!viewGuard.sending) {
@@ -288,6 +304,16 @@ Future<void> _run(
         log({'event': 'connected', 'route': 'livekit-server'});
         connected.complete();
       }
+    })
+    // The server's pauses of a forwarded track (its allow_pause setting):
+    // logged so a tuning arm can show the setting acted.
+    ..on<TrackStreamStateUpdatedEvent>((e) {
+      log({
+        'event': 'stream-state',
+        'who': e.participant.identity,
+        'kind': e.publication.kind.name,
+        'state': e.streamState.name,
+      });
     })
     ..on<TrackSubscriptionExceptionEvent>((e) {
       log({'event': 'subscribe-failed', 'reason': '${e.reason}'});
@@ -611,7 +637,8 @@ Future<void> _keepVideoOff(
     // say which of the two stopped it.
     final kinds = {
       for (final r in reports)
-        if (r['type'] == 'outbound-rtp') '${r['pc']}/${r['kind']}/${r['active']}',
+        if (r['type'] == 'outbound-rtp')
+          '${r['pc']}/${r['kind']}/${r['active']}',
     };
     log({
       'event': 'video-keep-off-skipped',
