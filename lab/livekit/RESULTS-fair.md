@@ -63,8 +63,8 @@ Grey's go 2026-12-09. Alice's link set to the average of the ITU's Uganda
 refugee-camp measurements (docs/NETWORK-CONDITIONS.md): 5.26 Mbit/s up,
 19.15 down, 67 ms round trip (33.5 ms each way), U0 with 0% loss, U1
 with 1%. Relayed, only Alice shaped. LiveKit as matched to ours (no tuning
-arm). Script [run_camp.sh](run_camp.sh), 16:37-17:30 UTC, arms alternating
-call by call. Tables: [lkocamp.md](../e5/results/lkocamp.md),
+arm). Script [run_camp.sh](run_camp.sh), 16:37-17:30 UTC; each round runs
+ours, LiveKit, LiveKit, ours (U0 then U1). Tables: [lkocamp.md](../e5/results/lkocamp.md),
 [lklcamp.md](../e5/results/lklcamp.md). Per-call freezes, picture and
 events: [camp_check.txt](camp_check.txt) ([camp_check.py](camp_check.py));
 rates at Alice: [rate_at_alice_camp.txt](rate_at_alice_camp.txt).
@@ -78,21 +78,33 @@ number, so no verdict).
 | Voice delay ms (median per call) | 513, 146, 211 | 220, 178, 222 | 176, 153, 160 | 264, 184, 161 |
 | Clicks heard of 17 | 16, 15, 16 | 15, 16, 16 | 16, 15, 16 | 15, 15, 17 |
 
-- Every call has an 11.7-12.7 s frozen stretch at the start: both apps
-  hold video for the guard's start hold. That alone is about 3.9 s/min.
+- Every call but ours U0 round 1 starts with an 11.7-12.7 s frozen
+  stretch while both apps hold video for the guard's start hold: about
+  3.9 s/min for LiveKit (11.7-11.9 s) and 4.1-4.2 s/min for ours
+  (12.4-12.7 s). Ours U0 round 1's first freeze ran 29.9 s.
 - The bad calls were all in round 1 (the first four calls of the run):
   ours U0 (25.17; Bob's picture first arrived 27 s after connect, then 13
   more freezes of 1-8 s) and LiveKit U1 (20.34; 15 freezes of 1-6 s from
-  68 s on, and the rate arriving at Alice fell to 450-570 kbit/s for most
-  of 110-160 s). LiveKit U0 in round 1 also had freezes at 108 s and 110
-  s. Rounds 2 and 3 were clean for both apps. Why round 1 differed: not
-  measured.
-- Picture while frames decoded: LiveKit 1280 px for 167 of 168 decoding
-  samples in rounds 2-3; ours 960-1280 px for 140-143 of 169. Median
+  68 s on; some are one stretch split by a single changed frame). LiveKit
+  U0 in round 1 froze at 108-112 s. Rounds 2 and 3 were clean for both
+  apps. Why round 1 differed: not measured. Two facts in the data: (a) in
+  round 1 the rate reaching Alice in both LiveKit calls fell to 450-575
+  kbit/s at 60-80 s, and in U1 also at 110-160 s, but U0 had no freeze
+  of 1 s or more at 60-80 s, so a dip does not by itself mean a freeze;
+  (b) Alice's download queue peaked at 335,243 bytes in ours U0 round 1,
+  against 27,765-45,298 in the other 11 calls (g2c-alice_qdisc_in.log).
+- Picture while frames decoded: in rounds 2-3, LiveKit 1280 px for 167
+  of 168 decoding samples; ours 960-1280 px for 135-143 of 169. In round
+  1, LiveKit was 1280 px for only 19 of 164 (U0, mostly 960) and 25 of
+  136 (U1). Median
   frame rate: ours 24-25, LiveKit 19-25.
 - Connect times (ours 1.2-2.6 s, LiveKit 0.44-0.48 s) are each app's
-  call start to its `connected` event. Those are not the same step in the
-  two apps, so they are not compared.
+  call start to its `connected` event. Not the same step: ours logs it
+  when its peer connection reaches Connected after Bob answers
+  (app/lib/src/lab_call.dart line 470); LiveKit's when Bob's sound track
+  is subscribed in a room Bob is already in (lab/livekit/app/lib/main.dart
+  line 304). So they are not compared. Whether LiveKit's subscription
+  comes before its media path is up: not checked.
 - No WhatsApp number exists for this link.
 
 ## Tuning LiveKit on P3 (lkts, lktp, lktq 1-3)

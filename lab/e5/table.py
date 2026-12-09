@@ -246,7 +246,8 @@ def main():
         print(json.dumps(r), flush=True)
         alice = (f"{r['alice_frozen_s_per_min']} ({r['med_alice_frozen']}; "
                  f"{r['alice_frozen_connected_s_per_min']}); windows {r['window_s']} s; WhatsApp same length "
-                 f"{r['whatsapp_frozen_same_length']}" if "alice_frozen_s_per_min" in r else "")
+                 f"{r['whatsapp_frozen_same_length'] if r['whatsapp_frozen_same_length'] is not None else 'none: no WhatsApp number'}"
+                 if "alice_frozen_s_per_min" in r else "")
         md.append(f"| {p} | {k} | {r['calls']} | {', '.join(str(x) for x in r['route'])} | "
                   f"{r['connect_ms']} ({r['med_connect_ms']}) | {r['frozen_s_per_min']} ({r['med_frozen']}) | {alice} | "
                   f"{r['voice_median_ms']} ({r['med_voice_ms']}) | {', '.join(r['clicks_heard'])} | "

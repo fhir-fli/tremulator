@@ -360,8 +360,9 @@ Future<void> _run(
   }
   await room.connect(o['url'] as String, o['token'] as String);
   // Publishing runs beside the call, not before it. `connected` is when
-  // the other side's sound arrives, as our app's `connected` is when its
-  // media path is up; until 2026-12-08 this app published first, so a
+  // the other side's sound track is subscribed. That is not the same step
+  // as our app's `connected` (its peer connection Connected after Bob
+  // answers), so connect times are not compared; until 2026-12-08 this app published first, so a
   // publish that timed out (about 10 s each) delayed `connected`, the
   // clicks and the caller's 180 s timer (review of lkl1-3: Bob's sound
   // reached Alice at 3.1 s, `connected` logged at 18.0 s). A track that

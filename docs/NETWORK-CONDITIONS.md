@@ -125,6 +125,8 @@ the camps' average (5.26 Mbit/s up, 19.15 down, 67 ms; 0% and 1% loss),
 with settings matched as in lab/livekit/PARITY.md, LiveKit and ours were
 level: in 4 of 6 calls each, Alice's frozen time was 3.9-4.1 s/min,
 nearly all of it the start hold. Each app had one call with about 20-25
-s/min frozen, both in the run's first round. LiveKit's picture was
-larger (1280 px almost throughout; ours 960-1280). On P1-P3, the slow
-links, LiveKit fails (lab/livekit/RESULTS-fair.md).
+s/min frozen, both in the run's first round. In rounds 2-3 LiveKit's
+picture was larger (1280 px almost throughout; ours 960-1280); in round
+1 it was mostly smaller. On the slow links LiveKit fails: on P1 it
+dropped every call, on P2 both picture and sound failed, and on P3 its
+picture froze (sound was level with ours) (lab/livekit/RESULTS-fair.md).
