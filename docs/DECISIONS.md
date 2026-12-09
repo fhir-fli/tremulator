@@ -597,3 +597,27 @@ When to revisit: when draft-ietf-mls-pq-ciphersuites gets IANA code points,
 or before the first deployment that keeps patient messages. Not yet
 checked: whether Dart's HTTPS (BoringSSL) and the video-call encryption
 (flutter_webrtc's DTLS) already use post-quantum key agreement.
+
+## D19. LiveKit does not replace our call layer. 2026-12-08
+
+Tested per docs/LIVEKIT-PLAN.md (results lab/livekit/RESULTS.md, tables
+lab/e5/results/lko2nd.md and lkl2nd.md): 18 three-minute calls, three per
+arm per profile, alternating call by call. LiveKit (livekit_client 2.15.0,
+livekit-server 1.13.11, end-to-end encryption on, no setting tuned)
+against our shipped defaults, frozen seconds per minute of Bob's picture
+at Alice, medians: P2 54.1 against ours 4.78 and WhatsApp's same-length
+7.5 (ours failed P2 in the first set the same day, median 44.1, one call
+the known stuck-video defect; LiveKit was 54.9 there); P3 27.55 against 5.87 and 7.0. Voice delay P2 21,151 ms against
+291; P3 1,720 against 535. Clicks heard P1 0/48 against 45/51 (LiveKit
+gave up reconnecting in all three P1 calls). The plan's rule (at or
+under ours and WhatsApp on P2/P3 frozen, voice no worse) fails on both.
+LiveKit connected sooner on every profile (P2 1.8 s against 3.2, and
+its figure is overstated by 0.5-2.2 s), though the two apps' "connected"
+are not the same event.
+
+Its encryption worked: an eavesdropper on the server without the key
+heard 0 of 5 clicks (5 of 5 with the key or with encryption off).
+
+Untested: whether LiveKit's own settings (simulcast, resolution, ping
+timeouts) change the result. Revisit only with a reason to expect they
+would.
