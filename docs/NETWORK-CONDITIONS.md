@@ -120,6 +120,11 @@ https://www.itu.int/en/ITU-D/Emergency-Telecommunications/Documents/2026/Refugee
 In the one measured place (Uganda's camps), download is mostly 10-60
 times P3's rate. Upload is 0.7-11.3 Mbit/s, under 10 times P3 in 7 of 8
 camps. Latency is 44-112 ms (Speedchecker) or 12-47 ms (Ookla). The
-geostationary satellite users see P3's kind of delay. LiveKit has been measured
-only on P1-P3 (lab/livekit/RESULTS-fair.md). How it does on a link like
-the camps' average is unmeasured.
+geostationary satellite users see P3's kind of delay. On a lab link set to
+the camps' average (5.26 Mbit/s up, 19.15 down, 67 ms; 0% and 1% loss),
+with settings matched as in lab/livekit/PARITY.md, LiveKit and ours were
+level: in 4 of 6 calls each, Alice's frozen time was 3.9-4.1 s/min,
+nearly all of it the start hold. Each app had one call with about 20-25
+s/min frozen, both in the run's first round. LiveKit's picture was
+larger (1280 px almost throughout; ours 960-1280). On P1-P3, the slow
+links, LiveKit fails (lab/livekit/RESULTS-fair.md).

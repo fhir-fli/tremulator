@@ -57,6 +57,44 @@ What the logs and captures show:
   stopped video at round trips of 2.9-8.5 s. In lkl16 Alice's send guard never allowed video (5.4 s
   round trip at the end of its start hold).
 
+## The Uganda camp link (lkoc1-3, lklc1-3)
+
+Grey's go 2026-12-09. Alice's link set to the average of the ITU's Uganda
+refugee-camp measurements (docs/NETWORK-CONDITIONS.md): 5.26 Mbit/s up,
+19.15 down, 67 ms round trip (33.5 ms each way), U0 with 0% loss, U1
+with 1%. Relayed, only Alice shaped. LiveKit as matched to ours (no tuning
+arm). Script [run_camp.sh](run_camp.sh), 16:37-17:30 UTC, arms alternating
+call by call. Tables: [lkocamp.md](../e5/results/lkocamp.md),
+[lklcamp.md](../e5/results/lklcamp.md). Per-call freezes, picture and
+events: [camp_check.txt](camp_check.txt) ([camp_check.py](camp_check.py));
+rates at Alice: [rate_at_alice_camp.txt](rate_at_alice_camp.txt).
+table.py now reports Alice's frozen time for field links (no WhatsApp
+number, so no verdict).
+
+| | Ours U0 | LiveKit U0 | Ours U1 | LiveKit U1 |
+|---|---|---|---|---|
+| Alice frozen s/min, per call | 25.17, 4.09, 4.09 | 6.17, 3.92, 3.93 | 5.44, 4.11, 4.13 | 20.34, 3.89, 3.91 |
+| Bob frozen s/min | 23.04, 4.12, 4.11 | 6.52, 3.89, 3.90 | 5.31, 4.13, 4.13 | 20.25, 3.89, 3.88 |
+| Voice delay ms (median per call) | 513, 146, 211 | 220, 178, 222 | 176, 153, 160 | 264, 184, 161 |
+| Clicks heard of 17 | 16, 15, 16 | 15, 16, 16 | 16, 15, 16 | 15, 15, 17 |
+
+- Every call has an 11.7-12.7 s frozen stretch at the start: both apps
+  hold video for the guard's start hold. That alone is about 3.9 s/min.
+- The bad calls were all in round 1 (the first four calls of the run):
+  ours U0 (25.17; Bob's picture first arrived 27 s after connect, then 13
+  more freezes of 1-8 s) and LiveKit U1 (20.34; 15 freezes of 1-6 s from
+  68 s on, and the rate arriving at Alice fell to 450-570 kbit/s for most
+  of 110-160 s). LiveKit U0 in round 1 also had freezes at 108 s and 110
+  s. Rounds 2 and 3 were clean for both apps. Why round 1 differed: not
+  measured.
+- Picture while frames decoded: LiveKit 1280 px for 167 of 168 decoding
+  samples in rounds 2-3; ours 960-1280 px for 140-143 of 169. Median
+  frame rate: ours 24-25, LiveKit 19-25.
+- Connect times (ours 1.2-2.6 s, LiveKit 0.44-0.48 s) are each app's
+  call start to its `connected` event. Those are not the same step in the
+  two apps, so they are not compared.
+- No WhatsApp number exists for this link.
+
 ## Tuning LiveKit on P3 (lkts, lktp, lktq 1-3)
 
 Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit

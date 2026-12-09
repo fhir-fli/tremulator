@@ -15,6 +15,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GATE2 = os.path.join(HERE, "..", "gate2", "results")
+sys.path.insert(0, os.path.join(HERE, "..", "gate2"))
+from labkit import FIELD_LINKS  # noqa: E402
 SETUP_DEADLINE_S = 90
 # WhatsApp's numbers, as rechecked by lab/e5/REVIEW-2026-11-25.md. None: no
 # WhatsApp number.
@@ -178,6 +180,24 @@ def row(profile, calls, judge=True):
         else:
             verdict["frozen"] = ("not comparable: WhatsApp's number is the shaped phone "
                                  "receiving; this run measured Bob receiving")
+    if base in FIELD_LINKS:
+        # A field link (lab/gate2/labkit.py FIELD_LINKS) has no WhatsApp
+        # number, so Alice's frozen time is reported, never judged.
+        matched = [c.get("bob_video") is True and c.get("shape_only") == "alice"
+                   and (c.get("recording_alice") or {}).get("area") == "bob-picture"
+                   and (c.get("recording_alice") or {}).get("window") == "placed-to-hangup"
+                   and (c.get("recording_alice") or {}).get("frozen_s_per_min") is not None
+                   for c in calls]
+        if all(matched):
+            r["alice_frozen_s_per_min"] = [c["recording_alice"]["frozen_s_per_min"] for c in calls]
+            r["med_alice_frozen"] = med(r["alice_frozen_s_per_min"])
+            r["window_s"] = [round(c["recording_alice"]["call_window_s"][1]
+                                   - c["recording_alice"]["call_window_s"][0], 2) for c in calls]
+            r["whatsapp_frozen_same_length"] = None
+            r["alice_frozen_connected_s_per_min"] = [
+                ((c["recording_alice"].get("windows") or {}).get("connected-to-first-end") or {})
+                .get("frozen_s_per_min") for c in calls]
+        verdict["frozen"] = "no WhatsApp number"
     if base == "P4":
         after = [clicks_after_reconnect(c["_dir"]) for c in calls]
         r["clicks_after_first_reconnect"] = after
