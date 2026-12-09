@@ -1,0 +1,81 @@
+lkl15: congestion_control none; 'using send side BWE' x0; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    13.2 s  video-sending {"sending": true, "why": "guard"}
+    13.3 s  remote-video-guard {"sending": true}
+    22.2 s  remote-video-guard {"sending": false}
+    24.2 s  video-sending {"sending": false, "why": "guard"}
+    36.7 s  reconnected {}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lkl16: congestion_control none; 'using send side BWE' x0; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    13.2 s  video-sending {"sending": false, "why": "guard"}
+    13.2 s  remote-video-guard {"sending": true}
+    18.2 s  remote-video-guard {"sending": false}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lkl17: congestion_control none; 'using send side BWE' x0; subscribe-quality None
+    2.9 s  video-sending {"sending": false, "why": "start-hold"}
+    12.5 s  video-sending {"sending": true, "why": "guard"}
+    12.5 s  remote-video-guard {"sending": true}
+    23.5 s  video-sending {"sending": false, "why": "guard"}
+    27.5 s  remote-video-guard {"sending": false}
+    39.3 s  reconnected {}
+    181.6 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lkts1: congestion_control ['use_send_side_bwe: true']; 'using send side BWE' x2; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    13.2 s  video-sending {"sending": true, "why": "guard"}
+    13.2 s  remote-video-guard {"sending": true}
+    14.7 s  stream-state {"kind": "VIDEO", "state": "active"}
+    22.2 s  video-sending {"sending": false, "why": "guard"}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lkts2: congestion_control ['use_send_side_bwe: true']; 'using send side BWE' x2; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    5.2 s  stream-state {"kind": "VIDEO", "state": "active"}
+    13.2 s  video-sending {"sending": false, "why": "guard"}
+    24.2 s  remote-video-guard {"sending": true}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lkts3: congestion_control ['use_send_side_bwe: true']; 'using send side BWE' x2; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    13.3 s  video-sending {"sending": true, "why": "guard"}
+    13.3 s  remote-video-guard {"sending": true}
+    14.1 s  stream-state {"kind": "VIDEO", "state": "active"}
+    22.2 s  remote-video-guard {"sending": false}
+    23.2 s  video-sending {"sending": false, "why": "guard"}
+    182.4 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lktp1: congestion_control ['allow_pause: true']; 'using send side BWE' x0; subscribe-quality None
+    3.7 s  video-sending {"sending": false, "why": "start-hold"}
+    13.3 s  video-sending {"sending": true, "why": "guard"}
+    13.4 s  remote-video-guard {"sending": true}
+    14.1 s  stream-state {"kind": "VIDEO", "state": "active"}
+    21.3 s  remote-video-guard {"sending": false}
+    23.3 s  video-sending {"sending": false, "why": "guard"}
+    182.4 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lktp2: congestion_control ['allow_pause: true']; 'using send side BWE' x0; subscribe-quality None
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    4.4 s  stream-state {"kind": "VIDEO", "state": "active"}
+    11.2 s  remote-video-guard {"sending": false}
+    13.2 s  video-sending {"sending": false, "why": "guard"}
+    36.7 s  reconnected {}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lktp3: congestion_control ['allow_pause: true']; 'using send side BWE' x0; subscribe-quality None
+    2.2 s  stream-state {"kind": "VIDEO", "state": "active"}
+    9.2 s  remote-video-guard {"sending": false}
+    11.2 s  video-sending {"sending": false, "why": "guard"}
+    14.7 s  video-sending {"sending": false, "why": "start-hold"}
+lktq1: congestion_control none; 'using send side BWE' x0; subscribe-quality LOW
+    3.6 s  video-sending {"sending": false, "why": "start-hold"}
+    4.5 s  stream-state {"kind": "VIDEO", "state": "active"}
+    13.2 s  video-sending {"sending": true, "why": "guard"}
+    13.2 s  remote-video-guard {"sending": true}
+    182.3 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lktq2: congestion_control none; 'using send side BWE' x0; subscribe-quality LOW
+    2.8 s  stream-state {"kind": "VIDEO", "state": "active"}
+    4.3 s  video-sending {"sending": false, "why": "start-hold"}
+    13.3 s  video-sending {"sending": true, "why": "guard"}
+    13.3 s  remote-video-guard {"sending": true}
+    182.4 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lktq3: congestion_control none; 'using send side BWE' x0; subscribe-quality LOW
+    2.7 s  stream-state {"kind": "VIDEO", "state": "active"}
+    3.9 s  video-sending {"sending": false, "why": "start-hold"}
+    13.4 s  video-sending {"sending": true, "why": "guard"}
+    13.4 s  remote-video-guard {"sending": true}
+    182.6 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
