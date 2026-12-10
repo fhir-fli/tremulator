@@ -24,14 +24,16 @@
 # lkh10 result: P1 (guard never released, reconnects) held, 0 s decoded;
 # P3 held (start freeze 18.1 s); P2 held to the release, then after the
 # guard's stop at 162.7 s Bob's video went on to the end (14 s decoded).
-# The server log shows why: Alice's signalling ran 5-7 s late (a ping sent
+# The server log shows why: Alice's signalling ran 4.9-7.2 s late (a ping sent
 # 20:01:55.458 arrived 20:02:00.397), nothing from her arrived from
 # 20:02:00.4 until her session resumed at 20:02:13.3, and her disable never
 # reached the server. The hold travels over the weak link in LiveKit's
 # design; our app's sender stops its own video and needs no message.
 # Caveat (cpu_limited_sweep.txt, 2026-12-10): 11 of the 12 lkh calls had
-# CPU-limited encoders, lkh10 P2 226 samples; whether the busy laptop made
-# the signalling late is not measured.
+# CPU-limited encoders, lkh10 P2 226 samples. lkh11-13 (quiet laptop, no
+# CPU limit): the hold held (0 s decoded while held) but no guard stop came
+# mid-call; pings still arrived up to 9.02 s late and Alice's app
+# reconnected 21-24 times per call (signal_delay_check.txt).
 #
 #     QUALITY=none PROFS=P1-blocked,P2-blocked,P3-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 10
 #

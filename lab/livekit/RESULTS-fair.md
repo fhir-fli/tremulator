@@ -26,7 +26,7 @@ lktq1-3. The fix (app/lib/main.dart, `_reassertHold`) resends the hold
 every 200 ms for the first 10 s after subscribing, when the stream turns
 active while held, and on every stats tick while the hold stands. Proof calls lkh1-10 ([run_hold_check.sh](run_hold_check.sh)):
 lkh1-6 (earlier versions) leaked, lkh7-9 and lkh10 P1/P3 held. lkh10 P2
-leaked 14 s: Alice's signalling ran 5-7 s late (a ping sent 20:01:55.458
+leaked 14 s: Alice's signalling ran 4.9-7.2 s late around the stop (a ping sent 20:01:55.458
 reached the server 20:02:00.397) and her resent hold never arrived, so
 that one is LiveKit's design (the receiver's hold travels over the
 receiver's own weak link), not the app. Caveat found later
@@ -40,11 +40,16 @@ lkh10 P2 hit was not repeated. Alice's signalling was still late at times
 on the quiet laptop ([signal_delay_check.txt](signal_delay_check.txt),
 [signal_delay_check.py](signal_delay_check.py): server log time minus
 the send time her app writes into each ping; one laptop, one clock):
-lkh11 6 pings, median 0.28 s, one 9.02 s; lkh12 8 pings, all 0.11-0.12 s
-(the link's 100 ms one way); lkh13 6 pings, median 0.11 s, one 3.32 s;
-lkh10 (busy) 7 pings, median 3.13 s, max 7.19 s. So seconds-late
-signalling happens on P2 without a busy laptop, less often (3 of 20
-pings over 1 s, against 5 of 7). The hold results (frames decoded while
+lkh11 6 pings, median 0.28 s, two over 1 s (2.19, 9.02 s); lkh12 8
+pings, all 0.11-0.12 s (the link's 100 ms one way); lkh13 6 pings,
+median 0.11 s, one 3.32 s; lkh10 (busy) 7 pings, median 3.13 s, 5 over
+1 s, max 7.19 s. So seconds-late signalling happens on P2 without a busy
+laptop. Whether less often cannot be told: Alice pings every 5 s only
+while connected, and in every P2 call her app was reconnecting most of
+the time (reconnect-attempt events: lkh10 24, lkh11 24, lkh12 21, lkh13
+23), so only 6-8 of about 36 pings per call arrived. lkh12, with on-time
+pings, still reconnected every ~30 s and its voice ran 10.9 s late
+(median). The hold results (frames decoded while
 held) do not depend on the encoder.
 
 **Rerun**, 2026-12-09 21:20-23:24 UTC, each block started only after the
