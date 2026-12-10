@@ -129,6 +129,49 @@ mobile or Wi-Fi): 1.6%. About 40% of lossy slices were followed by another
 within 500 ms (losses come in bursts). Where the far ends were is
 unknown, and this counts slices with any loss, not a loss rate.
 
+**What a vendor calls enough.** Microsoft, "Prepare your organization's
+network for Microsoft Teams"
+(https://learn.microsoft.com/en-us/microsoftteams/prepare-network), read
+2026-12-10: one-to-one video, kbit/s each way, minimum 150/150 ("up to
+240p"), recommended 1,500/1,500; audio minimum 10/10. P2 (300) is twice
+Teams' video minimum; P1 (50) is under it and over its audio minimum.
+
+**Disasters: how many cell sites go dead.** FCC Communications
+Status Reports (DIRS), read from the PDFs:
+- Hurricane Maria, Puerto Rico: 95.6% of cell sites out on 2017-09-23
+  (https://docs.fcc.gov/public/attachments/DOC-346860A1.pdf; the FCC notes
+  many providers had not yet reported, so it was incomplete); 74.1% still
+  out on 2017-10-16 (DOC-347244A1).
+- Hurricane Helene, 2024-10-01 (DOC-406055A1): 21.7% out across the area;
+  North Carolina 48.7%, Georgia 21.9%; Florida 36.7%, but that is one county (Hamilton, 11 of 30
+  sites).
+These count dead sites, not how well the surviving ones carry a call. No
+source read gives loss or rate on surviving sites.
+
+**Health care, from PubMed** (E-utilities, 2026-12-10; four searches
+across disaster, low-resource, MSF and video-quality terms, 100 unique
+records;
+known positive Delaigue 2018 found; abstracts read):
+- MSF's service is store-and-forward: 5,646 cases 2010-2017, median
+  answer time fell from 20 h to 5 h (Delaigue et al., J Glob Health 2018, PMID 30574293).
+- Refugee telehealth clinic, Australia: "A bandwidth of at least 512 kbps
+  and latency of no more than 300 ms was necessary to conduct an adequate
+  multipoint videoconference"; 25% of consultations had technical
+  problems, mostly sound and drop-outs (Schulz et al., Intern Med J 2014,
+  PMID 25051995).
+- Video consultations over 4G (University of Queensland group): clinicians rated audio 4.1 and
+  video 4.4 of 5 over 50 hours; quality did not track measured loss or
+  jitter (Caffery and Smith, J Telemed Telecare 2015, PMID 25766856).
+- Myanmar 2025 earthquake, volunteer low-bandwidth service, 359
+  consultations: it reached people already online, mostly urban, aged
+  15-44 (86%), not the rural epicentre (Thaw et al., NPJ Digit Med 2026,
+  PMID 43132831).
+- New England hospitals, disaster teleconsultation survey: 94% reported
+  internet or cellular good enough for video; rural 86% vs urban 95%;
+  kept cellular through an internet outage rural 58% vs urban 84%. The
+  authors advise low-bandwidth technology for rural hospitals (Boyle et
+  al., JMIR Public Health Surveill 2023, PMID 37368481).
+
 ### What these numbers cannot tell us
 
 - A speed test is a few seconds of full load at a moment the user chose. It
