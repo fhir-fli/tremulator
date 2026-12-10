@@ -35,6 +35,11 @@
 #
 #     QUALITY=none PROFS=P1-blocked,P2-blocked,P3-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 10
 #
+# lkh11-13: P2 only, QUIET=1 (wait_quiet.sh before every call), to see
+# whether Alice's signalling still runs seconds late on a quiet laptop.
+#
+#     QUIET=1 QUALITY=none PROFS=P2-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 11 12 13
+#
 #     bash lab/livekit/run_hold_check.sh [n n n]   (default 1 2 3; log: run_hold_check.log)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -52,6 +57,7 @@ for n in ${*:-1 2 3}; do
     r=lab/gate2/results/$label/$p
     [ -e "$r" ] && mv "$r" "$r-incomplete-$(date +%Y%m%d%H%M%S)"
   done
+  [ "${QUIET:-0}" = 1 ] && { bash lab/livekit/wait_quiet.sh || exit 1; }
   python3 lab/gate2/calls.py --label "$label" --profiles "$PROF" $M $build || code=$?
   build="--skip-build"
   echo "run_hold_check.sh $label: done (code so far $code)"
