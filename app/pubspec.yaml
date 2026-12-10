@@ -37,6 +37,9 @@ dependencies:
     path: ../packages/tremulator_mailbox
 
 dev_dependencies:
+  # unimported: a command-line tool, run as `dart run flutter_launcher_icons`;
+  # it writes the app icons from the flutter_launcher_icons block below.
+  flutter_launcher_icons: ^0.14.4
   flutter_test:
     sdk: flutter
   very_good_analysis: ^10.0.0
@@ -49,3 +52,21 @@ flutter:
 dependency_overrides:
   flutter_webrtc:
     path: ../third_party/flutter_webrtc
+
+# App icon: fhirfli-icons set. Regenerate with
+# `dart run flutter_launcher_icons`, then apply_app_icons.py for the favicon, and the rest.
+# Linux has no generator; its icon is
+# linux/runner/resources/app_icon.png (the rounded 512 tile).
+flutter_launcher_icons:
+  image_path: "assets/icon/tremulator-launcher-1024.png"
+  android: true
+  ios: false
+  adaptive_icon_background: "#0E1726"
+  adaptive_icon_foreground: "assets/icon/tremulator-adaptive-foreground-1024.png"
+  # Brings the insect inside Android's 66 dp safe zone (measured).
+  adaptive_icon_foreground_inset: 12
+  web:
+    generate: true
+    image_path: "assets/icon/tremulator-launcher-1024.png"
+    background_color: "#0E1726"
+    theme_color: "#0E1726"
