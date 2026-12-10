@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The reruns after the view-hold fix (Grey's go 2026-12-09). Alice's hold on
-# Bob's video was lost in 20 of 45 guarded LiveKit calls
+# Bob's video was lost in 25 of 45 guarded LiveKit calls
 # (view_hold_check.txt); the app now re-sends it every 200 ms from
 # subscription (main.dart, proved on lkh7-9). Three blocks, each started
 # only once the laptop is quiet (wait_quiet.sh):

@@ -54,9 +54,9 @@ the connection."
 
 | Link | ATA 384 kbit/s each way | One-way delay the link adds (G.1010: < 150 preferred, < 400 limit) | Measured mouth to ear | G.1010 loss: voice < 3%, video < 1% |
 |---|---|---|---|---|
-| P1 | below (50) | 200 ms | WhatsApp 690-696 ms (GATE1.md); ours 2,356 and 3,666 ms (RESULTS-fair.md) | 5%: over both |
+| P1 | below (50) | 200 ms | WhatsApp 690-696 ms (GATE1.md); ours 1,262 ms, LiveKit 9,552 ms (lko/lkl18-20, RESULTS-fair.md) | 5%: over both |
 | P2 | below (300) | 100 ms | not settled (GATE1.md) | 2%: voice inside, video over |
-| P3 | above (1,000) | 350 ms | ours 449 and 593, LiveKit 413 and 469 ms (RESULTS-fair.md) | 1%: voice inside, video not under |
+| P3 | above (1,000) | 350 ms | ours 478, LiveKit 441 ms (lko/lkl18-20, RESULTS-fair.md) | 1%: voice inside, video not under |
 
 The guidelines' delay is end to end, "mouth-to-ear" (G.114). The link's
 delay alone is inside 400 ms on all three; what callers heard on P1 and P3
@@ -123,10 +123,14 @@ camps. Latency is 44-112 ms (Speedchecker) or 12-47 ms (Ookla). The
 geostationary satellite users see P3's kind of delay. On a lab link set to
 the camps' average (5.26 Mbit/s up, 19.15 down, 67 ms; 0% and 1% loss),
 with settings matched as in lab/livekit/PARITY.md, LiveKit and ours were
-level: in 4 of 6 calls each, Alice's frozen time was 3.9-4.1 s/min,
-nearly all of it the start hold. Each app had one call with about 20-25
-s/min frozen, both in the run's first round. In rounds 2-3 LiveKit's
-picture was larger (1280 px almost throughout; ours 960-1280); in round
-1 it was mostly smaller. On the slow links LiveKit fails: on P1 it
-dropped every call, on P2 both picture and sound failed, and on P3 its
-picture froze (sound was level with ours) (lab/livekit/RESULTS-fair.md).
+level: in the three rounds run on a quiet laptop (2, 3 and 5; 6 calls
+per app), Alice's frozen time was 3.9-4.1 s/min, nearly all of it the start
+hold, and LiveKit's picture was larger (1280 px almost throughout; ours
+mostly 960-1280). Rounds 1 and 4 ran while the laptop was busy (every
+call's encoders CPU-limited) and are not used. On the slow links LiveKit
+fails, also after its view hold was fixed (rerun lkl18-20): on P1, where
+neither app showed a picture, its sound was about 10 s late (ours 1.3 s)
+and one of 3 calls dropped; on
+P2 both picture and sound failed; on P3 its picture froze (sound level
+with ours), and asking for its lowest video quality did not pass P3
+either (lab/livekit/RESULTS-fair.md).

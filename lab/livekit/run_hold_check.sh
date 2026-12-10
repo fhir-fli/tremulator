@@ -2,7 +2,7 @@
 # Proof of the view-hold fix (lab/livekit/app/lib/main.dart `_reassertHold`,
 # 2026-12-09, Grey's go). livekit-server 1.13.11 clears a subscriber's
 # `disabled` setting when it binds a track with adaptive stream on, so
-# Alice's hold on Bob's video was lost in 20 of 45 guarded LiveKit calls
+# Alice's hold on Bob's video was lost in 25 of 45 guarded LiveKit calls
 # (view_hold_check.txt), including all three Q-arm calls (lktq1-3). This
 # repeats the Q arm on P3 relayed, three 60 s calls (lkh1-3), with the
 # server at debug level. The first call builds the fixed app into the image.

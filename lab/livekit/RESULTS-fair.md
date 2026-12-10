@@ -10,7 +10,70 @@ per profile, the arms alternating call by call. Tables:
 [lklfair.md](../e5/results/lklfair.md) (LiveKit, lkl7-9). All P1-P3 relayed
 (`-blocked`); only Alice's link shaped.
 
-## Rerun with both fixes (lko15-17, lkl15-17), the result to use
+## Hold fixed, rerun (lko18-20, lkl18-20, lktq4-6, lkoc5/lklc5), the result to use
+
+**Defect, mine, now fixed.** In the LiveKit app, Alice's "don't send me
+Bob's video" (her guard's hold) was lost when sent before the server had
+bound Bob's track to her: livekit-server 1.13.11 clears it on bind with
+adaptive stream on (pkg/rtc/subscribedtrack.go `Bound()`, "enabling
+subscriber track settings on bind"), and livekit_client 2.15.0's
+`disable()` does nothing if it thinks the hold is already set. The bind
+came 0.46-0.51 s after `connected`. So Bob's video reached Alice while her
+guard held it: 25 of the 45 guarded LiveKit calls before the fix decoded
+1 s or more of it ([view_hold_check.txt](view_hold_check.txt),
+[view_hold_check.py](view_hold_check.py)), lkts2 18 s and all three of
+lktq1-3. The fix (app/lib/main.dart, `_reassertHold`) resends the hold
+every 200 ms for the first 10 s after subscribing, when the stream turns
+active while held, and on every stats tick while the hold stands. Proof calls lkh1-10 ([run_hold_check.sh](run_hold_check.sh)):
+lkh1-6 (earlier versions) leaked, lkh7-9 and lkh10 P1/P3 held. lkh10 P2
+leaked 14 s: Alice's signalling ran 5-7 s late (a ping sent 20:01:55.458
+reached the server 20:02:00.397) and her resent hold never arrived, so
+that one is LiveKit's design (the receiver's hold travels over the
+receiver's own weak link), not the app.
+
+**Rerun**, 2026-12-09 21:20-23:24 UTC, each block started only after the
+laptop was quiet ([wait_quiet.sh](wait_quiet.sh): disk writes, iowait and
+CPU idle, three one-minute samples in a row), driver
+[run_after_hold_fix.sh](run_after_hold_fix.sh). No encoder was
+CPU-limited in any of the 25 calls. All 14 guarded LiveKit calls decoded
+0 s of Bob's video while held. Tables:
+[lkofair181920.md](../e5/results/lkofair181920.md),
+[lklfair181920.md](../e5/results/lklfair181920.md),
+[lktq456.md](../e5/results/lktq456.md),
+[lkocamp5.md](../e5/results/lkocamp5.md),
+[lklcamp5.md](../e5/results/lklcamp5.md).
+
+| Profile | Measure | Ours | LiveKit | WhatsApp, same length |
+|---|---|---|---|---|
+| P1 | clicks heard of 17 | 12, 14, 14 | 8, 9, 13 | - |
+| P1 | voice delay ms (median) | 1,262 | 9,552 | - |
+| P1 | calls ended by the network | 0 | 1 (lkl20, reconnectAttemptsExceeded) | - |
+| P2 | Alice frozen s/min | 4.84 (pass, 3 of 3) | 54.78 (fail, 0 of 3) | 7.55 ours, 7.51 LiveKit's |
+| P2 | voice delay ms | 264 | 15,641 | - |
+| P2 | clicks heard of 17 | 17, 16, 15 | 1, 5, 1 | - |
+| P3 | Alice frozen s/min, per call | 6.53, 6.01, 6.02 | 59.47, 59.18, 59.03 | 6.96-6.97 ours, 7.02-7.03 LiveKit's |
+| P3 | voice delay ms | 478 | 441 | - |
+| P3, LiveKit asking LOW (Q) | Alice frozen s/min, per call | - | 6.38, 9.42, 8.55 (fail, 1 of 3) | 7.0-7.03 |
+
+- LiveKit still fails P2 and P3 by the same margins as lkl15-17 (P2
+  55.29, P3 58.97 then). Few of those calls had leaked (no P2 call; lkl16
+  P3, 4 s), so this shows the fix did not change P2-P3, not more.
+- On P1 neither app showed a picture (Alice frozen 60.0 in every call of
+  both); the difference is sound.
+- **The Q arm's earlier pass (lktq1-3, 4.82, 4.14, 4.63) is void**: all
+  three leaked. With the hold holding, Q fails P3 (median 8.55 against
+  7.0).
+- P1 changed after the fix: LiveKit's sound was heard (8-13 of 17
+  clicks, 9.5-10.8 s late) where in lkl15-17 none was, and 2 of 3 calls
+  lasted to hang-up where all 3 dropped before. All three lkl15-17 P1
+  calls had leaked (7, 4 and 5 s decoded while held). Whether the leak
+  caused the difference: not measured.
+- Ours P3 call 1 (lko18) ran 187.86 s, 0.01 s longer than WhatsApp's
+  recording, so table.py gives it no verdict; calls 2-3 pass (6.01, 6.02
+  against 6.96-6.97).
+- Camp round 5: see the camp section.
+
+## Rerun with both fixes (lko15-17, lkl15-17): superseded by lko/lkl18-20 (the hold leaked in 4 of these 9 LiveKit calls: all three P1, and lkl16 P3)
 
 Run 2026-12-09 07:52-09:10 UTC, as the first run, with the LiveKit app's
 timeouts set to ours and its video stop holding (PARITY.md rows 18 and 22;
@@ -108,17 +171,26 @@ number, so no verdict).
   was CPU-limited again (94-153 samples per phone). Alice frozen: ours
   4.17 (U0) and 4.29 (U1); LiveKit 2.22 and 2.01, but LiveKit's start
   freeze on the recording was 3.7-4.3 s although its guard held video to
-  11.4-11.6 s, as in rounds 2-3 (not explained). Round 4 is a lab fault
+  11.4-11.6 s, as in rounds 2-3: the hold leaked in both (8 and 9 s decoded while
+  held, view_hold_check.txt). Round 4 is a lab fault
   too ([lkocamp4.md](../e5/results/lkocamp4.md),
   [lklcamp4.md](../e5/results/lklcamp4.md),
-  [camp_check_round4.txt](camp_check_round4.txt)). Round 5 waits for CPU
-  idle of at least 10% as well (run_camp_quiet.sh 5).
+  [camp_check_round4.txt](camp_check_round4.txt)).
+- Round 5 (lkoc5/lklc5, 23:07-23:24 UTC), after the hold fix, waited for
+  a quiet disk and CPU ([wait_quiet.sh](wait_quiet.sh)); no encoder was
+  CPU-limited and LiveKit's hold held. Alice frozen: ours 4.05 (U0), 4.12
+  (U1); LiveKit 3.93, 3.91. Voice 121 and 99 ms ours, 118 and 122
+  LiveKit; 16 of 17 clicks in all four. Picture while decoding: LiveKit
+  1280 px in 167 of 168 samples; ours 1280 px in 113 and 79 of 169 (the
+  rest 320-960; 960-1280 in 141 and 133). Median frames/s: ours 27, 27;
+  LiveKit 27, 22 ([camp_check_round5.txt](camp_check_round5.txt)). Close
+  to rounds 2-3 (ours 960-1280 in 135-143 of 169, 24-25 frames/s).
 - lab/e5/table.py now marks any call whose encoders were CPU-limited as a
   lab fault. [cpu_limited_sweep.txt](cpu_limited_sweep.txt) checks all
   1,057 call directories: 27 have CPU-limited samples. Besides the camp
   and tuning calls above: lkl7, lkl8 and lkl10 (superseded LiveKit runs),
   e5r3 P5 (one call), and E2-era runs calls9, calls10, calls12, calls17,
-  calls18, calls18c. None of lko15-17 or lkl15-17, the results in use. Two further facts in the data: (a) in
+  calls18, calls18c. None of lko15-17, lkl15-17 or the rerun after the hold fix (lko/lkl18-20, lktq4-6, lkoc5/lklc5), the results in use. Two further facts in the data: (a) in
   round 1 the rate reaching Alice in both LiveKit calls fell to 450-575
   kbit/s at 60-80 s, and in U1 also at 110-160 s, but U0 had no freeze
   of 1 s or more at 60-80 s, so a dip does not by itself mean a freeze;
@@ -139,6 +211,13 @@ number, so no verdict).
 - No WhatsApp number exists for this link.
 
 ## Tuning LiveKit on P3 (lkts, lktp, lktq 1-3)
+
+**This tuning run is void where the hold leaked** (see "Hold fixed,
+rerun"): all three Q calls (so Q's pass below is void; rerun as lktq4-6,
+Q fails P3), lkts2 (18 s decoded while held, so its "video kept on"
+below is the leak), lktp2 (4 s) and lktp3 (51 s: the video that "kept
+arriving after Alice's guard had asked" below is the leak). Not rerun:
+S and P.
 
 Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit
 arm (lkl15-17), three calls each on P3-blocked, the arms alternating call by
@@ -172,7 +251,7 @@ Settings acted, per call ([tuning_check.txt](tuning_check.txt)):
 
 What it shows:
 
-- **Q passes P3**, and was the only arm to. Bob's picture reached Alice
+- (Void: leaked.) **Q passes P3**, and was the only arm to. Bob's picture reached Alice
   at 240-320 px wide and 15 frames/s; ours at 480-960 px and 27-28 frames/s.
   Nothing overfilled her link: 130-164 kbit/s in the first 10 s and
   216-243 after, against the baseline's busiest 10 s of 2.27-2.73 Mbit/s.

@@ -615,7 +615,7 @@ Future<void> _run(
 /// `disabled` flag to force a visibility update"), and livekit_client
 /// 2.15.0's `disable()` sends nothing when already disabled
 /// (publication/remote.dart), so a hold sent before the bind was lost for
-/// the rest of the call (lab/livekit/view_hold_check.txt: 20 of 45 guarded
+/// the rest of the call (lab/livekit/view_hold_check.txt: 25 of 45 guarded
 /// calls).
 /// `sendUpdateTrackSettings` re-sends the settings built from the
 /// publication's own state, in which the app's disable stands.
