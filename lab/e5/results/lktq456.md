@@ -1,0 +1,3 @@
+| Profile | Kind | Calls | Route | Connect ms (median) | Bob frozen s/min (median) | Alice frozen s/min, Bob's picture (median; connected window; window lengths; WhatsApp over the same lengths) | Voice ms (median) | Clicks heard | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| P3-blocked | video | 3 | livekit-server, livekit-server, livekit-server | [3718, 3661, 3097] (3661) | [13.26, 10.37, 10.33] (10.37) | [6.38, 9.42, 8.55] (8.55; [5.28, 8.41, 7.68]); windows [186.03, 185.99, 185.15] s; WhatsApp same length [7.0, 7.0, 7.03] | [439, 418, 418] (418) | 16/17, 16/17, 16/17 | connect: no WhatsApp number; voice: no WhatsApp number; frozen: fail (median 8.55 vs WhatsApp same length 7.0; 1 of 3 calls at or under WhatsApp's same-length number) |
