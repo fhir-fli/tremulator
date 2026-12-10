@@ -101,6 +101,34 @@ https://www.itu.int/en/ITU-D/Emergency-Telecommunications/Documents/2026/Refugee
 - One satellite provider in the national list (Skylogic, 5 tests): 639 ms
   latency, 11.5 down, 3.6 up. That is P3's kind of delay.
 
+**Rural United States, mobile.** Srinivasavaradhan, Liu and Belding,
+"Broadband Access: Assessing the Interplay Between Wireline, Fixed
+Wireless, and Mobile Networks in the U.S." (TPRC 2025;
+https://ebelding.cs.ucsb.edu/sites/default/files/publications/srinivasavaradhan_tprc_25.pdf),
+read from the PDF. Ookla mobile speed tests, 2024, nationwide:
+
+- All mobile tests (Table 2): upload 25th percentile 3.26 Mbit/s, median
+  10.52; latency 25th 21 ms, median 29, 75th 41.
+- Rural census blocks (Figure 15, text): "60% of rural blocks have average
+  upload speeds under 10 Mbps, as opposed to only 35% of urban blocks";
+  "75% of urban blocks maintain average latencies below 50 ms, compared to
+  60% of rural blocks".
+- The national 25th-percentile upload is about 10 times P2's rate and 3
+  times P3's. No loss figures. Places with no signal leave no speed tests,
+  so they are not in these numbers.
+
+**Loss on a good network.** Tailai Song, Paolo Garza, Michela Meo and
+Maurizio Matteo Munafò, "Towards the Detection of Unobservable Losses in
+Real-Time Communications" (IEEE LANMAN 2024, doi 10.1109/lanman61958.2024.10621889;
+https://iris.polito.it/retrieve/handle/11583/2992039/740282), Table I.
+Inbound real-time media (RTP) crossing a university campus's border
+routers, Jan-Mar 2020 and Mar 2023, applications mostly unidentified:
+1.3% and 0.5% of half-second slices held any lost or too-late packet. The
+authors' own 71 Jitsi and Webex calls (Apr 2020 - Jan 2021; Ethernet,
+mobile or Wi-Fi): 1.6%. About 40% of lossy slices were followed by another
+within 500 ms (losses come in bursts). Where the far ends were is
+unknown, and this counts slices with any loss, not a loss rate.
+
 ### What these numbers cannot tell us
 
 - A speed test is a few seconds of full load at a moment the user chose. It
