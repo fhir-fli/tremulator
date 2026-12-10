@@ -216,8 +216,39 @@ number, so no verdict).
 rerun"): all three Q calls (so Q's pass below is void; rerun as lktq4-6,
 Q fails P3), lkts2 (18 s decoded while held, so its "video kept on"
 below is the leak), lktp2 (4 s) and lktp3 (51 s: the video that "kept
-arriving after Alice's guard had asked" below is the leak). Not rerun:
-S and P.
+arriving after Alice's guard had asked" below is the leak).
+
+**S and P rerun with the fix** ([run_tuning_after_fix.sh](run_tuning_after_fix.sh)):
+
+- lkts4-6/lktp4-6 (2026-12-10 04:46-05:15 UTC, laptop checked quiet at
+  the start only): encoders CPU-limited in 5 of 6 calls, so a lab fault
+  ([lkts456.md](../e5/results/lkts456.md),
+  [lktp456.md](../e5/results/lktp456.md)). The hold also leaked at the
+  start of lkts4 (Bob's video active 1.5 s after connect although the
+  200 ms resend was running; 3 s decoded) and 1 s in lktp5; the server
+  logged at info only, so why is not seen.
+- lkts7-9/lktp7-9 (05:19-06:16 UTC; quiet checked before every call,
+  server at debug): encoders CPU-limited in lkts7 and lktp7 (149 and 147
+  samples) though the check passed before each; none in the other 4.
+  Alice frozen s/min: S 58.20, 57.89, 58.26 (connected window); P 57.53,
+  58.51, 59.53; WhatsApp same length 7.02: both fail 0 of 3, also in
+  the 4 calls without a CPU limit. Voice 479-527 ms, 15 of 17 clicks in
+  every call ([lkts789.md](../e5/results/lkts789.md),
+  [lktp789.md](../e5/results/lktp789.md)). No start leak in any of the 6.
+- view_hold_check flags lkts7 (1 s), lkts8 (2 s) and lktp7 (2 s), all
+  after a guard stop mid-call. [stop_drain_check.txt](stop_drain_check.txt)
+  ([stop_drain_check.py](stop_drain_check.py)) shows the server got
+  Alice's hold 0.36-0.37 s after each of the 6 stops. Video-size packets
+  (over 400 bytes) then stopped entering her link 0.34-0.46 s after the
+  stop in 4 calls, but 1.86 and 2.57 s after in lkts8 and lkts7 (S arm;
+  why the server kept sending: not measured). After her shaper they kept
+  reaching her phone until 2.2-7.7 s after the stop, and frames decoded
+  until about 4.0 s after in the three flagged calls. So these three are
+  video already sent and queued on the shaped link (and, in S, sent late),
+  not a hold the server ignored; view_hold_check's 3 s allowance after a
+  stop is shorter than that drain. What the packets arriving 5-7.7 s
+  after the stop in lktp7-9 are (no frames decoded from them in lktp8-9):
+  not measured.
 
 Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit
 arm (lkl15-17), three calls each on P3-blocked, the arms alternating call by
