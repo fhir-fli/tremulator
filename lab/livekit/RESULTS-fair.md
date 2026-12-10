@@ -32,9 +32,20 @@ that one is LiveKit's design (the receiver's hold travels over the
 receiver's own weak link), not the app. Caveat found later
 (cpu_limited_sweep.txt, refreshed 2026-12-10): 11 of the 12 lkh calls had
 CPU-limited encoders, lkh10 P2 the most (226 samples), so the laptop was
-busy; whether that, not the link, made her signalling 5-7 s late is not
-measured. The hold results (frames decoded while held) do not depend on
-the encoder.
+busy. So P2 was rerun on a quiet laptop (lkh11-13, 2026-12-10,
+wait_quiet.sh before every call, server at debug, no CPU-limited
+samples): the hold held in all three (0 s decoded while held, first frame
+0.9-1.0 s after release), but no guard stop came mid-call, so the case
+lkh10 P2 hit was not repeated. Alice's signalling was still late at times
+on the quiet laptop ([signal_delay_check.txt](signal_delay_check.txt),
+[signal_delay_check.py](signal_delay_check.py): server log time minus
+the send time her app writes into each ping; one laptop, one clock):
+lkh11 6 pings, median 0.28 s, one 9.02 s; lkh12 8 pings, all 0.11-0.12 s
+(the link's 100 ms one way); lkh13 6 pings, median 0.11 s, one 3.32 s;
+lkh10 (busy) 7 pings, median 3.13 s, max 7.19 s. So seconds-late
+signalling happens on P2 without a busy laptop, less often (3 of 20
+pings over 1 s, against 5 of 7). The hold results (frames decoded while
+held) do not depend on the encoder.
 
 **Rerun**, 2026-12-09 21:20-23:24 UTC, each block started only after the
 laptop was quiet ([wait_quiet.sh](wait_quiet.sh): disk writes, iowait and

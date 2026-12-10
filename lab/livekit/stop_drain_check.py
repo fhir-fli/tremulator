@@ -27,7 +27,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "..", "gate2", "results")
-PROF = "P3-blocked"
+PROF = os.environ.get("PROF", "P3-blocked")
 
 
 def ts(s):
