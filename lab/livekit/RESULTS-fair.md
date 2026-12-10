@@ -29,7 +29,12 @@ lkh1-6 (earlier versions) leaked, lkh7-9 and lkh10 P1/P3 held. lkh10 P2
 leaked 14 s: Alice's signalling ran 5-7 s late (a ping sent 20:01:55.458
 reached the server 20:02:00.397) and her resent hold never arrived, so
 that one is LiveKit's design (the receiver's hold travels over the
-receiver's own weak link), not the app.
+receiver's own weak link), not the app. Caveat found later
+(cpu_limited_sweep.txt, refreshed 2026-12-10): 11 of the 12 lkh calls had
+CPU-limited encoders, lkh10 P2 the most (226 samples), so the laptop was
+busy; whether that, not the link, made her signalling 5-7 s late is not
+measured. The hold results (frames decoded while held) do not depend on
+the encoder.
 
 **Rerun**, 2026-12-09 21:20-23:24 UTC, each block started only after the
 laptop was quiet ([wait_quiet.sh](wait_quiet.sh): disk writes, iowait and
@@ -187,8 +192,9 @@ number, so no verdict).
   to rounds 2-3 (ours 960-1280 in 135-143 of 169, 24-25 frames/s).
 - lab/e5/table.py now marks any call whose encoders were CPU-limited as a
   lab fault. [cpu_limited_sweep.txt](cpu_limited_sweep.txt) checks all
-  1,057 call directories: 27 have CPU-limited samples. Besides the camp
-  and tuning calls above: lkl7, lkl8 and lkl10 (superseded LiveKit runs),
+  1,106 call directories (refreshed 2026-12-10): 45 have CPU-limited
+  samples. Besides the camp and tuning calls above (lkts5-7 and lktp4-7
+  among the reruns below) and the hold proof calls lkh1-10 (11 of 12): lkl7, lkl8 and lkl10 (superseded LiveKit runs),
   e5r3 P5 (one call), and E2-era runs calls9, calls10, calls12, calls17,
   calls18, calls18c. None of lko15-17, lkl15-17 or the rerun after the hold fix (lko/lkl18-20, lktq4-6, lkoc5/lklc5), the results in use. Two further facts in the data: (a) in
   round 1 the rate reaching Alice in both LiveKit calls fell to 450-575
@@ -223,32 +229,39 @@ arriving after Alice's guard had asked" below is the leak).
 - lkts4-6/lktp4-6 (2026-12-10 04:46-05:15 UTC, laptop checked quiet at
   the start only): encoders CPU-limited in 5 of 6 calls, so a lab fault
   ([lkts456.md](../e5/results/lkts456.md),
-  [lktp456.md](../e5/results/lktp456.md)). The hold also leaked at the
-  start of lkts4 (Bob's video active 1.5 s after connect although the
-  200 ms resend was running; 3 s decoded) and 1 s in lktp5; the server
-  logged at info only, so why is not seen.
+  [lktp456.md](../e5/results/lktp456.md)). view_hold_check flags lkts4
+  (3 s) and lktp5 (1 s). In lkts4, 1 s (3 frames) was at the start: Bob's
+  video went active 1.5 s after connect although the 200 ms resend was
+  running; the server logged at info only, so why is not seen. Its other
+  2 s, and lktp5's 1 s, came 3-9 s after a guard stop mid-call, while
+  video already queued on her link still arrived (as below).
 - lkts7-9/lktp7-9 (05:19-06:16 UTC; quiet checked before every call,
   server at debug): encoders CPU-limited in lkts7 and lktp7 (149 and 147
   samples) though the check passed before each; none in the other 4.
   Alice frozen s/min: S 58.20, 57.89, 58.26 (connected window); P 57.53,
   58.51, 59.53; WhatsApp same length 7.02: both fail 0 of 3, also in
-  the 4 calls without a CPU limit. Voice 479-527 ms, 15 of 17 clicks in
+  the 4 calls without a CPU limit. Voice 477-527 ms, 15 of 17 clicks in
   every call ([lkts789.md](../e5/results/lkts789.md),
   [lktp789.md](../e5/results/lktp789.md)). No start leak in any of the 6.
 - view_hold_check flags lkts7 (1 s), lkts8 (2 s) and lktp7 (2 s), all
   after a guard stop mid-call. [stop_drain_check.txt](stop_drain_check.txt)
-  ([stop_drain_check.py](stop_drain_check.py)) shows the server got
-  Alice's hold 0.36-0.37 s after each of the 6 stops. Video-size packets
-  (over 400 bytes) then stopped entering her link 0.34-0.46 s after the
-  stop in 4 calls, but 1.86 and 2.57 s after in lkts8 and lkts7 (S arm;
-  why the server kept sending: not measured). After her shaper they kept
-  reaching her phone until 2.2-7.7 s after the stop, and frames decoded
-  until about 4.0 s after in the three flagged calls. So these three are
-  video already sent and queued on the shaped link (and, in S, sent late),
-  not a hold the server ignored; view_hold_check's 3 s allowance after a
-  stop is shorter than that drain. What the packets arriving 5-7.7 s
-  after the stop in lktp7-9 are (no frames decoded from them in lktp8-9):
-  not measured.
+  ([stop_drain_check.py](stop_drain_check.py); payload types from each
+  call's own SDP) shows, for all 6 stops: the server got Alice's hold
+  0.36-0.37 s after the stop and muted its forwarding of Bob's video to her
+  at 0.46-0.47 s ("setting forwarder mute"); the last of Bob's video
+  packets entered her link at 0.34-0.46 s. In lkts7 and lkts8 resends of
+  earlier video packets (RTX) went on to 2.57 and 1.86 s, answering her
+  requests for lost packets. Video already in her shaped link kept
+  reaching her phone until 1.6-7.7 s after the stop (in lktp7-9, 6.9-7.7
+  s: those packets had entered the link before the stop and sat up to
+  about 8 s in its queue), and frames decoded until about 4 s after (stats
+  are 1 s apart) in the three flagged calls. So these are video sent
+  before the hold took effect, not a hold the server ignored;
+  view_hold_check's 3 s allowance after a stop is shorter than that queue.
+  Her incoming queue is limited to 1,000 packets: it peaked at 996 and 956
+  packets in lktp8 and lktp9 and dropped 1,404 and 945 packets over the
+  call, against 102-124 in lkts7-9 (about the 1% loss set); no frame
+  decoded after the stop in lktp8, lktp9 or lkts9.
 
 Grey's go 2026-12-09. Three arms, each ONE change from the rerun's LiveKit
 arm (lkl15-17), three calls each on P3-blocked, the arms alternating call by

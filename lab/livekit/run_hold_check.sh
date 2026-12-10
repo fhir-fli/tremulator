@@ -29,6 +29,9 @@
 # 20:02:00.4 until her session resumed at 20:02:13.3, and her disable never
 # reached the server. The hold travels over the weak link in LiveKit's
 # design; our app's sender stops its own video and needs no message.
+# Caveat (cpu_limited_sweep.txt, 2026-12-10): 11 of the 12 lkh calls had
+# CPU-limited encoders, lkh10 P2 226 samples; whether the busy laptop made
+# the signalling late is not measured.
 #
 #     QUALITY=none PROFS=P1-blocked,P2-blocked,P3-blocked CALL_S=180 bash lab/livekit/run_hold_check.sh 10
 #
