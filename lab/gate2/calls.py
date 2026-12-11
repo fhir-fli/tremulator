@@ -1152,7 +1152,15 @@ def qdisc_facts(nodes, host_d, stem="_qdisc"):
         if not os.path.exists(p):
             out[c] = None
             continue
-        rows = [tuple(int(g) for g in m.groups()) for m in QDISC.finditer(open(p).read())]
+        # Only the root qdisc's counters: on a `-blocked` or `--shape-only`
+        # call eth0 also carries an `ingress ffff:` qdisc (the direct-route
+        # drop filter, the redirect to ifb), printed after the root one, and
+        # until 2026-12-10 its counters were read as the link's (review of
+        # qc1: 202 "dropped" against netem's 249).
+        rows = [tuple(int(g) for g in m.groups())
+                for block in re.split(r"(?m)^(?=qdisc )", open(p).read())
+                if block.startswith("qdisc ") and " root " in block.splitlines()[0]
+                for m in QDISC.finditer(block)]
         if not rows:
             out[c] = {"samples": 0}
             continue

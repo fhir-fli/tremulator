@@ -9,7 +9,7 @@ each phone reported. Runs made with `--shape-only alice`, so only Alice's
 link is shaped, both ways, with labkit.PROFILES (rate, round trip, loss):
 half the round trip and the full loss each way.
 
-Rules, written before the first run (2026-12-10):
+Rules v1, written before the first run (qc1, 2026-12-10):
 - every phone reports at least one sample per 5 s for all but 15 s of the
   call (setup and the last interval);
 - `none`: median round trip under 50 ms; mean sound loss in under 0.5% on
@@ -20,6 +20,19 @@ Rules, written before the first run (2026-12-10):
   loss plus 3 points (queue overflow at the rate limit adds to netem's).
   Sound, because WebRTC repairs no sound loss by resending; video's is
   what resends left.
+Rules v2, added after qc1's review showed v1 would pass a recorder off by
+4x in round trip, with directions swapped, or that ignored the route
+(judged on runs after qc1 only):
+- `relayed` in every sample is true on a `-blocked` profile, false
+  otherwise;
+- shaped: median round trip at most 1.5 times the profile's;
+- shaped: each phone's mean sound loss in is within 3 standard errors of
+  the loss the lab's own counters show on that direction (Alice in: her
+  ifb netem, g2c-alice_qdisc_in.log; Bob in: Alice's eth0 root netem,
+  g2c-alice_qdisc.log; dropped over sent plus dropped, the last sample),
+  the standard error from the phone's sound packets received (calls.py
+  record `audio-packets`); and Alice's mean sound loss out (what Bob
+  reported back, RTCP fractionLost) is within 1 point of her eth0 netem's.
 Exit 0 when every rule holds, 1 otherwise. Writes the table to stdout,
 flushed per line.
 """
@@ -30,6 +43,34 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from labkit import PROFILES  # noqa: E402
+
+V2_AFTER = {"qc1"}  # labels judged by v1 only: v2 was written after them
+
+
+def netem_loss(path):
+    """Dropped over sent plus dropped, from the last sample of the root
+    qdisc in a calls.py *_qdisc.log; None if absent."""
+    import re
+    if not path.exists():
+        return None
+    last = None
+    for block in re.split(r"(?m)^(?=qdisc )", path.read_text()):
+        if block.startswith("qdisc netem") and " root " in block.splitlines()[0]:
+            m = re.search(r"Sent \d+ bytes (\d+) pkt \(dropped (\d+)", block)
+            if m:
+                last = (int(m.group(1)), int(m.group(2)))
+    if not last or sum(last) == 0:
+        return None
+    return last[1] / (last[0] + last[1]) * 100
+
+
+def record(label, prof):
+    p = RESULTS / f"{label}.jsonl"
+    for line in open(p):
+        r = json.loads(line)
+        if r.get("profile") == prof and "alice" in r:
+            return r
+    return None
 
 RESULTS = Path(__file__).resolve().parent / "results"
 EVERY_S = 5
@@ -103,6 +144,32 @@ def main():
                     fails.append(f"round trip {med_rtt} outside [{0.9 * rtt:.0f}, 1000)")
                 if not (pct / 2 <= mean_loss <= pct + 3):
                     fails.append(f"sound loss {mean_loss:.2f} outside [{pct / 2}, {pct + 3}]")
+            if label not in V2_AFTER:
+                blocked = prof.endswith("-blocked")
+                if {x.get("relayed") for x in s} != {blocked}:
+                    fails.append(f"relayed {sorted({x.get('relayed') for x in s})} on {prof}")
+                if base != "none" and med_rtt is not None:
+                    _, rtt, _, _ = PROFILES[base]
+                    if med_rtt > 1.5 * rtt:
+                        fails.append(f"round trip {med_rtt} > {1.5 * rtt}")
+                if base != "none" and mean_loss is not None:
+                    d = RESULTS / label / prof
+                    truth = netem_loss(d / ("g2c-alice_qdisc_in.log" if phone == "alice" else "g2c-alice_qdisc.log"))
+                    rec = record(label, prof) or {}
+                    n = (rec.get(phone) or {}).get("audio-packets") or 0
+                    if truth is None or n == 0:
+                        fails.append("no lab counter or packet count to compare")
+                    else:
+                        se = (truth / 100 * (1 - truth / 100) / n) ** 0.5 * 100
+                        if abs(mean_loss - truth) > 3 * se:
+                            fails.append(f"sound loss {mean_loss:.2f} vs lab {truth:.2f} > 3 SE ({se:.2f})")
+                        else:
+                            print(f"  {phone} sound loss in {mean_loss:.2f} vs lab {truth:.2f}, SE {se:.2f}", flush=True)
+                    if phone == "alice":
+                        outs = [x["audio_loss_out_pct"] for x in s if x.get("audio_loss_out_pct") is not None]
+                        up = netem_loss(d / "g2c-alice_qdisc.log")
+                        if not outs or up is None or abs(statistics.mean(outs) - up) > 1:
+                            fails.append(f"sound loss out {outs and round(statistics.mean(outs), 2)} vs lab {up}")
             ok &= not fails
             print(
                 f"{label} {prof} {phone}: samples {len(s)} (call {secs and round(secs)} s), "

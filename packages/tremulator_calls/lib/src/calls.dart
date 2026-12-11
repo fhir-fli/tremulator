@@ -1161,6 +1161,8 @@ class Call {
           _calls.report({'event': 'call-quality', 'call': id, ...q.toJson()});
         }
       } on Object catch (e) {
+        // A read cut short by the call ending is not a failure to report.
+        if (_ended.isCompleted) return;
         _calls.report({
           'event': 'call-quality-failed',
           'call': id,
