@@ -658,3 +658,22 @@ person. Five people on P1 (50 kbit/s), sound only, with Opus asked for
 12 kbit/s (the leanest lab setting, calls19c), would send at least 4 x 12
 = 48 kbit/s each before packet overhead: nearly all of P1. A forwarding
 server needs one copy. Measure before choosing.
+
+## D21. Every call records how its link behaved. 2026-12-10
+
+Grey, 2026-12-10 ("Sure"), after the network evidence in
+docs/NETWORK-CONDITIONS.md left the question open: which links video must
+pass (P1-P3, or only links like the camps') can only be settled from real
+calls. So every connected call reports a `call-quality` event every 5 s
+(`Calls.qualityEvery`; null turns it off): round trip, the phone's own
+send estimate, kbit/s sent and received, sound loss each way, sound jitter,
+video loss in, video frames sent and decoded, and whether the call is
+relayed (tremulator_calls `QualityMeter`, W3C webrtc-stats names). No
+names, numbers, message text or media: the call id is random. It goes
+through the call's `Report`, so it stays on the phone. Getting it off
+phones waits for the first field trial and its consent.
+
+Instrument check: lab/gate2/run_quality_check.sh, one unshaped call and
+one on P2 relayed, judged by lab/gate2/quality_check.py, whose rules were
+written before the first run and which fails on a call recorded before the
+event existed (lko18).

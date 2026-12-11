@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:tremulator_calls/src/audio_extensions.dart';
+import 'package:tremulator_calls/src/call_quality.dart';
 import 'package:tremulator_calls/src/opus.dart';
 import 'package:tremulator_calls/src/signal.dart';
 import 'package:tremulator_calls/src/video_guard.dart';
@@ -54,6 +55,7 @@ class Calls {
     this.videoGuard = VideoGuard.new,
     this.guardEvery = const Duration(seconds: 1),
     this.heldAfter = const Duration(seconds: 3),
+    this.qualityEvery = const Duration(seconds: 5),
     Report? report,
     @visibleForTesting this.alterRemoteSdp,
     @visibleForTesting this.roundTrip,
@@ -219,6 +221,13 @@ class Calls {
   /// choice, unmeasured: calls34 encoded no frame all call; a sending
   /// camera makes frames many times a second.
   final Duration heldAfter;
+
+  /// How often a connected call reports how its link behaved, as a
+  /// `call-quality` event ([QualitySample]): rates, round trip, loss and
+  /// jitter, never who or what. Null reports none. 5 s is a choice: the
+  /// field record needs the shape of a call, not each second of it
+  /// (docs/DECISIONS.md D21).
+  final Duration? qualityEvery;
 
   /// Where events go.
   final Report report;
@@ -407,6 +416,7 @@ class Call {
   final StreamController<VideoChange> _video = StreamController.broadcast();
   VideoGuard? _guard;
   Timer? _guardTimer;
+  Timer? _qualityTimer;
 
   /// Whether this phone's video is held back by the video engine now, the
   /// frames it had encoded at the last look, and since when that count has
@@ -481,8 +491,9 @@ class Call {
   Future<List<StatsReport>> stats() async => await _pc?.getStats() ?? [];
 
   /// The connected candidate pair, or null before connection.
-  Future<Route?> route() async {
-    final reports = await stats();
+  Future<Route?> route() async => _routeOf(await stats());
+
+  static Route? _routeOf(List<StatsReport> reports) {
     final byId = {for (final r in reports) r.id: r};
     String? pairId;
     for (final r in reports) {
@@ -962,6 +973,7 @@ class Call {
         if (!_connected.isCompleted) {
           _connected.complete();
           unawaited(_startGuard());
+          _startQuality();
         }
         _reconnected();
       case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
@@ -1091,6 +1103,7 @@ class Call {
 
   Future<void> _finish(String why, {required bool tell}) async {
     _guardTimer?.cancel();
+    _qualityTimer?.cancel();
     _grace?.cancel();
     _restartTimer?.cancel();
     _setupTimer?.cancel();
@@ -1121,6 +1134,45 @@ class Call {
     }
     await _remoteMedia.close();
     await _video.close();
+  }
+
+  /// Reports a [QualitySample] every [Calls.qualityEvery] until the call
+  /// ends, from one read of the statistics each time.
+  void _startQuality() {
+    final every = _calls.qualityEvery;
+    if (every == null || _ended.isCompleted) {
+      return;
+    }
+    final meter = QualityMeter();
+    var busy = false;
+    Future<void> tick() async {
+      if (busy || _ended.isCompleted) {
+        return;
+      }
+      busy = true;
+      try {
+        final reports = await stats();
+        final q = meter.sample(
+          reports,
+          DateTime.now(),
+          relayed: _routeOf(reports)?.relayed ?? false,
+        );
+        if (q != null && !_ended.isCompleted) {
+          _calls.report({'event': 'call-quality', 'call': id, ...q.toJson()});
+        }
+      } on Object catch (e) {
+        _calls.report({
+          'event': 'call-quality-failed',
+          'call': id,
+          'error': '$e',
+        });
+      } finally {
+        busy = false;
+      }
+    }
+
+    unawaited(tick());
+    _qualityTimer = Timer.periodic(every, (_) => tick());
   }
 
   /// Starts the [VideoGuard] if this phone sends video.
