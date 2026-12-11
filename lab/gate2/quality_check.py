@@ -33,6 +33,10 @@ Rules v2, added after qc1's review showed v1 would pass a recorder off by
   the standard error from the phone's sound packets received (calls.py
   record `audio-packets`); and Alice's mean sound loss out (what Bob
   reported back, RTCP fractionLost) is within 1 point of her eth0 netem's.
+An asymmetric link (labkit.ASYM_LINKS, from qc2) drops a different share
+each way, so a recorder that swapped in for out fails: every rule above
+that names "the profile's loss" takes the loss on that phone's own
+incoming direction (Alice: the link's in loss; Bob: its out loss).
 Exit 0 when every rule holds, 1 otherwise. Writes the table to stdout,
 flushed per line.
 """
@@ -42,9 +46,18 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from labkit import PROFILES  # noqa: E402
+from labkit import ASYM_LINKS, PROFILES  # noqa: E402
 
 V2_AFTER = {"qc1"}  # labels judged by v1 only: v2 was written after them
+
+
+def link(base):
+    """(round trip ms, loss out %, loss in %) of the shaped phone's link."""
+    if base in ASYM_LINKS:
+        _, rtt, out, inn, _ = ASYM_LINKS[base]
+        return rtt, out, inn
+    _, rtt, pct, _ = PROFILES[base]
+    return rtt, pct, pct
 
 
 def netem_loss(path):
@@ -139,7 +152,8 @@ def main():
                 if mean_loss >= 0.5:
                     fails.append(f"sound loss {mean_loss:.2f} >= 0.5")
             else:
-                _, rtt, pct, _ = PROFILES[base]
+                rtt, out, inn = link(base)
+                pct = inn if phone == "alice" else out
                 if not (0.9 * rtt <= med_rtt < 1000):
                     fails.append(f"round trip {med_rtt} outside [{0.9 * rtt:.0f}, 1000)")
                 if not (pct / 2 <= mean_loss <= pct + 3):
@@ -149,7 +163,7 @@ def main():
                 if {x.get("relayed") for x in s} != {blocked}:
                     fails.append(f"relayed {sorted({x.get('relayed') for x in s})} on {prof}")
                 if base != "none" and med_rtt is not None:
-                    _, rtt, _, _ = PROFILES[base]
+                    rtt = link(base)[0]
                     if med_rtt > 1.5 * rtt:
                         fails.append(f"round trip {med_rtt} > {1.5 * rtt}")
                 if base != "none" and mean_loss is not None:

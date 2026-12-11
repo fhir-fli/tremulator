@@ -136,9 +136,16 @@ def start_loop(c, body):
 FIELD_LINKS = {"U0": (5260, 19150, 67, 0, False),
                "U1": (5260, 19150, 67, 1, False)}
 
+# Check links, invented on purpose: a different loss each way, so a
+# recorder that swapped what it sent for what it received fails
+# quality_check.py (a symmetric link cannot show that). Only with
+# `--shape-only`: (rate_kbit, rtt_ms, loss_out_pct, loss_in_pct,
+# internal_network), out and in as the shaped phone sees them.
+ASYM_LINKS = {"A1": (300, 200, 1, 4, False)}
+
 PORTS = {"P1": 8081, "P2": 8082, "P3": 8083, "P4": 8084, "P5": 8085, "P0": 8080,
          "none": 8086, "plus500": 8087, "cut20": 8088, "cut60": 8089, "cut120": 8090,
-         "offercut60": 8091, "answercut60": 8092, "U0": 8093, "U1": 8094}
+         "offercut60": 8091, "answercut60": 8092, "U0": 8093, "U1": 8094, "A1": 8095}
 
 
 def start_server(srv, profile, port=None):
