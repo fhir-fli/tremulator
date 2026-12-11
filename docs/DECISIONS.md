@@ -623,13 +623,16 @@ timeouts) change the result. Revisit only with a reason to expect they
 would.
 
 **Amended 2026-12-10** (lab/livekit/RESULTS-fair.md). The first set's
-view hold leaked (a livekit-server bug; the lab app now resends the hold),
+view hold leaked (a defect in our lab app: livekit-server 1.13.11 clears
+the hold when it binds Bob's track, and livekit_client 2.15.0 does not
+resend it; the app now resends the hold),
 so it was rerun with the hold fixed (lko/lkl18-20). LiveKit still fails:
 P2 Alice frozen 54.78 s/min against ours 4.84 and WhatsApp 7.51-7.55; P3
 59.03-59.47 against ours 6.01-6.53 and WhatsApp 6.96-7.03. Three settings
 were then tried, on P3 only: asking for its lowest video quality (median
-8.55, fails), and two more (S and P, 57.53-59.53, fail). Its settings are
-no longer untested on P3; on P1 and P2 they are.
+8.55, fails), its own bandwidth estimate (S) and allowing pause (P)
+(57.53-59.53, fail; P never visibly acted). Simulcast and ping timeouts
+remain untested on every profile; nothing was tuned on P1 or P2.
 
 ## D20. Calls are clinical and small. 2026-12-10
 
@@ -640,8 +643,8 @@ big group calls, that's a huge shift in dynamics and focus, and we could
 probably consider a different architecture."*
 
 Not built now. Kept open by three choices:
-- A call already belongs to an MLS conversation, not a pair
-  (`Calls.start(Conversation)`); RFC 9420 is built for groups "ranging
+- A call is addressed to an MLS conversation (`Calls.start(Conversation)`),
+  though its media is still one peer connection; RFC 9420 is built for groups "ranging
   from two to thousands".
 - How sound and video travel stays one replaceable piece: phone to phone
   today, a forwarding server as a later option (LiveKit on the group's
