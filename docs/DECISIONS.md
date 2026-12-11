@@ -651,6 +651,7 @@ Not built now. Kept open by three choices:
   exposed by tremulator_keys.
 
 Derived, not measured: phone to phone, each phone sends one copy per other
-person. Five people on P1 (50 kbit/s) at our leanest lab voice setting
-(about 20 kbit/s all-in, calls19c) would need about 80 kbit/s each; a
-forwarding server needs one copy. Measure before choosing.
+person. Five people on P1 (50 kbit/s), sound only, with Opus asked for
+12 kbit/s (the leanest lab setting, calls19c), would send at least 4 x 12
+= 48 kbit/s each before packet overhead: nearly all of P1. A forwarding
+server needs one copy. Measure before choosing.
