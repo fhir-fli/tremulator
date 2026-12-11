@@ -621,3 +621,36 @@ heard 0 of 5 clicks (5 of 5 with the key or with encryption off).
 Untested: whether LiveKit's own settings (simulcast, resolution, ping
 timeouts) change the result. Revisit only with a reason to expect they
 would.
+
+**Amended 2026-12-10** (lab/livekit/RESULTS-fair.md). The first set's
+view hold leaked (a livekit-server bug; the lab app now resends the hold),
+so it was rerun with the hold fixed (lko/lkl18-20). LiveKit still fails:
+P2 Alice frozen 54.78 s/min against ours 4.84 and WhatsApp 7.51-7.55; P3
+59.03-59.47 against ours 6.01-6.53 and WhatsApp 6.96-7.03. Three settings
+were then tried, on P3 only: asking for its lowest video quality (median
+8.55, fails), and two more (S and P, 57.53-59.53, fail). Its settings are
+no longer untested on P3; on P1 and P2 they are.
+
+## D20. Calls are clinical and small. 2026-12-10
+
+Grey, 2026-12-10: Tremulator calls are clinical calls inside the EHR, a
+handful of people or fewer. Large teaching calls are a different use; with
+no identifiable patient they can use Zoom or Teams. *"if we started doing
+big group calls, that's a huge shift in dynamics and focus, and we could
+probably consider a different architecture."*
+
+Not built now. Kept open by three choices:
+- A call already belongs to an MLS conversation, not a pair
+  (`Calls.start(Conversation)`); RFC 9420 is built for groups "ranging
+  from two to thousands".
+- How sound and video travel stays one replaceable piece: phone to phone
+  today, a forwarding server as a later option (LiveKit on the group's
+  existing server is a candidate, only if it passes P1-P3).
+- Media keys for a forwarding server come from the group's MLS key (RFC
+  9420 section 8.5, exporters), so the server cannot see the media. Not yet
+  exposed by tremulator_keys.
+
+Derived, not measured: phone to phone, each phone sends one copy per other
+person. Five people on P1 (50 kbit/s) at our leanest lab voice setting
+(about 20 kbit/s all-in, calls19c) would need about 80 kbit/s each; a
+forwarding server needs one copy. Measure before choosing.
