@@ -186,6 +186,24 @@ Two states per message, shown to the sender: delivered to the recipient's phone,
 and seen by the recipient. The receipts travel through the same encrypted
 channel as the messages.
 
+**Built 2026-12-13 (tremulator_client), Grey's go the same day.** Formats
+from the IETF, read in full before coding: every chat message is MIMI
+content (draft-ietf-mimi-content-10, Nov 2026, working-group draft), whose
+message id (section 3.3) names it; the ticks are MIMI message status reports
+(draft-mahy-mimi-message-status-02, Nov 2026, an individual draft, not
+adopted by the working group), delivered = 1 and seen = 2, batched per
+conversation. Both drafts' printed examples are tests
+(`test/content_test.dart`). Inside the encryption a tick is a message like
+any other, so the server cannot tell the two apart. The phone ticks
+delivered on its own when it collects a message; seen is the app's call
+(`Client.markSeen`), made when the message is shown. A tick that meets an
+outage stays queued and goes later; a report gets no tick back. Message ids
+also drop a second copy of a message at the receiver, and a resend reuses
+one blob and one server record (`Mailbox.send` `uploadKey`): text24a showed a
+resend after a lost answer arriving twice. Open: the queue and the list of
+ids already seen are in memory, so a phone restarted mid-outage forgets
+unsent ticks; the app's own store is Gate 3's.
+
 ## D8, addendum: the purge destroys keys. 2026-09-21
 
 Same summary: the American Psychiatric Association's telepsychiatry resource

@@ -49,10 +49,15 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await bob.send(bobsView, 'b→a $i');
       }
-      expect(await alice.collect(), 10);
+      // Ten messages, and the one report in which Bob ticked Alice's ten
+      // delivered when he collected them (D9).
+      expect(await alice.collect(), 11);
       expect(aliceGot, [for (var i = 0; i < 10; i++) 'b→a $i']);
       expect(await alice.mailbox.pending(), 0);
-      expect(await bob.mailbox.pending(), 0, reason: 'commits not counted');
+      // Alice's report ticking Bob's ten delivered waits for Bob.
+      expect(await bob.mailbox.pending(), 1, reason: 'commits not counted');
+      expect(await bob.collect(), 1);
+      expect(await bob.mailbox.pending(), 0);
     },
   );
 

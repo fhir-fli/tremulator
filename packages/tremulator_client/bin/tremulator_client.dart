@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:tremulator_client/src/content.dart' show hexOf;
 import 'package:tremulator_client/tremulator_client.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 
@@ -13,6 +14,11 @@ import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 /// the one-way time when both run on the same clock (the Docker lab does).
 /// With --canary, every message also carries a secret word the lab then
 /// hunts for in the server's store and the packet capture.
+///
+/// Ticks (D9): the receiving phone ticks every message delivered on its
+/// own when it collects it, and, standing in for a screen that shows it at
+/// once, seen straight after (`seen-sent`); the sender logs each tick it
+/// gets as `tick`, with the seq of the message it names.
 Future<void> main(List<String> argv) async {
   final parser = ArgParser()
     ..addOption('server', mandatory: true, help: 'http://host:port')
@@ -70,9 +76,42 @@ Future<void> main(List<String> argv) async {
       'from': m.from,
       'seq': body['seq'],
       'sent': sentAt,
+      'message-id': m.messageId == null ? null : hexOf(m.messageId!),
       'one-way-ms': sentAt == null
           ? null
           : now.difference(DateTime.parse(sentAt)).inMilliseconds,
+    });
+    if (m.messageId != null) {
+      unawaited(
+        client
+            .markSeen(client.keys.conversation(m.conversation), [m.messageId!])
+            .then<void>(
+              (_) => log({'event': 'seen-sent', 'seq': body['seq']}),
+              onError: (Object e) => log({
+                'event': 'seen-failed',
+                'seq': body['seq'],
+                'error': '$e',
+              }),
+            ),
+      );
+    }
+  });
+  // Message id (hex) to seq, for the ticks that come back.
+  final seqOf = <String, Object?>{};
+  final sentAtOf = <String, String>{};
+  client.ticks.listen((t) {
+    final id = hexOf(t.messageId);
+    final now = DateTime.now().toUtc();
+    final at = sentAtOf[id];
+    log({
+      'event': 'tick',
+      'seq': seqOf[id],
+      'message-id': id,
+      'status': t.status,
+      'from': t.senderName,
+      'since-sent-ms': at == null
+          ? null
+          : now.difference(DateTime.parse(at)).inMilliseconds,
     });
   });
 
@@ -93,12 +132,30 @@ Future<void> main(List<String> argv) async {
         'sent': sentAt,
         if (canary != null) 'canary': '$canary-$i',
       };
+      // Encrypted once; every attempt sends the same blob, so a retry after
+      // a lost answer leaves one copy (text24a sent seq 1 twice).
+      final Outgoing o;
+      try {
+        o = await client.prepare(c, jsonEncode(body));
+      } catch (e) {
+        log({'event': 'send-failed', 'seq': i, 'attempt': 0, 'error': '$e'});
+        await Future<void>.delayed(gap);
+        continue;
+      }
+      seqOf[hexOf(o.messageId)] = i;
+      sentAtOf[hexOf(o.messageId)] = sentAt;
       var delivered = false;
       for (var attempt = 1; !delivered && attempt <= 3; attempt++) {
         try {
-          await client.send(c, jsonEncode(body));
+          await client.deliver(o);
           delivered = true;
-          log({'event': 'sent', 'seq': i, 'sent': sentAt, 'attempt': attempt});
+          log({
+            'event': 'sent',
+            'seq': i,
+            'sent': sentAt,
+            'attempt': attempt,
+            'message-id': hexOf(o.messageId),
+          });
         } catch (e) {
           log({
             'event': 'send-failed',

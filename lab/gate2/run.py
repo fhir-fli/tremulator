@@ -109,6 +109,10 @@ def run_profile(name, rate, rtt, loss, internal, dead=False):
     d = f"/out/{name}"
     canary = "canary-" + secrets.token_hex(6)
     listen_s = 45 if dead else max(60, int(messages * interval_ms / 1000) + 90)
+    # Alice stays after her last send for the ticks on it (D9): longer than
+    # one P4 cycle (30 s up, 60 s down) plus Bob's collect. It was 20 s
+    # before ticks existed.
+    alice_listen_s = 5 if dead else 120
     stop = f"{d}/alice.done"
     for c in (alice, bob):
         dx(c, "sh", "-c", f"rm -rf /state; mkdir -p /state; mkdir -p {d}")
@@ -121,7 +125,7 @@ def run_profile(name, rate, rtt, loss, internal, dead=False):
     r = dx(alice, "sh", "-c",
            f"/client/bin/tremulator_client --server {url} --name alice --state /state "
            f"--out {d}/alice.jsonl --peer bob --send {messages} --interval-ms {interval_ms} "
-           f"--listen-s 20 --timeout-s 60 --canary {canary} > {d}/alice.stdout 2>&1",
+           f"--listen-s {alice_listen_s} --timeout-s 60 --canary {canary} > {d}/alice.stdout 2>&1",
            timeout=listen_s + 600)
     alice_s = round(time.time() - t0, 1)
     # Alice is done: give Bob one more wake-up and collect, then the stop sign.
@@ -161,10 +165,35 @@ def summarize(profile, d):
         return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
     a, b = lines("alice.jsonl"), lines("bob.jsonl")
     sent = [e for e in a if e["event"] == "sent"]
-    got = [e for e in b if e["event"] == "received"]
+    received = [e for e in b if e["event"] == "received"]
+    # One line per message: the first time each seq arrived. Until the
+    # client resent one blob (2026-12-13), a resend after a lost answer
+    # arrived twice and "delivered" counted both (text24a seq 1).
+    first = {}
+    for e in received:
+        first.setdefault(e.get("seq"), e)
+    got = list(first.values())
     lat = sorted(e["one-way-ms"] for e in got if e.get("one-way-ms") is not None)
     med = lat[len(lat) // 2] if lat else None
+    def tick_seqs(status):
+        return {e.get("seq") for e in a if e["event"] == "tick" and e.get("status") == status}
+    def tick_med(status):
+        firsts = {}
+        for e in a:
+            if e["event"] == "tick" and e.get("status") == status and e.get("since-sent-ms") is not None:
+                firsts.setdefault(e.get("seq"), e["since-sent-ms"])
+        v = sorted(firsts.values())
+        return v[len(v) // 2] if v else None
     return {"profile": profile, "sent": len(sent), "delivered": len(got),
+            "received_lines": len(received),
+            "duplicates_handed_on": len(received) - len(got),
+            "duplicates_dropped": sum(1 for e in b if e["event"] == "duplicate"),
+            "ticked_delivered": len(tick_seqs(1) - {None}),
+            "ticked_seen": len(tick_seqs(2) - {None}),
+            "tick_delivered_median_ms": tick_med(1),
+            "tick_seen_median_ms": tick_med(2),
+            "ticks_send_failed": sum(1 for e in a + b if e["event"] == "ticks-send-failed"),
+            "bad_content": sum(1 for e in a + b if e["event"] == "bad-content"),
             "one_way_median_ms": med, "one_way_max_ms": lat[-1] if lat else None,
             "send_failed": sum(1 for e in a if e["event"] == "send-failed"),
             "open_failed": sum(1 for e in a if e["event"] == "open-failed"),

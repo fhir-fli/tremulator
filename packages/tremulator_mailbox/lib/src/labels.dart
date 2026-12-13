@@ -48,6 +48,12 @@ const signingKeySystem = 'https://tremulator.fhirfli.dev/signing-key';
 /// produces. The server keeps one per value (conditional create).
 const commitSystem = 'https://tremulator.fhirfli.dev/commit';
 
+/// `Communication.identifier` system for a repeatable send: value
+/// `<upload key>:<recipient device>`, the upload key chosen by the sender
+/// for one blob (tremulator_client: SHA-256 of the blob, hex). The server
+/// keeps one per value (conditional create).
+const uploadSystem = 'https://tremulator.fhirfli.dev/upload';
+
 /// Media type of an MLS message, RFC 9420 section 17.10 (read from the
 /// rfc-editor.org page 2026-10-06: type "message", subtype "mls").
 const mlsMediaType = 'message/mls';

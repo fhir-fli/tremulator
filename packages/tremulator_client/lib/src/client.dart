@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 
@@ -16,6 +18,8 @@ class Incoming {
     required this.from,
     required this.text,
     this.label = Label.message,
+    this.messageId,
+    this.senderName,
   });
 
   /// The conversation id.
@@ -31,6 +35,67 @@ class Incoming {
   /// outside the encryption (the server files blobs by it); the call setup
   /// itself is inside.
   final Label label;
+
+  /// A chat message's MIMI message id (draft-ietf-mimi-content-10 section
+  /// 3.3), the one its delivered and seen ticks name; null for call setup.
+  final Uint8List? messageId;
+
+  /// The device name in the sender's MLS credential: who the encryption
+  /// says sent it, unlike [from], which the server says.
+  final String? senderName;
+}
+
+/// A delivered or seen tick (D9) from another member, as a MIMI message
+/// status report entry (draft-mahy-mimi-message-status-02).
+class Tick {
+  /// [status] for [messageId] in [conversation], reported by the member
+  /// whose credential names [senderName].
+  const Tick({
+    required this.conversation,
+    required this.senderName,
+    required this.messageId,
+    required this.status,
+  });
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Who reported it, from their MLS credential.
+  final String senderName;
+
+  /// The message it is about.
+  final Uint8List messageId;
+
+  /// The status code: 1 delivered, 2 read ([Status]); others are carried.
+  final int status;
+}
+
+/// A chat message encrypted once and ready to deliver, as many times as it
+/// takes: every delivery sends the same blob under the same upload key, so
+/// the server keeps one copy (Mailbox.send uploadKey).
+class Outgoing {
+  Outgoing._({
+    required this.conversation,
+    required this.messageId,
+    required this.blob,
+    required this.recipients,
+  }) : uploadKey = sha256.convert(blob).toString();
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Its MIMI message id, which ticks will name.
+  final Uint8List messageId;
+
+  /// The encrypted message.
+  final Uint8List blob;
+
+  /// The Device ids it goes to.
+  final List<String> recipients;
+
+  /// SHA-256 of [blob], hex: the server can work it out itself, so it says
+  /// nothing the blob does not.
+  final String uploadKey;
 }
 
 /// One phone's worth of behaviour, with no screen.
@@ -68,6 +133,22 @@ class Client {
   /// Decrypted messages, as they arrive.
   Stream<Incoming> get incoming => _incoming.stream;
   final StreamController<Incoming> _incoming = StreamController.broadcast();
+
+  /// Delivered and seen ticks from the other members, as they arrive.
+  Stream<Tick> get ticks => _ticks.stream;
+  final StreamController<Tick> _ticks = StreamController.broadcast();
+
+  /// Ids (hex) of chat messages already handed on, so a second copy of one
+  /// (text24a: a resend after a lost answer) is dropped. In memory: a
+  /// restarted client forgets them (the app's own store is Gate 3's).
+  final Set<String> _handed = {};
+
+  /// Ticks waiting to be sent, by conversation (hex): kept until the
+  /// server takes them, so a tick that meets an outage goes later.
+  final Map<String, List<PerMessageStatus>> _pendingTicks = {};
+  final Map<String, Conversation> _tickConversations = {};
+  Timer? _tickRetry;
+  Future<void>? _flushing;
 
   /// Server ids by device name. A device's id never changes (registration
   /// is a conditional create), so one lookup per peer is enough.
@@ -137,9 +218,133 @@ class Client {
     return conversation;
   }
 
-  /// Encrypts [text] and sends it to every other member of [conversation].
-  Future<void> send(Conversation conversation, String text) =>
-      _sendAs(Label.message, conversation, text);
+  /// Sends chat [text] to every other member of [conversation] and returns
+  /// its message id. A failure leaves nothing to retry with; use [prepare]
+  /// and [deliver] to resend the same message.
+  Future<Uint8List> send(Conversation conversation, String text) async {
+    final o = await prepare(conversation, text);
+    await deliver(o);
+    return o.messageId;
+  }
+
+  /// Wraps chat [text] as MIMI content (draft-ietf-mimi-content-10), with
+  /// its id, and encrypts it once.
+  Future<Outgoing> prepare(Conversation conversation, String text) => _prepare(
+    conversation,
+    textType,
+    Uint8List.fromList(utf8.encode(text)),
+  );
+
+  /// Sends [o] to each of its recipients. Safe to call again after a
+  /// failure: the server keeps one copy per recipient.
+  Future<void> deliver(Outgoing o) async {
+    for (final to in o.recipients) {
+      await mailbox.send(
+        to: to,
+        label: Label.message,
+        bytes: o.blob,
+        uploadKey: o.uploadKey,
+      );
+    }
+  }
+
+  /// Tells the other members of [conversation] that the person read the
+  /// messages [messageIds] (status 2, read). The app calls it when they are
+  /// shown. Sent at once, or later if the link is down.
+  Future<void> markSeen(Conversation conversation, List<Uint8List> messageIds) {
+    _queueTicks(conversation, [
+      for (final id in messageIds) (messageId: id, status: Status.read.code),
+    ]);
+    return _flushTicks();
+  }
+
+  Future<Outgoing> _prepare(
+    Conversation conversation,
+    String contentType,
+    Uint8List body,
+  ) async {
+    final room = roomUri(conversation.id);
+    final sender = senderUri(keys.identity.name);
+    final content = Content.create(
+      contentType: contentType,
+      content: body,
+      senderUri: sender,
+      roomUri: room,
+    );
+    final plain = content.encode();
+    final id = messageId(
+      sender: sender,
+      room: room,
+      message: plain,
+      salt: content.salt,
+    );
+    return Outgoing._(
+      conversation: conversation.id,
+      messageId: id,
+      blob: await conversation.encrypt(plain),
+      recipients: await _others(conversation),
+    );
+  }
+
+  void _queueTicks(Conversation c, List<PerMessageStatus> entries) {
+    final k = conversationKey(c.id);
+    _tickConversations[k] = c;
+    (_pendingTicks[k] ??= []).addAll(entries);
+  }
+
+  /// Sends every queued tick, one report per conversation (the draft's
+  /// reason for batching, section 1). One flush at a time; a failed one
+  /// keeps the ticks and tries again after [collectRetry].
+  Future<void> _flushTicks() => _flushing ??= _flushNow().whenComplete(() {
+    _flushing = null;
+  });
+
+  Future<void> _flushNow() async {
+    for (final k in _pendingTicks.keys.toList()) {
+      final entries = List.of(_pendingTicks[k] ?? const <PerMessageStatus>[]);
+      if (entries.isEmpty) {
+        continue;
+      }
+      final c = _tickConversations[k]!;
+      try {
+        final o = await _prepare(c, statusType, encodeStatus(entries));
+        await _deliverWithRetry(o);
+        _pendingTicks[k]!.removeRange(0, entries.length);
+        report({
+          'event': 'ticks-sent',
+          'conversation': k,
+          'ticks': [
+            for (final e in entries)
+              {'message-id': hexOf(e.messageId), 'status': e.status},
+          ],
+        });
+      } on MailboxError catch (e) {
+        report({'event': 'ticks-send-failed', 'error': e.message});
+        if (!_closed) {
+          _tickRetry ??= Timer(collectRetry, () {
+            _tickRetry = null;
+            unawaited(_flushTicks());
+          });
+        }
+        return;
+      }
+    }
+  }
+
+  /// A report is encrypted once and resent as the same blob until the
+  /// server takes it, so a retry never makes a second report.
+  Future<void> _deliverWithRetry(Outgoing o) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        await deliver(o);
+        return;
+      } on MailboxError {
+        if (attempt >= 3 || _closed) {
+          rethrow;
+        }
+      }
+    }
+  }
 
   /// Encrypts call setup [text] and sends it to every other member of
   /// [conversation], labelled [Label.call] so the receiver hands it to the
@@ -220,6 +425,9 @@ class Client {
         }
         await mailbox.acknowledge(e.id);
       }
+      // The delivered ticks for what was just handed on. A tick that cannot
+      // go now stays queued (_flushNow), so a collect never fails for it.
+      await _flushTicks();
       for (final c in _conversations.values.toList()) {
         try {
           handled += await _catchUp(c);
@@ -283,13 +491,20 @@ class Client {
   Future<void> close() async {
     _closed = true;
     _retry?.cancel();
+    _tickRetry?.cancel();
     await _wakeup?.close();
     try {
       await _inFlight;
     } on MailboxError catch (e) {
       report({'event': 'collect-failed-at-close', 'error': e.message});
     }
+    try {
+      await _flushing;
+    } on Object catch (e) {
+      report({'event': 'ticks-failed-at-close', 'error': '$e'});
+    }
     await _incoming.close();
+    await _ticks.close();
     mailbox.close();
     await keys.close();
   }
@@ -323,14 +538,18 @@ class Client {
         }
         final r = await c.receive(e.bytes);
         if (r is ReceivedMessage) {
-          _incoming.add(
-            Incoming(
-              conversation: id,
-              from: e.from,
-              text: utf8.decode(r.bytes),
-              label: e.label,
-            ),
-          );
+          if (e.label == Label.call) {
+            _incoming.add(
+              Incoming(
+                conversation: id,
+                from: e.from,
+                text: utf8.decode(r.bytes),
+                label: e.label,
+              ),
+            );
+          } else {
+            await _content(c, e, r);
+          }
         }
       case Label.keyPackage:
       case Label.commit:
@@ -442,6 +661,87 @@ class Client {
         commit: change.commit,
         groupInfo: change.snapshot.groupInfo,
       );
+
+  /// A decrypted chat blob: MIMI content, its id worked out from the sender
+  /// the encryption names (section 3.3), then either a message (handed on,
+  /// once, and ticked delivered) or a status report (handed on as ticks).
+  Future<void> _content(Conversation c, Envelope e, ReceivedMessage r) async {
+    final k = conversationKey(c.id);
+    String? name;
+    for (final m in await c.members()) {
+      if (m.index == r.senderIndex) {
+        name = m.name;
+      }
+    }
+    if (name == null) {
+      report({'event': 'no-sender', 'id': e.id, 'conversation': k});
+      return;
+    }
+    final Content content;
+    try {
+      content = Content.decode(r.bytes);
+    } on FormatException catch (err) {
+      report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+      return;
+    }
+    final sender = senderUri(name);
+    final room = roomUri(c.id);
+    // Section 3.3: a sender or room URI in the extensions MUST match the
+    // enclosing protocol's, or the message is refused.
+    if ((content.senderUri != null && content.senderUri != sender) ||
+        (content.roomUri != null && content.roomUri != room)) {
+      report({'event': 'bad-content', 'id': e.id, 'error': 'uri mismatch'});
+      return;
+    }
+    final mid = messageId(
+      sender: sender,
+      room: room,
+      message: r.bytes,
+      salt: content.salt,
+    );
+    final key = '$k:${hexOf(mid)}';
+    if (!_handed.add(key)) {
+      report({'event': 'duplicate', 'message-id': hexOf(mid), 'from': name});
+      return;
+    }
+    switch (content.contentType) {
+      case statusType:
+        final List<PerMessageStatus> entries;
+        try {
+          entries = decodeStatus(content.content);
+        } on FormatException catch (err) {
+          report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+          return;
+        }
+        for (final t in entries) {
+          _ticks.add(
+            Tick(
+              conversation: c.id,
+              senderName: name,
+              messageId: t.messageId,
+              status: t.status,
+            ),
+          );
+        }
+      case textType:
+        _incoming.add(
+          Incoming(
+            conversation: c.id,
+            from: e.from,
+            text: utf8.decode(content.content),
+            messageId: mid,
+            senderName: name,
+          ),
+        );
+        _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);
+      default:
+        report({
+          'event': 'unsupported-content',
+          'type': content.contentType,
+          'message-id': hexOf(mid),
+        });
+    }
+  }
 
   Future<List<String>> _others(Conversation c) async {
     final me = await c.ownIndex();
