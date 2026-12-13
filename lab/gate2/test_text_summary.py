@@ -42,6 +42,8 @@ class Summary(unittest.TestCase):
                 {"event": "received", "seq": 1, "one-way-ms": 69000},
                 {"event": "duplicate"},
                 {"event": "undecryptable"},
+                {"event": "seen-queued", "seq": 1},
+                {"event": "ticks-dropped", "count": 2},
             ])
             r = summarize("P4", d)
         self.assertEqual(r["sent"], 2)
@@ -56,6 +58,8 @@ class Summary(unittest.TestCase):
         self.assertEqual(r["tick_delivered_median_ms"], 70000)
         self.assertEqual(r["tick_seen_median_ms"], 1200)
         self.assertEqual(r["ticks_send_failed"], 1)
+        self.assertEqual(r["ticks_dropped"], 2)
+        self.assertEqual(r["seen_queued"], 1)
         self.assertEqual(r["one_way_median_ms"], 61000)
 
 

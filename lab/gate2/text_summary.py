@@ -43,12 +43,20 @@ def summarize(profile, d):
             "tick_delivered_median_ms": tick_med(1),
             "tick_seen_median_ms": tick_med(2),
             "ticks_send_failed": sum(1 for e in a + b if e["event"] == "ticks-send-failed"),
+            # Ticks given up on (the phone could no longer write to the
+            # conversation): each one is a tick the sender never gets.
+            "ticks_dropped": sum(e.get("count", 0) for e in a + b if e["event"] == "ticks-dropped"),
+            # Seen ticks that waited for the link at the moment of reading.
+            "seen_queued": sum(1 for e in b if e["event"] == "seen-queued"),
             "bad_content": sum(1 for e in a + b if e["event"] == "bad-content"),
             "one_way_median_ms": med, "one_way_max_ms": lat[-1] if lat else None,
             "send_failed": sum(1 for e in a if e["event"] == "send-failed"),
             "open_failed": sum(1 for e in a if e["event"] == "open-failed"),
             "joined": sum(1 for e in b if e["event"] == "joined"),
             "out_of_step": sum(1 for e in a + b if e["event"] == "out-of-step"),
+            # Includes the expected refusals: a resend stored after the
+            # receiver had collected the first copy arrives as a replay
+            # (docs/DECISIONS.md D9). Not told apart here; read the errors.
             "undecryptable": sum(1 for e in a + b if e["event"] == "undecryptable"),
             "collect_failed": sum(1 for e in a + b if e["event"] == "collect-failed"),
             "bob_listen_mode": "poll" if any(e["event"] == "listen-failed" for e in b) else "wake-up"}

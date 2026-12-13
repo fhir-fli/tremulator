@@ -200,7 +200,11 @@ message is our choice; neither draft says how a report travels.
   the app's call (`Client.markSeen`), made when the message is shown. A
   report gets no tick back.
 - A tick that meets an outage stays queued and goes when the link is back;
-  a report whose answer was lost goes again as the same blob.
+  a report whose answer was lost goes again as the same blob, unless the
+  epoch moved meanwhile, when it is written again. A phone that cannot
+  encrypt to the conversation five times in a row drops its ticks there
+  (logged `ticks-dropped`); a moment's failure, such as during a rejoin,
+  is retried.
 - Ticks are encrypted, but **the server can probably tell a tick from a
   message**: MLS padding is off (openmls default `padding_size` 0), a
   one-tick report is always the same length, and it goes just after the
@@ -213,6 +217,14 @@ message is our choice; neither draft says how a report travels.
   receiver as a replay, which MLS refuses: shown once, logged
   `undecryptable`. The id check drops the other kind of copy, the same
   message encrypted twice.
+- **Found 2026-12-13, not ticks-only, open:** a message written by a phone
+  that has not yet seen another member's key refresh is lost. Measured:
+  Alice refreshes, Bob sends before collecting, Alice logs it
+  `undecryptable` and never shows it (openmls `max_past_epochs` defaults
+  to 0, so no member keeps the old epoch's keys). Ticks avoid it by being
+  written after the collect's catch-up, which narrows the window and does
+  not close it. Messages are not covered. The fix (keep a few past epochs,
+  or have the sender learn and resend) is its own decision.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.

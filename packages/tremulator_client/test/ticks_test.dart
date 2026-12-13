@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -176,7 +177,12 @@ void main() {
       );
       await bob.collect();
       await Future.wait(seen);
-      expect(await bob.flushTicks(), isTrue);
+      // Not flushTicks(): a new flush here would send whatever the earlier
+      // ones left behind and hide the defect. Wait for the running one.
+      while (bob.flushInFlight != null) {
+        await bob.flushInFlight;
+      }
+      expect(bob.ticksWaiting, 0, reason: 'nothing left stranded');
       final ticks = <Tick>[];
       alice.ticks.listen(ticks.add);
       await alice.collect();
@@ -250,10 +256,12 @@ void main() {
         final id = await alice.send(c, 'answer lost');
         wire.loseNextPostAnswer = true;
         await carol.collect();
+        await settle(carol);
         expect(
-          await carol.flushTicks(),
-          isFalse,
-          reason: 'the answer was lost',
+          carolLog
+              .where((e) => e['event'] == 'ticks-send-failed')
+              .single['error'],
+          contains('answer lost'),
         );
         expect(await carol.flushTicks(), isTrue);
         final ticks = <Tick>[];
@@ -266,6 +274,114 @@ void main() {
         );
       },
     );
+  });
+
+  group('a report held after a failure (no retry timer)', () {
+    late Client carol;
+    late _Wire wire;
+    late List<Map<String, Object?>> carolLog;
+
+    setUp(() async {
+      carolLog = [];
+      wire = _Wire();
+      carol = await Client.start(
+        keys: await keyStore('carol-phone'),
+        mailbox: Mailbox(base: server.base, client: wire),
+        report: carolLog.add,
+        collectRetry: const Duration(hours: 1),
+      );
+    });
+
+    tearDown(() async => carol.close());
+
+    test('the collect is not held by a tick whose send hangs', () async {
+      final c = await alice.open('carol-phone');
+      await alice.send(c, 'one');
+      final release = wire.hangPosts();
+      final got = <Incoming>[];
+      carol.incoming.listen(got.add);
+      await carol.collect().timeout(const Duration(seconds: 10));
+      expect([for (final m in got) m.text], ['one']);
+      expect(carol.flushInFlight, isNotNull, reason: 'the tick still hangs');
+      release();
+      expect(await carol.flushTicks(), isTrue);
+    });
+
+    test("an answer that is not the server's (a captive portal page) is "
+        'kept and tried again, and nothing escapes', () async {
+      final c = await alice.open('carol-phone');
+      final id = await alice.send(c, 'behind a portal');
+      wire.portalNextPost = true;
+      await carol.collect();
+      await settle(carol);
+      expect(
+        carolLog
+            .where((e) => e['event'] == 'ticks-send-failed')
+            .single['error'],
+        contains('FormatException'),
+      );
+      expect(carol.ticksWaiting, 1, reason: 'kept for the next try');
+      expect(await carol.flushTicks(), isTrue);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect(
+        [for (final t in ticks) (hexOf(t.messageId), t.status)],
+        [
+          (hexOf(id), 1),
+        ],
+      );
+    });
+
+    test('a conversation this phone can no longer write to: ticks dropped '
+        'after five tries, and the flush says so', () async {
+      final c = await alice.open('carol-phone');
+      await alice.send(c, 'then gone');
+      wire.failPosts = true;
+      final got = <Incoming>[];
+      carol.incoming.listen(got.add);
+      await carol.collect();
+      expect(await carol.flushTicks(), isFalse);
+      wire.failPosts = false;
+      await carol.keys.conversation(got.single.conversation).destroy();
+      final results = [for (var i = 0; i < 5; i++) await carol.flushTicks()];
+      expect(results, everyElement(isFalse));
+      expect(
+        carolLog.where((e) => e['event'] == 'ticks-dropped').single['count'],
+        1,
+      );
+      expect(carol.ticksWaiting, 0);
+      expect(await carol.flushTicks(), isTrue, reason: 'nothing left');
+    });
+
+    test('a held report is written again when the epoch moved', () async {
+      final c = await alice.open('carol-phone');
+      final id = await alice.send(c, 'before the refresh');
+      wire.loseNextPostAnswer = true;
+      await carol.collect();
+      await settle(carol);
+      expect(carol.ticksWaiting, 1, reason: 'the answer was lost');
+      // Alice rotates her keys; Carol follows into the new epoch, and that
+      // collect's flush sends the held ticks.
+      await alice.refreshKeys(c);
+      await carol.collect();
+      await settle(carol);
+      expect(carol.ticksWaiting, 0);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect(
+        [for (final t in ticks) (hexOf(t.messageId), t.status)],
+        [
+          (hexOf(id), 1),
+        ],
+      );
+      // The copy the server kept from the lost answer is in the old epoch.
+      expect(
+        aliceLog.where((e) => e['event'] == 'undecryptable'),
+        hasLength(1),
+      );
+    });
   });
 
   test('a resend after Bob already collected reaches him as a replay, '
@@ -313,11 +429,34 @@ class _Wire extends http.BaseClient {
   final http.Client _inner = http.Client();
   bool failPosts = false;
   bool loseNextPostAnswer = false;
+  bool portalNextPost = false;
+  Completer<void>? _hold;
+
+  /// Holds every POST open until the returned function is called.
+  void Function() hangPosts() {
+    final hold = _hold = Completer<void>();
+    return () {
+      _hold = null;
+      hold.complete();
+    };
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (request.method == 'POST' && failPosts) {
       throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'POST' && _hold != null) {
+      await _hold!.future;
+    }
+    if (request.method == 'POST' && portalNextPost) {
+      portalNextPost = false;
+      await request.finalize().drain<void>();
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('<html>Sign in to the hotel wifi</html>')),
+        201,
+        headers: {'content-type': 'text/html'},
+      );
     }
     final r = await _inner.send(request);
     if (request.method == 'POST' && loseNextPostAnswer) {
@@ -326,5 +465,12 @@ class _Wire extends http.BaseClient {
       throw http.ClientException('answer lost', request.url);
     }
     return r;
+  }
+}
+
+/// Waits until [c] has no flush running, without starting one.
+Future<void> settle(Client c) async {
+  while (c.flushInFlight != null) {
+    await c.flushInFlight;
   }
 }

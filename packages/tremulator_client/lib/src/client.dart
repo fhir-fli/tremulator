@@ -162,8 +162,12 @@ class Client {
   final Map<String, Conversation> _tickConversations = {};
 
   /// A report per conversation, encrypted and not yet taken by the server.
-  final Map<String, ({List<PerMessageStatus> entries, Outgoing outgoing})>
+  final Map<
+    String,
+    ({List<PerMessageStatus> entries, BigInt epoch, Outgoing outgoing})
+  >
   _readyReports = {};
+  final Map<String, int> _tickKeyFailures = {};
   Timer? _tickRetry;
   Future<bool>? _flushing;
 
@@ -312,35 +316,63 @@ class Client {
 
   /// Sends every queued tick, one report per conversation (the draft's
   /// reason for batching, section 1), until none is left, including any
-  /// queued while it runs. True if the queue ended empty. One flush runs at
-  /// a time and every caller shares it; a failed one keeps the ticks and
-  /// tries again after [collectRetry].
+  /// queued while it runs. True only if every queued tick went: false if
+  /// some wait for the link (and will go on their own) or were dropped.
+  /// One flush runs at a time and every caller shares it; a failed one
+  /// keeps the ticks and tries again after [collectRetry]. It never throws.
   Future<bool> flushTicks() => _flushing ??= _flushNow().whenComplete(() {
     _flushing = null;
   });
 
+  /// Ticks not yet taken by the server: queued, or in a report that failed.
+  int get ticksWaiting =>
+      _pendingTicks.values.fold(0, (n, l) => n + l.length) +
+      _readyReports.values.fold(0, (n, r) => n + r.entries.length);
+
+  /// The flush running now, if any; null when none is.
+  Future<bool>? get flushInFlight => _flushing;
+
   Future<bool> _flushNow() async {
+    // Conversations that failed this pass; tried again by the timer.
+    final failed = <String>{};
+    var allWent = true;
     while (true) {
       final k =
-          _readyReports.keys.firstOrNull ??
+          _readyReports.keys.where((k) => !failed.contains(k)).firstOrNull ??
           _pendingTicks.entries
-              .where((e) => e.value.isNotEmpty)
+              .where((e) => e.value.isNotEmpty && !failed.contains(e.key))
               .map((e) => e.key)
               .firstOrNull;
       if (k == null) {
-        return true;
+        if (failed.isNotEmpty && !_closed) {
+          _tickRetry ??= Timer(collectRetry, () {
+            _tickRetry = null;
+            unawaited(flushTicks());
+          });
+        }
+        return allWent && failed.isEmpty;
       }
       final c = _tickConversations[k]!;
       try {
         // A report already encrypted and tried goes again as the same blob,
-        // so a send whose answer was lost leaves one copy.
+        // so a send whose answer was lost leaves one copy; but only in the
+        // epoch it was written for, since the others keep no older keys
+        // (openmls default max_past_epochs 0). A copy of the old blob the
+        // server did keep is then unreadable to them, not a second report.
         var ready = _readyReports[k];
+        final epoch = await c.epoch();
+        if (ready != null && ready.epoch != epoch) {
+          _readyReports.remove(k);
+          _pendingTicks[k]!.insertAll(0, ready.entries);
+          ready = null;
+        }
         if (ready == null) {
           final entries = List.of(_pendingTicks[k]!);
           _pendingTicks[k]!.clear();
           try {
             ready = (
               entries: entries,
+              epoch: epoch,
               outgoing: await _prepare(c, statusType, encodeStatus(entries)),
             );
           } on Object {
@@ -351,6 +383,7 @@ class Client {
         }
         await deliver(ready.outgoing);
         _readyReports.remove(k);
+        _tickKeyFailures.remove(k);
         report({
           'event': 'ticks-sent',
           'conversation': k,
@@ -359,28 +392,47 @@ class Client {
               {'message-id': hexOf(e.messageId), 'status': e.status},
           ],
         });
-      } on MailboxError catch (e) {
-        report({'event': 'ticks-send-failed', 'error': e.message});
-        if (!_closed) {
-          _tickRetry ??= Timer(collectRetry, () {
-            _tickRetry = null;
-            unawaited(flushTicks());
-          });
-        }
-        return false;
       } on KeysError catch (e) {
-        // This phone can no longer encrypt to the conversation (removed
-        // from it, or its state is gone): the ticks cannot go, ever.
-        final dropped = _readyReports.remove(k)?.entries ?? const [];
+        // This phone cannot encrypt to the conversation now. Usually a
+        // moment (a rejoin destroys the old state just before it joins
+        // again); after [_tickKeyTries] in a row it is gone for good
+        // (removed from the conversation), and the ticks with it.
+        final n = _tickKeyFailures[k] = (_tickKeyFailures[k] ?? 0) + 1;
+        if (n < _tickKeyTries) {
+          report({
+            'event': 'ticks-send-failed',
+            'conversation': k,
+            'error': e.message,
+          });
+          failed.add(k);
+        } else {
+          final dropped = _readyReports.remove(k)?.entries ?? const [];
+          report({
+            'event': 'ticks-dropped',
+            'conversation': k,
+            'count': dropped.length + (_pendingTicks.remove(k)?.length ?? 0),
+            'error': e.message,
+          });
+          _tickKeyFailures.remove(k);
+          allWent = false;
+        }
+      } on Object catch (e) {
+        // A dead link (MailboxError), or an answer that was not what a
+        // server sends (a captive portal's page: FormatException). Kept,
+        // and tried again; nothing here may escape, since collect does not
+        // wait for the flush.
         report({
-          'event': 'ticks-dropped',
+          'event': 'ticks-send-failed',
           'conversation': k,
-          'count': dropped.length + (_pendingTicks.remove(k)?.length ?? 0),
-          'error': e.message,
+          'error': e is MailboxError ? e.message : '$e',
         });
+        failed.add(k);
       }
     }
   }
+
+  /// Key failures in a row before a conversation's ticks are dropped.
+  static const _tickKeyTries = 5;
 
   /// Encrypts call setup [text] and sends it to every other member of
   /// [conversation], labelled [Label.call] so the receiver hands it to the
@@ -457,15 +509,12 @@ class Client {
             'id': e.id,
             'error': err.message,
           });
+          // Ticks for what was handed on before the break still go.
+          unawaited(flushTicks());
           return handled;
         }
         await mailbox.acknowledge(e.id);
       }
-      // The delivered ticks for what was just handed on, sent beside the
-      // collect, not in it: a tick caught by an outage would otherwise hold
-      // the collect for a request timeout. Callers that need them gone wait
-      // on [flushTicks].
-      unawaited(flushTicks());
       for (final c in _conversations.values.toList()) {
         try {
           handled += await _catchUp(c);
@@ -483,6 +532,13 @@ class Client {
           });
         }
       }
+      // The delivered ticks for what was just handed on, after the catch-up
+      // so they are written in the epoch the others are in (a report
+      // written in an epoch they have left is unreadable to them). Sent
+      // beside the collect, not in it: a tick caught by an outage would
+      // otherwise hold the collect for a request timeout. Callers that need
+      // them gone wait on [flushTicks].
+      unawaited(flushTicks());
       if (_again) {
         _again = false;
         return handled + await _collectNow();
