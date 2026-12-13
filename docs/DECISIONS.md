@@ -207,7 +207,10 @@ message is our choice; neither draft says how a report travels.
   failure, such as during a rejoin, is retried. Any other failure (a dead
   link, a server refusal, an answer that is not the server's) is retried
   every `collectRetry` for as long as it lasts, with no cap.
-- The same tick arriving in two reports is handed on once. Delivered
+- A repeat of the status last handed on for a message is not handed on
+  again; a change is, back as well as forward (status-02 section 3:
+  "delivered, then read, then unread"). Ticks still waiting when the
+  client closes are counted (`ticks-lost-at-close`). Delivered
   ticks now wait for the collect's catch-up of every conversation; how
   long that adds on a slow link is unmeasured (the next 24-hour run's
   `tick_delivered_median_ms` measures it).
@@ -230,9 +233,11 @@ message is our choice; neither draft says how a report travels.
   to 0, so no member keeps the old epoch's keys). Reproduction:
   `packages/tremulator_client/tool/epoch_loss_probe.dart` (exits 1 while
   the defect stands). Ticks written by a collect go after its catch-up,
-  which narrows the window for them only; ticks from `markSeen`, and from
-  a collect that goes round again, can still be written in the old epoch,
-  and the writer then logs `ticks-sent` for ticks no one can read.
+  which narrows the window for them only. Ticks from `markSeen`, from a
+  collect that goes round again, from an interrupted collect and from one
+  whose catch-up failed can still be written in the old epoch (in the
+  interrupted case the phone is behind by construction), and the writer
+  then logs `ticks-sent` for ticks no one can read.
   Messages are not covered at all. The fix (keep a few past epochs,
   or have the sender learn and resend) is its own decision.
 - Open: the tick queue and the ids already seen are in memory, so a phone

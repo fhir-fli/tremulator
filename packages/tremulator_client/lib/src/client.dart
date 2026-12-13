@@ -156,8 +156,11 @@ class Client {
   /// restarted client forgets them (the app's own store is Gate 3's).
   final Set<String> _handed = {};
 
-  /// Ticks already handed on, so a repeat in a later report is not.
-  final Set<String> _ticked = {};
+  /// The status last handed on per conversation, sender and message, so a
+  /// repeat in a later report is not. In memory only, like [_handed]:
+  /// forgotten on restart, and never trimmed (one entry per message
+  /// ticked; growth unmeasured).
+  final Map<String, int> _lastTick = {};
 
   /// Ticks waiting to be sent, by conversation (hex): kept until the
   /// server takes them, so a tick that meets an outage goes later.
@@ -605,6 +608,11 @@ class Client {
     } on Object catch (e) {
       report({'event': 'ticks-failed-at-close', 'error': '$e'});
     }
+    // Ticks still waiting are lost with the client (the queue is in
+    // memory; D9's open item): counted, so a run can account for them.
+    if (ticksWaiting > 0) {
+      report({'event': 'ticks-lost-at-close', 'count': ticksWaiting});
+    }
     await _incoming.close();
     await _ticks.close();
     mailbox.close();
@@ -816,12 +824,18 @@ class Client {
           return;
         }
         for (final t in entries) {
-          // One tick per sender, message and status: the same tick can come
-          // in two reports (one written again after the epoch moved, when
-          // the first had reached a member still in the old epoch).
-          if (!_ticked.add('$k:$name:${hexOf(t.messageId)}:${t.status}')) {
+          // A repeat of the status last handed on for this sender and
+          // message is not handed on: the same tick can come in two reports
+          // (one written again after the epoch moved, when the first had
+          // reached a member still in the old epoch). A change is, back as
+          // well as forward: status-02 section 3 has a message go
+          // "delivered, then read, then unread", each update in a
+          // "subsequent notification".
+          final tk = '$k:$name:${hexOf(t.messageId)}';
+          if (_lastTick[tk] == t.status) {
             continue;
           }
+          _lastTick[tk] = t.status;
           _ticks.add(
             Tick(
               conversation: c.id,

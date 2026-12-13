@@ -375,6 +375,9 @@ void main() {
       );
       await settle(carol);
       expect(carol.ticksWaiting, 0);
+      // Carol's side only. The tick was written in the epoch Alice has
+      // left, so Alice cannot read it: the open loss in D9
+      // (tool/epoch_loss_probe.dart).
       expect(
         carolLog
             .where((e) => e['event'] == 'ticks-sent')
@@ -433,6 +436,32 @@ void main() {
       expect(carolLog.where((e) => e['event'] == 'ticks-dropped'), isEmpty);
     });
 
+    test('a link failure between key failures restarts the count', () async {
+      final c = await alice.open('carol-phone');
+      await alice.send(c, 'keys, link, keys');
+      wire.failPosts = true;
+      await carol.collect();
+      await settle(carol);
+      final cc = carol.keys.conversation(c.id);
+      await cc.destroy();
+      for (var i = 0; i < 4; i++) {
+        expect(await carol.flushTicks(), isFalse);
+      }
+      // Back in the conversation: now the link is what fails.
+      await carol.keys.rejoin(await c.snapshot());
+      expect(await carol.flushTicks(), isFalse);
+      expect(
+        carolLog.last,
+        containsPair('error', contains('link down')),
+      );
+      await cc.destroy();
+      // Four more key failures: four in a row, not eight.
+      for (var i = 0; i < 4; i++) {
+        expect(await carol.flushTicks(), isFalse);
+      }
+      expect(carolLog.where((e) => e['event'] == 'ticks-dropped'), isEmpty);
+    });
+
     test('a held report is written again when the epoch moved', () async {
       final c = await alice.open('carol-phone');
       final id = await alice.send(c, 'before the refresh');
@@ -461,6 +490,28 @@ void main() {
         hasLength(1),
       );
     });
+  });
+
+  test('ticks still waiting at close are counted as lost', () async {
+    final log = <Map<String, Object?>>[];
+    final wire = _Wire();
+    final dave = await Client.start(
+      keys: await keyStore('dave-phone'),
+      mailbox: Mailbox(base: server.base, client: wire),
+      report: log.add,
+      collectRetry: const Duration(hours: 1),
+    );
+    final c = await alice.open('dave-phone');
+    await alice.send(c, 'never ticked');
+    wire.failPosts = true;
+    await dave.collect();
+    await settle(dave);
+    expect(dave.ticksWaiting, 1);
+    await dave.close();
+    expect(
+      log.where((e) => e['event'] == 'ticks-lost-at-close').single['count'],
+      1,
+    );
   });
 
   test('a resend after Bob already collected reaches him as a replay, '
@@ -512,6 +563,32 @@ void main() {
         (hexOf(id), 2),
       ],
     );
+  });
+
+  test('a status that changes back is handed on each time (status-02 '
+      'section 3: read, then unread, then read)', () async {
+    final c = await alice.open('bob-phone');
+    final id = await alice.send(c, 'one');
+    await bob.collect();
+    await settle(bob);
+    final bc = bob.keys.conversation(c.id);
+    for (final status in [2, 0, 2]) {
+      final report = Content.create(
+        contentType: statusType,
+        content: encodeStatus([(messageId: id, status: status)]),
+        senderUri: senderUri('bob-phone'),
+        roomUri: roomUri(c.id),
+      ).encode();
+      await bob.mailbox.send(
+        to: alice.device,
+        label: Label.message,
+        bytes: await bc.encrypt(report),
+      );
+    }
+    final ticks = <Tick>[];
+    alice.ticks.listen(ticks.add);
+    await alice.collect();
+    expect([for (final t in ticks) t.status], [1, 2, 0, 2]);
   });
 
   test('GFM-MIMI markdown is received, with its type (section 7.1)', () async {

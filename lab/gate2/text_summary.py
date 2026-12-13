@@ -48,6 +48,13 @@ def summarize(profile, d):
             "ticks_dropped": sum(e.get("count", 0) for e in a + b if e["event"] == "ticks-dropped"),
             # Seen ticks that waited for the link at the moment of reading.
             "seen_queued": sum(1 for e in b if e["event"] == "seen-queued"),
+            # Ticks still waiting when a client closed: lost with it.
+            "ticks_lost_at_close": sum(e.get("count", 0) for e in a + b if e["event"] == "ticks-lost-at-close"),
+            # The two collect paths that can write ticks in an old epoch
+            # (docs/DECISIONS.md D9): a tick logged sent after one of these
+            # may be unreadable to its receiver.
+            "collect_interrupted": sum(1 for e in a + b if e["event"] == "collect-interrupted"),
+            "catch_up_failed": sum(1 for e in a + b if e["event"] == "catch-up-failed"),
             "bad_content": sum(1 for e in a + b if e["event"] == "bad-content"),
             "one_way_median_ms": med, "one_way_max_ms": lat[-1] if lat else None,
             "send_failed": sum(1 for e in a if e["event"] == "send-failed"),
