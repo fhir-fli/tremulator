@@ -83,17 +83,19 @@ class Tick {
   final int status;
 }
 
-/// A chat message encrypted once and ready to deliver, as many times as it
-/// takes: every delivery sends the same blob under the same upload key, so
-/// the server keeps one copy (Mailbox.send uploadKey).
+/// A chat message (or a tick report) ready to deliver, as many times as it
+/// takes. Within one epoch every delivery sends the same blob under the same
+/// upload key, so the server keeps one copy (Mailbox.send uploadKey). If the
+/// conversation's epoch has moved by the time it goes, [Client.deliver]
+/// encrypts the same MIMI content again, under the same message id, since
+/// the others keep no keys for an epoch they have left (openmls default
+/// max_past_epochs 0).
 class Outgoing {
   Outgoing._({
     required this.conversation,
     required this.messageId,
     required this.plain,
-    required this.blob,
-    required this.recipients,
-  }) : uploadKey = sha256.convert(blob).toString();
+  });
 
   /// The conversation id.
   final Uint8List conversation;
@@ -105,15 +107,27 @@ class Outgoing {
   /// encrypted again for a newer epoch under the same id.
   final Uint8List plain;
 
-  /// The encrypted message.
-  final Uint8List blob;
+  /// The epoch [blob] was encrypted in.
+  BigInt get epoch => _epoch;
+  late BigInt _epoch;
 
-  /// The Device ids it goes to.
-  final List<String> recipients;
+  /// The encrypted message, as last encrypted.
+  Uint8List get blob => _blob;
+  late Uint8List _blob;
+
+  /// The Device ids it goes to: the other members when it was last
+  /// encrypted.
+  List<String> get recipients => _recipients;
+  late List<String> _recipients;
 
   /// SHA-256 of [blob], hex: the server can work it out itself, so it says
   /// nothing the blob does not.
-  final String uploadKey;
+  String get uploadKey => _uploadKey;
+  late String _uploadKey;
+
+  /// Times [blob] was encrypted again because the epoch moved.
+  int get resealed => _resealed;
+  int _resealed = 0;
 }
 
 /// One phone's worth of behaviour, with no screen.
@@ -173,10 +187,7 @@ class Client {
   final Map<String, Conversation> _tickConversations = {};
 
   /// A report per conversation, encrypted and not yet taken by the server.
-  final Map<
-    String,
-    ({List<PerMessageStatus> entries, BigInt epoch, Outgoing outgoing})
-  >
+  final Map<String, ({List<PerMessageStatus> entries, Outgoing outgoing})>
   _readyReports = {};
   final Map<String, int> _tickKeyFailures = {};
   Timer? _tickRetry;
@@ -269,7 +280,37 @@ class Client {
 
   /// Sends [o] to each of its recipients. Safe to call again after a
   /// failure: the server keeps one copy per recipient.
+  ///
+  /// First asks the server for a commit beyond this phone's epoch and, if
+  /// there is one, walks the conversation forward; then, if that moved the
+  /// epoch past the one [o] was encrypted in, encrypts the same content
+  /// again (same message id) for the members now in it. Without this a
+  /// message written before this phone saw another member's key refresh is
+  /// unreadable to everyone (D9, found 2026-12-13). A commit that lands
+  /// after the check and before the server takes the message still loses
+  /// it: that window is open (D9).
   Future<void> deliver(Outgoing o) async {
+    final k = conversationKey(o.conversation);
+    var c = _conversations[k] ?? keys.conversation(o.conversation);
+    // One read when nothing moved (the usual case); the full catch-up only
+    // when the server holds a commit beyond this phone's epoch.
+    if (await mailbox.commitAfter(c.id, await c.epoch()) != null) {
+      await _catchUp(c);
+      c = _conversations[k] ?? c;
+    }
+    final epoch = await c.epoch();
+    if (epoch != o.epoch) {
+      final from = o.epoch;
+      await _seal(o, c);
+      o._resealed++;
+      report({
+        'event': 'resealed',
+        'conversation': k,
+        'message-id': hexOf(o.messageId),
+        'from-epoch': '$from',
+        'epoch': '$epoch',
+      });
+    }
     for (final to in o.recipients) {
       await mailbox.send(
         to: to,
@@ -311,22 +352,27 @@ class Client {
       message: plain,
       salt: content.salt,
     );
-    return _seal(conversation, plain, id);
+    final o = Outgoing._(
+      conversation: conversation.id,
+      messageId: id,
+      plain: plain,
+    );
+    await _seal(o, conversation);
+    return o;
   }
 
-  /// Encrypts the MIMI content [plain], whose id is [id], for the members
-  /// now in [conversation].
-  Future<Outgoing> _seal(
-    Conversation conversation,
-    Uint8List plain,
-    Uint8List id,
-  ) async => Outgoing._(
-    conversation: conversation.id,
-    messageId: id,
-    plain: plain,
-    blob: await conversation.encrypt(plain),
-    recipients: await _others(conversation),
-  );
+  /// Encrypts [o]'s MIMI content for the members now in [conversation], in
+  /// its current epoch.
+  Future<void> _seal(Outgoing o, Conversation conversation) async {
+    // The epoch first: encrypting does not move it, so the blob is in it.
+    final epoch = await conversation.epoch();
+    final blob = await conversation.encrypt(o.plain);
+    o
+      .._epoch = epoch
+      .._blob = blob
+      .._recipients = await _others(conversation)
+      .._uploadKey = sha256.convert(blob).toString();
+  }
 
   void _queueTicks(Conversation c, List<PerMessageStatus> entries) {
     final k = conversationKey(c.id);
@@ -374,36 +420,20 @@ class Client {
       }
       final c = _tickConversations[k]!;
       try {
-        // A report already encrypted and tried goes again as the same blob,
-        // so a send whose answer was lost leaves one copy; but only in the
-        // epoch it was written for, since the others keep no older keys
-        // (openmls default max_past_epochs 0).
+        // A report already encrypted and tried goes again as itself: the
+        // same blob in the same epoch, so a send whose answer was lost
+        // leaves one copy; the same content and id encrypted again if the
+        // epoch moved (deliver), so a member who reads both copies drops
+        // the second as a duplicate (_content) and a rewrite is never
+        // mistaken for a status changing back. Ticks queued since go in a
+        // report of their own.
         var ready = _readyReports[k];
-        final epoch = await c.epoch();
-        if (ready != null && ready.epoch != epoch) {
-          // The same report, the same bytes and so the same message id,
-          // encrypted again: a member who reads both the old copy and this
-          // one drops the second as a duplicate (_content), so a rewrite is
-          // never mistaken for a status changing back. Ticks queued since
-          // go in a report of their own.
-          ready = (
-            entries: ready.entries,
-            epoch: epoch,
-            outgoing: await _seal(
-              c,
-              ready.outgoing.plain,
-              ready.outgoing.messageId,
-            ),
-          );
-          _readyReports[k] = ready;
-        }
         if (ready == null) {
           final entries = List.of(_pendingTicks[k]!);
           _pendingTicks[k]!.clear();
           try {
             ready = (
               entries: entries,
-              epoch: epoch,
               outgoing: await _prepare(c, statusType, encodeStatus(entries)),
             );
           } on Object {
@@ -693,7 +723,34 @@ class Client {
   /// Checks this phone is in step, then applies every commit the server
   /// holds beyond its epoch. Out of step means rejoin from the newest
   /// snapshot.
+  ///
+  /// One at a time per conversation: a send's catch-up and a collect's can
+  /// otherwise both read epoch e and both apply the commit after it, and
+  /// the second, failing, would rejoin a phone that was in step. A caller
+  /// that waited behind another works from the conversation as it left it
+  /// (a rejoin replaces it).
   Future<int> _catchUp(Conversation c) async {
+    final k = conversationKey(c.id);
+    final before = _catchingUp[k];
+    final mine = Completer<void>();
+    _catchingUp[k] = mine.future;
+    try {
+      // Completes normally whatever the run before it did.
+      await before;
+      return await _catchUpNow(_conversations[k] ?? c);
+    } finally {
+      mine.complete();
+      if (identical(_catchingUp[k], mine.future)) {
+        // Already complete: removed, not awaited.
+        _catchingUp.remove(k)?.ignore();
+      }
+    }
+  }
+
+  /// The catch-up running or queued last, per conversation (hex).
+  final Map<String, Future<void>> _catchingUp = {};
+
+  Future<int> _catchUpNow(Conversation c) async {
     // Self-check first: the commit that produced this phone's current epoch
     // must carry the confirmation tag this phone holds. If not, this phone
     // applied a commit the server never took (its own, rejected or never

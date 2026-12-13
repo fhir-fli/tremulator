@@ -148,7 +148,10 @@ void main() {
     expect(again.identity.publicKey, public);
   });
 
-  test('sending costs one server request per message per peer', () async {
+  // A message costs one read (is there a commit beyond this phone's epoch?
+  // D9) plus one request per peer. The read is what keeps a message from
+  // being written in an epoch the others have left.
+  test('sending costs one commit check plus one request per peer', () async {
     final counter = _Counting();
     final carol = await Client.start(
       keys: await KeyStore.open(
@@ -165,7 +168,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await carol.send(c, 'm$i');
     }
-    expect(counter.count, 5);
+    expect(counter.count, 10);
   });
 
   test(

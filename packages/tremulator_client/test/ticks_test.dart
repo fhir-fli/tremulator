@@ -354,8 +354,8 @@ void main() {
       expect(await carol.flushTicks(), isTrue, reason: 'nothing left');
     });
 
-    test('a collect interrupted mid-way still sends the ticks for what '
-        'it handed on', () async {
+    test('a collect interrupted mid-way keeps the ticks for what it handed '
+        'on until it can write in the epoch the sender is in', () async {
       final c = await alice.open('carol-phone');
       await carol.collect();
       await settle(carol);
@@ -373,18 +373,21 @@ void main() {
         carolLog.where((e) => e['event'] == 'collect-interrupted'),
         hasLength(1),
       );
+      // The tick waits: Carol cannot read the commit, so she cannot write
+      // in the epoch Alice is in, and a tick written in the one Alice left
+      // would be unreadable to her (D9).
       await settle(carol);
-      expect(carol.ticksWaiting, 0);
-      // Carol's side only. The tick was written in the epoch Alice has
-      // left, so Alice cannot read it: the open loss in D9
-      // (tool/epoch_loss_probe.dart).
-      expect(
-        carolLog
-            .where((e) => e['event'] == 'ticks-sent')
-            .expand((e) => e['ticks']! as List)
-            .map((t) => (t as Map)['message-id']),
-        contains(hexOf(first)),
-      );
+      expect(carol.ticksWaiting, 1);
+      expect(carolLog.where((e) => e['event'] == 'ticks-sent'), isEmpty);
+      // The reads come back: the tick goes, in Alice's epoch, and she reads
+      // it.
+      wire.failCommitReads = false;
+      expect(await carol.flushTicks(), isTrue);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect([for (final t in ticks) t.messageId], [first]);
+      expect([for (final t in ticks) t.status], [1]);
     });
 
     test('a key failure that passes (a rejoin) is retried, and the count '

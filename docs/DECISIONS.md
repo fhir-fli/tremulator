@@ -236,21 +236,39 @@ message is our choice; neither draft says how a report travels.
   receiver as a replay, which MLS refuses: shown once, logged
   `undecryptable`. The id check drops the other kind of copy, the same
   message encrypted twice.
-- **Found 2026-12-13, not ticks-only, open:** a message written by a phone
-  that has not yet seen another member's key refresh is lost. Measured:
-  Alice refreshes, Bob sends before collecting, Alice logs it
-  `undecryptable` and never shows it (openmls `max_past_epochs` defaults
-  to 0, so no member keeps the old epoch's keys). Reproduction:
-  `packages/tremulator_client/tool/epoch_loss_probe.dart` (exits 1 while
-  the defect stands). Ticks written by a collect go after its catch-up,
-  which narrows the window for them only. Ticks from `markSeen`, from the
-  retry timer, from a collect that goes round again, from an interrupted
-  collect and from one whose catch-up failed can still be written in the
-  old epoch (in the
-  interrupted case the phone is behind by construction), and the writer
-  then logs `ticks-sent` for ticks no one can read.
-  Messages are not covered at all. The fix (keep a few past epochs,
-  or have the sender learn and resend) is its own decision.
+- **Found 2026-12-13, fixed the same day for messages and ticks:** a
+  message written by a phone that had not yet seen another member's key
+  refresh was lost. Measured before the fix: Alice refreshes, Bob sends
+  before collecting, Alice logs it `undecryptable` and never shows it
+  (openmls `max_past_epochs` defaults to 0, so no member keeps the old
+  epoch's keys). Now `Client.deliver`, which every message and tick report
+  goes through, first asks the server for a commit beyond the phone's
+  epoch; if there is one it walks forward, and if the epoch moved since
+  the message was encrypted it encrypts the same MIMI content again under
+  the same message id (logged `resealed`). A member who reads an old copy
+  and a new one drops the second by its id. Catch-ups run one at a time
+  per conversation: a send's and a collect's at once otherwise applied the
+  same commit twice and the phone rejoined (measured: the test fails
+  without it). Tests: `packages/tremulator_client/test/epoch_test.dart`,
+  each seen to fail with the fix removed. Cost: one more read per message
+  (a 1:1 message is now two requests, not one); its bytes on the main
+  server are unmeasured.
+- Still open on this: a commit that reaches the server after the check
+  and before the message does still loses the message, with no sign to
+  either side. How often, unmeasured; the next 24-hour run counts
+  `resealed` and `undecryptable`. Closing it needs either the server to
+  refuse a message for an epoch it holds a newer commit for, or members
+  to keep a past epoch's keys a while (openmls `max_past_epochs`, 0 by
+  default); each is its own decision. Call setup (`sendCall`) does not go
+  through `deliver` and still has the old loss.
+- **Found 2026-12-13 by review, older than this fix, open:** a phone whose
+  own commit never reached the server (a refresh or a rejoin whose
+  sending failed after the phone had moved to the new epoch) loses every
+  later message, silently and for good. Reproduced: Alice's sends fail
+  during `refreshKeys`; the link comes back; everything she sends after is
+  `undecryptable` to Bob, and her log shows no `out-of-step`. The
+  self-check in the catch-up only runs when the server holds a commit for
+  the phone's epoch, and here it holds none. Not yet fixed.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.
