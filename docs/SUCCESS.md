@@ -76,6 +76,7 @@ hours, idle and in use, against the same phone with the app closed (D13).
 Also measured here, because D4 is open: run the ordering server on the ground
 and in the cloud against the intermittent profile, and count messages that fail
 to send. That number decides D4.
+*(Closed 2026-12-12, no experiment: D11's 2026-12-08 amendment leaves one Tremulator server, internet-facing, which orders messages. There is no ground Tremulator server to compare it with.)*
 
 Exit: numbers against the Gate 1 reference baseline, and either confirmation
 that `openmls` does what we need or a written reason it does not.

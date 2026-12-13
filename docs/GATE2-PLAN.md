@@ -98,7 +98,7 @@ Per network profile P1–P5, same phone and hotspot setup as Gate 1:
 | frozen video seconds per minute | ffmpeg freezedetect, Android side |
 | texts over a 24-hour replay of the dropping network (P4) | delivery rate and median time |
 | battery over 24 hours with the kept-open connection, idle and in use, vs app closed | D13 |
-| messages that fail to send when the ordering server is on the ground vs behind the dropping link | decides D4 |
+| ~~messages that fail to send when the ordering server is on the ground vs behind the dropping link~~ | closed 2026-12-12: D11 amendment, one internet-facing server |
 
 The "cloud" server for the D4 test is a second fhirant on the far side of the
 shaped link in the Docker lab. No money.
@@ -118,7 +118,7 @@ shaped link in the Docker lab. No money.
 4. **Calls** with coturn in the lab. Connect time, direct vs relay, voice
    delay, video freeze per profile.
 5. **24-hour runs**: P4 text replay, and battery on the OnePlus.
-6. **D4 experiment.**
+6. **D4 experiment.** *(Closed 2026-12-12, no experiment: D11's 2026-12-08 amendment leaves one Tremulator server, internet-facing, which orders messages. There is no ground Tremulator server to compare it with.)*
 7. **iPhone**, when a TestFlight build exists. iPhone-side freeze and the
    "ring a closed app" check.
 
