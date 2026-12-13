@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:tremulator_client/tremulator_client.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
@@ -32,3 +35,131 @@ Future<Client> phone(
   mailbox: mailbox ?? Mailbox(base: base),
   report: log?.add,
 );
+
+/// An HTTP client whose link can be made to fail in the ways a phone's
+/// does. [failPosts]: every POST fails as a dead link's would (reads and
+/// deletes still go). [loseNextPostAnswer]: the next POST reaches the
+/// server, and its answer is lost on the way back.
+class Wire extends http.BaseClient {
+  final http.Client _inner = http.Client();
+  bool failPosts = false;
+
+  /// Every request fails, reads too: the link is gone.
+  bool failAll = false;
+
+  /// Device lookups fail as a dead link's would; the rest goes.
+  bool failDeviceReads = false;
+
+  /// Offers of a commit fail as a dead link's would; the rest goes.
+  bool failCommitPosts = false;
+
+  /// Lets this many commit offers through, then fails every one after.
+  int? commitPostsBeforeFailing;
+
+  Completer<void>? _commitReadHold;
+
+  /// Commit reads held by [holdNextCommitRead].
+  int commitReadsHeld = 0;
+
+  /// Holds the next commit read open until the returned function is
+  /// called.
+  void Function() holdNextCommitRead() {
+    final hold = _commitReadHold = Completer<void>();
+    return hold.complete;
+  }
+
+  bool loseNextPostAnswer = false;
+  bool portalNextPost = false;
+
+  /// After [loseNextPostAnswer] fires, every POST fails (the link went).
+  bool failPostsAfterLoss = false;
+
+  /// Reads of a commit (the identifier search) fail as a dead link's would.
+  bool failCommitReads = false;
+  Completer<void>? _hold;
+
+  /// POSTs that have been held by [hangPosts].
+  int held = 0;
+
+  /// Holds every POST open until the returned function is called.
+  void Function() hangPosts() {
+    final hold = _hold = Completer<void>();
+    return () {
+      _hold = null;
+      hold.complete();
+    };
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (failAll ||
+        (failDeviceReads &&
+            request.method == 'GET' &&
+            request.url.path.endsWith('/Device'))) {
+      throw http.ClientException('link down', request.url);
+    }
+    final commitRead =
+        request.method == 'GET' &&
+        (request.url.queryParameters['identifier'] ?? '').contains(
+          commitSystem,
+        );
+    final commitPost =
+        request.method == 'POST' &&
+        (request.headers['If-None-Exist'] ?? '').contains(commitSystem);
+    if (commitRead && _commitReadHold != null) {
+      final hold = _commitReadHold!;
+      _commitReadHold = null;
+      commitReadsHeld++;
+      await hold.future;
+    }
+    if (commitPost && commitPostsBeforeFailing != null) {
+      if (commitPostsBeforeFailing == 0) {
+        throw http.ClientException('link down', request.url);
+      }
+      commitPostsBeforeFailing = commitPostsBeforeFailing! - 1;
+    }
+    if (commitPost && failCommitPosts) {
+      throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'POST' && failPosts) {
+      throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'GET' &&
+        failCommitReads &&
+        (request.url.queryParameters['identifier'] ?? '').contains(
+          commitSystem,
+        )) {
+      throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'POST' && _hold != null) {
+      held++;
+      await _hold!.future;
+    }
+    if (request.method == 'POST' && portalNextPost) {
+      portalNextPost = false;
+      await request.finalize().drain<void>();
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('<html>Sign in to the hotel wifi</html>')),
+        201,
+        headers: {'content-type': 'text/html'},
+      );
+    }
+    final r = await _inner.send(request);
+    if (request.method == 'POST' && loseNextPostAnswer) {
+      loseNextPostAnswer = false;
+      if (failPostsAfterLoss) {
+        failPosts = true;
+      }
+      await r.stream.drain<void>();
+      throw http.ClientException('answer lost', request.url);
+    }
+    return r;
+  }
+}
+
+/// Waits until [c] has no tick flush running, without starting one.
+Future<void> settle(Client c) async {
+  while (c.flushInFlight != null) {
+    await c.flushInFlight;
+  }
+}

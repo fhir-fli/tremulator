@@ -46,6 +46,9 @@ class Summary(unittest.TestCase):
                 {"event": "ticks-dropped", "count": 2},
                 {"event": "ticks-lost-at-close", "count": 3},
                 {"event": "resealed"},
+                {"event": "commit-reoffered"},
+                {"event": "commit-missing"},
+                {"event": "commit-missing"},
                 {"event": "collect-interrupted"},
                 {"event": "catch-up-failed"},
                 {"event": "catch-up-failed"},
@@ -67,6 +70,8 @@ class Summary(unittest.TestCase):
         self.assertEqual(r["seen_queued"], 1)
         self.assertEqual(r["ticks_lost_at_close"], 3)
         self.assertEqual(r["resealed"], 1)
+        self.assertEqual(r["commit_reoffered"], 1)
+        self.assertEqual(r["commit_missing"], 2)
         self.assertEqual(r["collect_interrupted"], 1)
         self.assertEqual(r["catch_up_failed"], 2)
         self.assertEqual(r["one_way_median_ms"], 61000)

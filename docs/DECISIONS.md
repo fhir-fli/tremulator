@@ -261,14 +261,57 @@ message is our choice; neither draft says how a report travels.
   to keep a past epoch's keys a while (openmls `max_past_epochs`, 0 by
   default); each is its own decision. Call setup (`sendCall`) does not go
   through `deliver` and still has the old loss.
-- **Found 2026-12-13 by review, older than this fix, open:** a phone whose
-  own commit never reached the server (a refresh or a rejoin whose
-  sending failed after the phone had moved to the new epoch) loses every
-  later message, silently and for good. Reproduced: Alice's sends fail
-  during `refreshKeys`; the link comes back; everything she sends after is
-  `undecryptable` to Bob, and her log shows no `out-of-step`. The
-  self-check in the catch-up only runs when the server holds a commit for
-  the phone's epoch, and here it holds none. Not yet fixed.
+- **Found 2026-12-13 by review, fixed the same day:** a phone whose own
+  commit never reached the server (a refresh or a rejoin whose sending
+  failed after the phone had moved to the new epoch) lost every later
+  message, silently and for good. Reproduced before the fix: Alice's sends
+  fail during `refreshKeys`; the link comes back; everything she sent
+  after was `undecryptable` to Bob, and her log showed no `out-of-step`.
+  Now a commit the phone applied is kept until the server answers (kept
+  before the member lookup, which can fail on the link too), and the next
+  catch-up offers the same bytes again (`commit-reoffered`); every send
+  runs one while a commit is kept, and so does every key refresh, before
+  it makes a new change (otherwise the server could hold the epochs either
+  side of the lost one and not it, and no member could follow). The
+  self-check after the re-offer tells whether the epoch is the phone's own
+  (answer lost: nothing more to do) or a rival's (rejoin). The kept
+  commit is in memory only, so after a restart the self-check finds the
+  server holds no commit for the phone's epoch and rejoins from the newest
+  one it does hold (`commit-missing`); each conversation's first send or
+  refresh after start runs that check. Two group states can then share an
+  epoch number, so a message is re-encrypted when the confirmation tag
+  differs, not only the epoch. A send's check and re-encryption, a key
+  refresh from its catch-up to its offer, and every catch-up hold the
+  conversation's lock, one at a time; the sending itself does not. So a
+  slow link can now hold a collect's catch-up behind a send's commit check
+  or a refresh's offer, for up to one request timeout (30 s) each; the
+  sending loop itself holds nothing. Without the lock on the send, a
+  refresh that landed between its check and its encryption left the
+  message in an epoch the server did not hold (found in review). A
+  rejoin's commit is kept the same way as a refresh's. Tests in
+  `packages/tremulator_client/test/epoch_test.dart`; 14 parts of the fix
+  were each removed in turn, and every removal fails at least one test
+  (`packages/tremulator_client/tool/epoch_mutations.py`, run 2026-12-13).
+  Not covered: groups of three, where a joiner could see an adder's
+  in-flight commit as missing and rejoin needlessly, are untested. A
+  phone at epoch 1 has nothing to rejoin from; there the others joined by
+  welcome at epoch 1, so they are in step anyway.
+- **Found 2026-12-13 by the third review, older than these fixes, open:**
+  while a phone's own commit is held back (its offer failed, the link is
+  down), the other members keep writing in the epoch the server holds,
+  which this phone has already left. When its link returns, its collect
+  reads those messages before re-offering, cannot decrypt them, logs
+  `undecryptable` and deletes them. Reproduced in a test: Bob's message
+  sent during Dana's outage never reaches her, and Bob is told nothing.
+  The window is the whole outage, not a moment. The library applies
+  every change the moment it is made (openmls 3.3.0
+  `rust/src/api/engine.rs`: `self_update`, `add_members`,
+  `flexible_commit` and `commit_to_pending_proposals` all call
+  `merge_pending_commit` before returning), so a change cannot be held
+  until the server takes it. Closing this needs either keeping a past
+  epoch's keys for a while (openmls `max_past_epochs`, 0 now) or a
+  library change that holds a commit until the server accepts it; the
+  first is a security trade-off, Grey's to decide.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.

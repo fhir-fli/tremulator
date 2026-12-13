@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
 
 import 'helpers.dart';
@@ -149,11 +150,318 @@ void main() {
     await alice.collect();
     expect([for (final m in aliceGot) m.text], ['from bob']);
   });
-}
 
-/// Waits until [c] has no tick flush running.
-Future<void> settle(Client c) async {
-  while (c.flushInFlight != null) {
-    await c.flushInFlight;
-  }
+  group('a phone whose own key change did not reach the server', () {
+    late Client dana;
+    late Wire wire;
+    late List<Map<String, Object?>> danaLog;
+
+    setUp(() async {
+      danaLog = [];
+      wire = Wire();
+      dana = await Client.start(
+        keys: await keyStore('dana-phone'),
+        mailbox: Mailbox(base: server.base, client: wire),
+        report: danaLog.add,
+        collectRetry: const Duration(hours: 1),
+      );
+    });
+
+    tearDown(() async => dana.close());
+
+    test('offers it again before its next message, which the other '
+        'reads', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      await dana.send(c, 'after the lost refresh');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the lost refresh']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+      expect(events(danaLog, 'commit-reoffered'), hasLength(1));
+      expect(events(danaLog, 'rejoined'), isEmpty);
+    });
+
+    test('an offer whose answer was lost is offered again, found to be its '
+        'own, and the phone stays as it is', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.loseNextPostAnswer = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      await dana.send(c, 'after the lost answer');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the lost answer']);
+      expect(events(danaLog, 'commit-reoffered'), hasLength(1));
+      expect(events(danaLog, 'out-of-step'), isEmpty);
+      expect(events(danaLog, 'rejoined'), isEmpty);
+    });
+
+    test("another member's change took the epoch meanwhile: the phone "
+        'rejoins, and both read each other after', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      final bobsView = bob.keys.conversation(c.id);
+      await bob.refreshKeys(bobsView);
+      await dana.send(c, 'from dana');
+      expect(events(danaLog, 'rejoined'), hasLength(1));
+      final bobGot = <Incoming>[];
+      bob.incoming.listen(bobGot.add);
+      await bob.collect();
+      expect([for (final m in bobGot) m.text], ['from dana']);
+      await bob.send(bobsView, 'from bob');
+      final danaGot = <Incoming>[];
+      dana.incoming.listen(danaGot.add);
+      await dana.collect();
+      expect([for (final m in danaGot) m.text], ['from bob']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('after a restart, with nothing in memory, the first send finds '
+        'the missing change and rejoins first', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      // The same keys, a new client: what the first one held in memory is
+      // gone, as after a restart.
+      final againLog = <Map<String, Object?>>[];
+      final again = await Client.start(
+        keys: dana.keys,
+        mailbox: Mailbox(base: server.base),
+        report: againLog.add,
+      );
+      addTearDown(again.mailbox.close);
+      await again.send(dana.keys.conversation(c.id), 'after the restart');
+      expect(events(againLog, 'commit-missing'), hasLength(1));
+      expect(events(againLog, 'rejoined'), hasLength(1));
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the restart']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a collect while a key change is on its way to the server waits '
+        'for it, and nothing is taken for lost', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      await dana.collect();
+      final release = wire.hangPosts();
+      final refreshing = dana.refreshKeys(c);
+      final collecting = dana.collect();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      release();
+      await refreshing;
+      await collecting;
+      expect(events(danaLog, 'commit-missing'), isEmpty);
+      expect(events(danaLog, 'out-of-step'), isEmpty);
+      expect(events(danaLog, 'rejoined'), isEmpty);
+      await dana.send(c, 'after');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after']);
+    });
+
+    test('a send, a change that does not reach the server, then a send: '
+        'the second is read too', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      await dana.send(c, 'one');
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      await dana.send(c, 'two');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['one', 'two']);
+    });
+
+    test('a second key change after a failed one offers the first before '
+        'making the second, so the server keeps no gap', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      await dana.refreshKeys(c);
+      for (var e = 0; e < 3; e++) {
+        expect(
+          await dana.mailbox.commitAfter(c.id, BigInt.from(e)),
+          isNotNull,
+          reason: 'the commit producing epoch ${e + 1}',
+        );
+      }
+      await dana.send(c, 'after two changes');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after two changes']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('after a restart, a key change before any send first finds the '
+        'missing one', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      final againLog = <Map<String, Object?>>[];
+      final again = await Client.start(
+        keys: dana.keys,
+        mailbox: Mailbox(base: server.base),
+        report: againLog.add,
+      );
+      addTearDown(again.mailbox.close);
+      final view = dana.keys.conversation(c.id);
+      await again.refreshKeys(view);
+      expect(events(againLog, 'commit-missing'), hasLength(1));
+      await again.send(view, 'after the restart and a change');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the restart and a change']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test(
+      'a key change whose link fails before it is made changes nothing',
+      () async {
+        final c = await alice.open('dana-phone');
+        await dana.collect();
+        final view = dana.keys.conversation(c.id);
+        final before = await view.epoch();
+        wire.failAll = true;
+        await expectLater(dana.refreshKeys(view), throwsA(isA<MailboxError>()));
+        wire.failAll = false;
+        expect(await view.epoch(), before);
+      },
+    );
+
+    test('a key change whose member lookup fails after it is made is kept '
+        'and offered again', () async {
+      final c = await alice.open('dana-phone');
+      await dana.collect();
+      final view = dana.keys.conversation(c.id);
+      // Dana has never sent here, so Alice's Device id is not yet known.
+      wire.failDeviceReads = true;
+      await expectLater(dana.refreshKeys(view), throwsA(isA<MailboxError>()));
+      wire.failDeviceReads = false;
+      await dana.send(view, 'after the failed lookup');
+      expect(events(danaLog, 'commit-reoffered'), hasLength(1));
+      final got = <Incoming>[];
+      alice.incoming.listen(got.add);
+      await alice.collect();
+      expect([for (final m in got) m.text], ['after the failed lookup']);
+      expect(events(aliceLog, 'undecryptable'), isEmpty);
+    });
+
+    test("a send whose check overlaps the phone's own key change, whose "
+        'offer fails: every message is read', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      await dana.send(c, 'one');
+      final o = await dana.prepare(c, 'two');
+      final release = wire.holdNextCommitRead();
+      final delivering = dana.deliver(o);
+      while (wire.commitReadsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      wire.failCommitPosts = true;
+      final refreshing = dana.refreshKeys(c);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      release();
+      await delivering;
+      await expectLater(refreshing, throwsA(isA<MailboxError>()));
+      wire.failCommitPosts = false;
+      await dana.send(c, 'three');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['one', 'two', 'three']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test("a send whose check overlaps the phone's own key change, whose "
+        'offer is slow: the message is read', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      await dana.send(c, 'one');
+      final o = await dana.prepare(c, 'two');
+      final release = wire.holdNextCommitRead();
+      final delivering = dana.deliver(o);
+      while (wire.commitReadsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final releasePosts = wire.hangPosts();
+      final refreshing = dana.refreshKeys(c);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      release();
+      // Bob collects while the refresh's offer is still on its way.
+      while (wire.held == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      releasePosts();
+      await delivering;
+      await bob.collect();
+      await refreshing;
+      await bob.collect();
+      expect([for (final m in got) m.text], ['one', 'two']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a rejoin whose offer fails is kept and offered again', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await dana.send(c, 'one');
+      await bob.collect();
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      final bobsView = bob.keys.conversation(c.id);
+      await bob.refreshKeys(bobsView);
+      // Dana's re-offer goes (and is refused: Bob's holds the epoch); her
+      // rejoin's offer then fails.
+      wire.commitPostsBeforeFailing = 1;
+      await dana.collect();
+      expect(events(danaLog, 'catch-up-failed'), hasLength(1));
+      wire.commitPostsBeforeFailing = null;
+      await dana.send(c, 'two');
+      await bob.collect();
+      expect([for (final m in got) m.text], ['one', 'two']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a re-offer that fails is kept for the next one', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      await dana.send(c, 'one');
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      await expectLater(dana.send(c, 'two'), throwsA(isA<MailboxError>()));
+      wire.failPosts = false;
+      await dana.send(c, 'three');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['one', 'three']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+  });
 }

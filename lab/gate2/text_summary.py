@@ -53,6 +53,11 @@ def summarize(profile, d):
             # Messages and reports encrypted again because the epoch moved
             # between writing and sending (docs/DECISIONS.md D9).
             "resealed": sum(1 for e in a + b if e["event"] == "resealed"),
+            # A phone's own key change offered again after its first offer
+            # failed, and one found missing on the server (after a restart):
+            # each a fork that would have lost messages (D9).
+            "commit_reoffered": sum(1 for e in a + b if e["event"] == "commit-reoffered"),
+            "commit_missing": sum(1 for e in a + b if e["event"] == "commit-missing"),
             "collect_interrupted": sum(1 for e in a + b if e["event"] == "collect-interrupted"),
             "catch_up_failed": sum(1 for e in a + b if e["event"] == "catch-up-failed"),
             "bad_content": sum(1 for e in a + b if e["event"] == "bad-content"),

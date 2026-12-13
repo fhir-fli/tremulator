@@ -111,6 +111,11 @@ class Outgoing {
   BigInt get epoch => _epoch;
   late BigInt _epoch;
 
+  /// The confirmation tag of the group state [blob] was encrypted in: two
+  /// states can share an epoch number (a phone's own change that never
+  /// reached the server, then its rejoin), never a tag.
+  late Uint8List _tag;
+
   /// The encrypted message, as last encrypted.
   Uint8List get blob => _blob;
   late Uint8List _blob;
@@ -251,7 +256,7 @@ class Client {
     final change = await conversation.add([kp]);
     _conversations[conversationKey(conversation.id)] = conversation;
     await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);
-    final accepted = await _offer(conversation, change, [peer]);
+    final accepted = await _offer(conversation, change, to: [peer]);
     report({
       'event': 'opened',
       'conversation': conversationKey(conversation.id),
@@ -281,36 +286,47 @@ class Client {
   /// Sends [o] to each of its recipients. Safe to call again after a
   /// failure: the server keeps one copy per recipient.
   ///
-  /// First asks the server for a commit beyond this phone's epoch and, if
-  /// there is one, walks the conversation forward; then, if that moved the
-  /// epoch past the one [o] was encrypted in, encrypts the same content
-  /// again (same message id) for the members now in it. Without this a
-  /// message written before this phone saw another member's key refresh is
-  /// unreadable to everyone (D9, found 2026-12-13). A commit that lands
-  /// after the check and before the server takes the message still loses
-  /// it: that window is open (D9).
+  /// First brings the conversation up to date with the server (see the
+  /// comment in the body for when that costs more than one read). Then, if
+  /// its group state is no longer the one [o] was encrypted in, encrypts
+  /// the same content again (same message id) for the members now in it.
+  /// Without this a message written before this phone saw another member's
+  /// key refresh is unreadable to everyone (D9, found 2026-12-13). A commit
+  /// that lands after the check and before the server takes the message
+  /// still loses it: that window is open (D9).
   Future<void> deliver(Outgoing o) async {
     final k = conversationKey(o.conversation);
-    var c = _conversations[k] ?? keys.conversation(o.conversation);
-    // One read when nothing moved (the usual case); the full catch-up only
-    // when the server holds a commit beyond this phone's epoch.
-    if (await mailbox.commitAfter(c.id, await c.epoch()) != null) {
-      await _catchUp(c);
-      c = _conversations[k] ?? c;
-    }
-    final epoch = await c.epoch();
-    if (epoch != o.epoch) {
-      final from = o.epoch;
-      await _seal(o, c);
-      o._resealed++;
-      report({
-        'event': 'resealed',
-        'conversation': k,
-        'message-id': hexOf(o.messageId),
-        'from-epoch': '$from',
-        'epoch': '$epoch',
-      });
-    }
+    // Check and encrypt under the conversation's lock, so this phone's own
+    // key refresh cannot land between them and leave the message in an
+    // epoch the server does not hold (found in review 2026-12-13). The
+    // sending itself is outside it: a slow link must not hold a collect.
+    await _locked(k, () async {
+      var c = _conversations[k] ?? keys.conversation(o.conversation);
+      // One read when nothing moved (the usual case). The full catch-up
+      // when the server holds a commit beyond this phone's epoch, when a
+      // change of this phone's own has not reached the server, and once
+      // per conversation after start (a change lost before a restart: its
+      // self-check finds it).
+      if (!_checked.contains(k) ||
+          _unoffered.containsKey(k) ||
+          await mailbox.commitAfter(c.id, await c.epoch()) != null) {
+        await _catchUpNow(c);
+        c = _conversations[k] ?? c;
+      }
+      final epoch = await c.epoch();
+      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {
+        final from = o.epoch;
+        await _seal(o, c);
+        o._resealed++;
+        report({
+          'event': 'resealed',
+          'conversation': k,
+          'message-id': hexOf(o.messageId),
+          'from-epoch': '$from',
+          'epoch': '$epoch',
+        });
+      }
+    });
     for (final to in o.recipients) {
       await mailbox.send(
         to: to,
@@ -366,9 +382,11 @@ class Client {
   Future<void> _seal(Outgoing o, Conversation conversation) async {
     // The epoch first: encrypting does not move it, so the blob is in it.
     final epoch = await conversation.epoch();
+    final tag = await conversation.confirmationTag();
     final blob = await conversation.encrypt(o.plain);
     o
       .._epoch = epoch
+      .._tag = tag
       .._blob = blob
       .._recipients = await _others(conversation)
       .._uploadKey = sha256.convert(blob).toString();
@@ -520,22 +538,29 @@ class Client {
   /// Rotates this phone's keys in [conversation] and offers the commit. If
   /// another phone's commit for the same epoch got there first, this phone
   /// is out of step and rejoins at once.
-  Future<void> refreshKeys(Conversation conversation) async {
-    final change = await conversation.refreshKeys();
-    final accepted = await _offer(
-      conversation,
-      change,
-      await _others(conversation),
-    );
-    report({
-      'event': 'refreshed-keys',
-      'conversation': conversationKey(conversation.id),
-      'commit-accepted': accepted,
-    });
-    if (!accepted) {
-      await _catchUp(conversation);
-    }
-  }
+  ///
+  /// Catches up first, so a change of this phone's own that has not
+  /// reached the server goes before this one (else the server would hold
+  /// the epochs either side of it and not it, and no member could follow;
+  /// found in review 2026-12-13), and so a change lost before a restart is
+  /// found. A catch-up that fails stops the refresh before anything
+  /// changes. Holds the conversation's lock throughout: between the local
+  /// change and its offer the server holds no commit for this phone's
+  /// epoch, and a catch-up then would take that for a lost change.
+  Future<void> refreshKeys(Conversation conversation) =>
+      _locked(conversationKey(conversation.id), () async {
+        await _catchUpNow(conversation);
+        final change = await conversation.refreshKeys();
+        final accepted = await _offer(conversation, change);
+        report({
+          'event': 'refreshed-keys',
+          'conversation': conversationKey(conversation.id),
+          'commit-accepted': accepted,
+        });
+        if (!accepted) {
+          await _catchUpNow(conversation);
+        }
+      });
 
   /// Collects everything waiting on the server, in order: welcomes join,
   /// messages decrypt to [incoming], and each is acknowledged once handled.
@@ -729,15 +754,21 @@ class Client {
   /// the second, failing, would rejoin a phone that was in step. A caller
   /// that waited behind another works from the conversation as it left it
   /// (a rejoin replaces it).
-  Future<int> _catchUp(Conversation c) async {
+  Future<int> _catchUp(Conversation c) {
     final k = conversationKey(c.id);
+    return _locked(k, () => _catchUpNow(_conversations[k] ?? c));
+  }
+
+  /// Runs [body] once every earlier holder of conversation [k]'s lock has
+  /// finished. Not reentrant: [body] must not take the same lock.
+  Future<T> _locked<T>(String k, Future<T> Function() body) async {
     final before = _catchingUp[k];
     final mine = Completer<void>();
     _catchingUp[k] = mine.future;
     try {
       // Completes normally whatever the run before it did.
       await before;
-      return await _catchUpNow(_conversations[k] ?? c);
+      return await body();
     } finally {
       mine.complete();
       if (identical(_catchingUp[k], mine.future)) {
@@ -747,17 +778,69 @@ class Client {
     }
   }
 
-  /// The catch-up running or queued last, per conversation (hex).
+  /// The lock holder running or queued last, per conversation (hex).
   final Map<String, Future<void>> _catchingUp = {};
 
+  /// Commits this phone made and applied whose offer has not reached the
+  /// server, per conversation (hex), kept to offer again. In memory only:
+  /// after a restart the catch-up finds the gap instead (commit-missing).
+  final Map<String, ({Change change, BigInt epoch})> _unoffered = {};
+
+  /// Conversations (hex) given a full catch-up, with its self-check, since
+  /// this client started. A send in any other runs one first.
+  final Set<String> _checked = {};
+
   Future<int> _catchUpNow(Conversation c) async {
-    // Self-check first: the commit that produced this phone's current epoch
+    final k = conversationKey(c.id);
+    // A change of this phone's own whose offer failed goes again first, the
+    // same bytes under the same epoch (a conditional create, so a copy that
+    // did land is not stored twice). Whether it or a rival holds the epoch
+    // now, the self-check below tells.
+    final unoffered = _unoffered[k];
+    if (unoffered != null) {
+      final accepted = await mailbox.sendCommit(
+        to: await _others(c),
+        conversation: c.id,
+        epoch: unoffered.epoch,
+        commit: unoffered.change.commit,
+        groupInfo: unoffered.change.snapshot.groupInfo,
+      );
+      _unoffered.remove(k);
+      report({
+        'event': 'commit-reoffered',
+        'conversation': k,
+        'epoch': '${unoffered.epoch}',
+        'commit-accepted': accepted,
+      });
+    }
+    // Self-check: the commit that produced this phone's current epoch
     // must carry the confirmation tag this phone holds. If not, this phone
     // applied a commit the server never took (its own, rejected or never
     // offered) and is out of step.
     final current = await c.epoch();
     if (current > BigInt.zero) {
       final mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+      if (mine == null) {
+        // The server holds no commit for this phone's epoch: its own
+        // change never reached it, and the offer is not in memory (a
+        // restart). The others are behind it and can read nothing it
+        // writes. Rejoin from the newest commit the server does hold.
+        // Epoch 1 has none to rejoin from; there the others joined by
+        // welcome at epoch 1 and are with it.
+        for (var e = current - BigInt.one; e > BigInt.zero; e -= BigInt.one) {
+          final held = await mailbox.commitAfter(c.id, e - BigInt.one);
+          if (held != null && held.extra.isNotEmpty) {
+            report({
+              'event': 'commit-missing',
+              'conversation': k,
+              'epoch': current.toString(),
+              'server-epoch': e.toString(),
+            });
+            _checked.add(k);
+            return _rejoin(c, held, e);
+          }
+        }
+      }
       if (mine != null && mine.extra.isNotEmpty) {
         // The tag is the one in the GroupInfo beside the commit, under its
         // committer's signature. One that cannot be read is no match either.
@@ -786,6 +869,7 @@ class Client {
       final epoch = await c.epoch();
       final next = await mailbox.commitAfter(c.id, epoch);
       if (next == null) {
+        _checked.add(k);
         return applied;
       }
       try {
@@ -832,7 +916,6 @@ class Client {
     final accepted = await _offer(
       c,
       Change(commit: rejoined.commit, snapshot: await c.snapshot()),
-      await _others(c),
     );
     report({
       'event': 'rejoined',
@@ -843,14 +926,29 @@ class Client {
     return 1;
   }
 
-  Future<bool> _offer(Conversation c, Change change, List<String> to) async =>
-      mailbox.sendCommit(
-        to: to,
-        conversation: c.id,
-        epoch: await c.epoch(),
-        commit: change.commit,
-        groupInfo: change.snapshot.groupInfo,
-      );
+  /// Offers [change], which this phone has already applied, to the server.
+  /// Kept until the server answers, so a failed offer goes again at the
+  /// next catch-up (see [_catchUpNow]). Kept before anything that can
+  /// fail on the link, the member lookup included: [to] defaults to the
+  /// other members, looked up after.
+  Future<bool> _offer(
+    Conversation c,
+    Change change, {
+    List<String>? to,
+  }) async {
+    final k = conversationKey(c.id);
+    final epoch = await c.epoch();
+    _unoffered[k] = (change: change, epoch: epoch);
+    final accepted = await mailbox.sendCommit(
+      to: to ?? await _others(c),
+      conversation: c.id,
+      epoch: epoch,
+      commit: change.commit,
+      groupInfo: change.snapshot.groupInfo,
+    );
+    _unoffered.remove(k);
+    return accepted;
+  }
 
   /// A decrypted chat blob: MIMI content, its id worked out from the sender
   /// the encryption names (section 3.3), then either a message (handed on,
