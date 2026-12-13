@@ -1,6 +1,9 @@
-# Why this copy of flutter_webrtc 1.6.3 exists
+# Why this copy of flutter_webrtc exists
 
-Vendored 2026-11-25 from pub.dev flutter_webrtc 1.6.3 (without `example/`
+Vendored 2026-11-25 from pub.dev flutter_webrtc 1.6.3; moved to 1.7.0 on
+2026-12-09 (branch livekit-fair), the version livekit_client 2.15.0 pins, so
+both arms of the LiveKit comparison run the same engine and the same patch
+(lab/livekit/PARITY.md). The patch applied to 1.7.0 unchanged. Originally (without `example/`
 and without the libwebrtc prebuilt, which CMake fetches from
 `third_party/libwebrtc_version.ini`). One change: the desktop `initialize()`
 option `fieldTrials`, a list of whole libwebrtc field trial entries

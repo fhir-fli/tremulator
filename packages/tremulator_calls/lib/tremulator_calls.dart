@@ -2,6 +2,7 @@
 library;
 
 export 'src/audio_extensions.dart';
+export 'src/call_quality.dart';
 export 'src/calls.dart';
 export 'src/field_trials.dart';
 export 'src/opus.dart';

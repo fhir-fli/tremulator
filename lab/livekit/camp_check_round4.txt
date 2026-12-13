@@ -1,0 +1,38 @@
+lkoc4 U0-blocked: Alice frozen 4.17 s/min over 181.4 s; freezes >=1 s (start s, length s): [(0.0, 12.6)]
+    decoding samples 169; width while decoding {320: 14, 480: 8, 640: 70, 960: 56, 1280: 21}; median fps 18.0
+    encoder cpu-limited samples: bob 114 of 180; alice 109 of 180
+    None s  ice-state {"state": "RTCIceConnectionStateChecking"}
+    None s  ice-state {"state": "RTCIceConnectionStateConnected"}
+    11.1 s  video-sending {"sending": true, "by": "guard", "rtt": 0.068}
+    11.1 s  remote-video {"sending": true}
+    11.2 s  remote-video-sized {"width": 320, "height": 180, "texture": 104153742059648}
+    133.4 s  ice-state {"state": "RTCIceConnectionStateCompleted"}
+    180.2 s  ice-state {"state": "RTCIceConnectionStateDisconnected"}
+lkoc4 U1-blocked: Alice frozen 4.29 s/min over 181.8 s; freezes >=1 s (start s, length s): [(0.0, 13.0)]
+    decoding samples 169; width while decoding {320: 16, 480: 16, 640: 48, 960: 64, 1280: 25}; median fps 14.0
+    encoder cpu-limited samples: bob 94 of 180; alice 99 of 180
+    None s  ice-state {"state": "RTCIceConnectionStateChecking"}
+    None s  ice-state {"state": "RTCIceConnectionStateConnected"}
+    11.1 s  video-sending {"sending": true, "by": "guard", "rtt": 0.068}
+    11.1 s  remote-video {"sending": true}
+    11.2 s  remote-video-sized {"width": 320, "height": 180, "texture": 105006929073696}
+    135.5 s  ice-state {"state": "RTCIceConnectionStateCompleted"}
+    180.2 s  ice-state {"state": "RTCIceConnectionStateDisconnected"}
+lklc4 U0-blocked: Alice frozen 2.22 s/min over 181.3 s; freezes >=1 s (start s, length s): [(0.0, 4.3), (89.1, 1.0)]
+    decoding samples 176; width while decoding {320: 85, 480: 20, 960: 47, 1280: 24}; median fps 17.0
+    encoder cpu-limited samples: bob 152 of 187; alice 145 of 179
+    0.4 s  video-sending {"sending": false, "why": "start-hold", "set-ok": true}
+    1.2 s  video-kept-off {"active-in-stats": ["f", "q", "h"], "parameters-held": ["null:false", "null:false", "null:false"], "set-ok": true}
+    3.7 s  stream-state {"who": "bob", "kind": "VIDEO", "state": "active"}
+    11.4 s  video-sending {"sending": true, "why": "guard", "rtt": 0.071, "set-ok": true}
+    11.5 s  remote-video-guard {"sending": true, "rtt": 0.068}
+    180.8 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}
+lklc4 U1-blocked: Alice frozen 2.01 s/min over 181.1 s; freezes >=1 s (start s, length s): [(0.0, 3.7)]
+    decoding samples 177; width while decoding {320: 85, 480: 20, 960: 48, 1280: 24}; median fps 15.0
+    encoder cpu-limited samples: bob 153 of 188; alice 140 of 179
+    0.4 s  video-sending {"sending": false, "why": "start-hold", "set-ok": true}
+    1.3 s  video-kept-off {"active-in-stats": ["q", "h", "f"], "parameters-held": ["null:false", "null:false", "null:false"], "set-ok": true}
+    3.1 s  stream-state {"who": "bob", "kind": "VIDEO", "state": "active"}
+    11.6 s  video-sending {"sending": true, "why": "guard", "rtt": 0.068, "set-ok": true}
+    11.6 s  remote-video-guard {"sending": true, "rtt": 0.068}
+    180.6 s  room-disconnected {"reason": "DisconnectReason.clientInitiated"}

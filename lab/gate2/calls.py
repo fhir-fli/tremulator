@@ -19,7 +19,9 @@ screen and speaker are recorded.
                                [--clicks-from alice|bob] [--alice-speech]
                                [--bob-audio-off echoCancellation,...] [--click-lead S]
                                [--webrtc-log info|verbose|warning|error]
-                               [--media livekit [--no-e2ee] [--eavesdrop key|nokey]]
+                               [--media livekit [--no-e2ee] [--eavesdrop key|nokey]
+                                [--lk-cc KEY=VALUE ...] [--lk-subscribe-quality low|medium|high]
+                                [--lk-log-level debug|info]]
     python3 lab/gate2/calls.py --label calls8 --reanalyse   (files on disk only)
 
 Profiles: `none` (no shaping), P1-P5 and P0 from labkit.PROFILES, and
@@ -89,7 +91,14 @@ per call, unless `--no-e2ee`. `--eavesdrop key|nokey`: a third member joins
 from the server's own container, publishing nothing, with the call's key or
 without it, and its speaker is recorded (eve_heard.mkv); the clicks it hears
 are counted against what Bob sent (the encryption check: with no key it must
-hear none; with the key, or with `--no-e2ee`, it must hear them). Our app's
+hear none; with the key, or with `--no-e2ee`, it must hear them).
+`--lk-cc KEY=VALUE` (repeatable): one setting under the server's
+rtc.congestion_control (livekit-server parses its config strictly, so an
+unknown key stops it). `--lk-subscribe-quality`: Alice's app caps the layer
+it asks of Bob's video. Both are tuning arms, recorded with each call.
+`--lk-log-level debug|info`: the server's log level (default info; debug
+shows its settings handling, e.g. "enabling subscriber track settings on
+bind"), recorded with each call. Our app's
 call options (opus, field trials, video guard) do not apply and are refused.
 
 Do not start a run without Grey's go (docs/GATE1.md).
@@ -103,7 +112,7 @@ import subprocess
 import sys
 import time
 
-from labkit import (PORTS, PROFILES, REPO, build_server, clear_shaping, dx,
+from labkit import (ASYM_LINKS, FIELD_LINKS, PORTS, PROFILES, REPO, build_server, clear_shaping, dx,
                     freeze_spans, ip_of,
                     netem, netem_in, pin_neighbours, sh, start_duty_loop, start_loop, start_server, stop_server, utc)
 from lip_drift import grab_cmd, picture_filter
@@ -171,6 +180,23 @@ if eavesdrop not in (None, "key", "nokey"):
     raise SystemExit(f"--eavesdrop {eavesdrop}: key or nokey")
 if (eavesdrop or "--no-e2ee" in sys.argv) and not livekit:
     raise SystemExit("--eavesdrop and --no-e2ee need --media livekit")
+# Tuning arms (lab/livekit/RESULTS-fair.md, "Tuning"): server settings under
+# rtc.congestion_control, and the layer Alice's app asks of Bob's video.
+lk_cc = {}
+for i, a in enumerate(sys.argv[:-1]):
+    if a == "--lk-cc":
+        k, sep, v = sys.argv[i + 1].partition("=")
+        if not sep or not k or not v:
+            raise SystemExit(f"--lk-cc {sys.argv[i + 1]}: KEY=VALUE")
+        lk_cc[k] = v
+lk_subscribe_quality = argval("--lk-subscribe-quality", None)
+if lk_subscribe_quality not in (None, "low", "medium", "high"):
+    raise SystemExit(f"--lk-subscribe-quality {lk_subscribe_quality}: low, medium or high")
+lk_log_level = argval("--lk-log-level", "info")
+if lk_log_level not in ("debug", "info"):
+    raise SystemExit(f"--lk-log-level {lk_log_level}: debug or info")
+if (lk_cc or lk_subscribe_quality or lk_log_level != "info") and not livekit:
+    raise SystemExit("--lk-cc, --lk-subscribe-quality and --lk-log-level need --media livekit")
 
 
 label = argval("--label", time.strftime("calls-%Y%m%d-%H%M"))
@@ -341,9 +367,18 @@ if livekit:
     ours_only = [f for f in ("--browser", "--plant-changed-fingerprint", "--wrong-relay-password",
                              "--relay-capture", "--lip-drift", "--improve-to", "--tap-video-after")
                  if f in sys.argv]
-    if opus_args.strip() or ours_only:
+    # Field trials go to the LiveKit app too: it runs on our patched
+    # flutter_webrtc and takes our defaults (lab/livekit/PARITY.md).
+    lk_trial_args = "".join(f"--webrtc-field-trial '{t}' " for t in opus["webrtc-field-trials"])
+    if not opus["default-field-trials"]:
+        lk_trial_args += "--no-default-field-trials "
+    rest = opus_args.replace(lk_trial_args, "", 1).strip()
+    if rest or ours_only:
         raise SystemExit(f"--media livekit: our app's call options do not apply "
-                         f"({opus_args.strip()} {' '.join(ours_only)})")
+                         f"({rest} {' '.join(ours_only)})")
+    # `--no-lk-guard`: the LiveKit app without our video guard (lkl1-6's way).
+    if "--no-lk-guard" in sys.argv:
+        lk_trial_args += "--no-video-guard "
 outroot = os.path.join(HERE, "results", label)
 os.makedirs(outroot, exist_ok=True)
 summary = open(os.path.join(HERE, "results", f"{label}.jsonl"), "a")
@@ -367,6 +402,16 @@ def parse(name):
         shape = (0, 0, 100, False)
     elif base in PROFILES:
         shape = PROFILES[base]
+    elif base in FIELD_LINKS:
+        if not shape_only:
+            raise ValueError(f"{name}: a field link needs --shape-only (its down rate is the phone's ingress)")
+        up, _down, rtt, loss, internal = FIELD_LINKS[base]
+        shape = (up, rtt, loss, internal)
+    elif base in ASYM_LINKS:
+        if not shape_only:
+            raise ValueError(f"{name}: an asymmetric link needs --shape-only (its in loss is the phone's ingress)")
+        rate, rtt, loss_out, _loss_in, internal = ASYM_LINKS[base]
+        shape = (rate, rtt, loss_out, internal)
     elif base in CHECKS:
         shape = CHECKS[base]
     elif base in CUTS or base in SETUP_CUTS:
@@ -456,15 +501,18 @@ def lk_token(identity):
 def start_livekit(turn, d, host_d):
     """A fresh livekit-server for the profile in the relay's container: its
     own address as the node's, UDP media on 50000-50999, the lab's key; its
-    log in the profile's directory. Everything else is LiveKit's default."""
+    log in the profile's directory; `--lk-cc` settings under
+    rtc.congestion_control. Everything else is LiveKit's default."""
     ip = ip_of(turn)
     os.makedirs(host_d, exist_ok=True)
     with open(os.path.join(host_d, "livekit.yaml"), "w") as f:
         f.write(f"port: {LK_PORT}\n"
                 f"rtc:\n  tcp_port: 7881\n  port_range_start: 50000\n  port_range_end: 50999\n"
                 f"  use_external_ip: false\n  node_ip: {ip}\n"
-                f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
-                f"logging:\n  level: info\n")
+                + ("  congestion_control:\n" + "".join(f"    {k}: {v}\n" for k, v in lk_cc.items())
+                   if lk_cc else "")
+                + f"keys:\n  {LK_API_KEY}: {LK_API_SECRET}\n"
+                f"logging:\n  level: {lk_log_level}\n")
     sh(["docker", "exec", "-d", turn, "sh", "-c",
         f"livekit-server --config {d}/livekit.yaml > {d}/livekit.log 2>&1 & echo $! > {d}/livekit.pid"])
     for _ in range(30):
@@ -677,10 +725,14 @@ def run_profile(name):
         shaped = (alice if shape_only == "alice" else bob,)
     if shape is not None:
         rate, rtt, loss, _internal = shape
+        # A field link's down rate differs from its up rate (FIELD_LINKS).
+        down = FIELD_LINKS[base][1] if base in FIELD_LINKS else rate
+        # An asymmetric link's in loss differs from its out loss (ASYM_LINKS).
+        loss_in = ASYM_LINKS[base][3] if base in ASYM_LINKS else loss
         for c in shaped:
             netem(c, rate, rtt / 2, loss)
             if shape_only:
-                netem_in(c, rate, rtt / 2, loss)
+                netem_in(c, down, rtt / 2, loss_in)
         if base == "P4":
             start_duty_loop(shaped, rate, rtt, loss, both_ways=bool(shape_only))
     # After the shaping: netem_in replaces the phone's ingress qdisc, and
@@ -808,7 +860,8 @@ def run_profile(name):
         cut_links_on((alice, bob), d, seconds, f"{d}/{who}.jsonl", event)
     alice_video_args = ("--video --video-window pattern-alice " if split else "--video ") if alice_video else ""
     t0 = time.time()
-    alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob {alice_video_args}--audio --call-s {call_s}"
+    alice_lk_args = f"--subscribe-quality {lk_subscribe_quality} " if lk_subscribe_quality else ""
+    alice_cmd = (f"{lk_cmd('alice', d, relay, lk_key)} --peer bob {alice_video_args}{alice_lk_args}--audio --call-s {call_s}"
                  if livekit else
                  f"{app_cmd('alice', d)} --lab --server {url} --name alice --state /tmp/state --out {d}/alice.jsonl "
                  f"--peer bob {alice_video_args}--audio {opus_args}--turn '{relay}'{turn_pass} --call-s {call_s}")
@@ -930,6 +983,11 @@ def run_profile(name):
             os.remove(os.path.join(host_d, track))
 
     rec = {"profile": name, "media": media_kind, "livekit_e2ee": lk_e2ee if livekit else None,
+           "field_link": FIELD_LINKS.get(name.partition("-")[0]),
+           "asym_link": ASYM_LINKS.get(name.partition("-")[0]),
+           "livekit_congestion_control": lk_cc if livekit else None,
+           "livekit_subscribe_quality": lk_subscribe_quality if livekit else None,
+           "livekit_log_level": lk_log_level if livekit else None,
            "eavesdrop": eavesdrop, "browser": browser, "planted_changed_fingerprint": planted,
            "wrong_relay_password": wrong_relay_password, "relay_capture": relay_capture,
            "chrome": CHROME_VERSION if browser else None, "alice_video": alice_video, "opus": opus, "speech": speech, "lip_drift": lip, "server_kept": True, "relay_link": relay_link, "shape_only": shape_only, "shaped": list(shaped) if shape else [], "alice_wall_s": alice_s, "pattern_raised": raised,
@@ -975,7 +1033,7 @@ def run_profile(name):
 def lk_cmd(who, d, url, key):
     """The LiveKit lab app's start, up to the call's own flags."""
     return (f"/app/tremulator --lab --url {url} --token {lk_token(who)} --name {who} "
-            f"--out {d}/{who}.jsonl" + (f" --key {key}" if key else ""))
+            f"--out {d}/{who}.jsonl " + lk_trial_args + (f"--key {key}" if key else ""))
 
 
 def eve_voice_facts(host_d):
@@ -1102,7 +1160,15 @@ def qdisc_facts(nodes, host_d, stem="_qdisc"):
         if not os.path.exists(p):
             out[c] = None
             continue
-        rows = [tuple(int(g) for g in m.groups()) for m in QDISC.finditer(open(p).read())]
+        # Only the root qdisc's counters: on a `-blocked` or `--shape-only`
+        # call eth0 also carries an `ingress ffff:` qdisc (the direct-route
+        # drop filter, the redirect to ifb), printed after the root one, and
+        # until 2026-12-10 its counters were read as the link's (review of
+        # qc1: 202 "dropped" against netem's 249).
+        rows = [tuple(int(g) for g in m.groups())
+                for block in re.split(r"(?m)^(?=qdisc )", open(p).read())
+                if block.startswith("qdisc ") and " root " in block.splitlines()[0]
+                for m in QDISC.finditer(block)]
         if not rows:
             out[c] = {"samples": 0}
             continue

@@ -15,6 +15,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GATE2 = os.path.join(HERE, "..", "gate2", "results")
+sys.path.insert(0, os.path.join(HERE, "..", "gate2"))
+from labkit import FIELD_LINKS  # noqa: E402
 SETUP_DEADLINE_S = 90
 # WhatsApp's numbers, as rechecked by lab/e5/REVIEW-2026-11-25.md. None: no
 # WhatsApp number.
@@ -50,7 +52,8 @@ def wa_frozen_same_length(base, length_s):
     return round(sum(max(0.0, min(e, length_s) - s) for s, e in w["frozen_spans_s"]) * 60 / length_s, 2)
 WA_VOICE_NOTE = ("no WhatsApp number: GATE1.md's P1 click pair precedes the call's media "
                  "(lab/baseline/results/p1_voice_check.txt)")
-ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked"]
+ORDER = ["P1", "P2", "P3", "P4", "P5", "P0", "P1-blocked", "P2-blocked", "P3-blocked", "P4-blocked",
+         "U0", "U1", "U0-blocked", "U1-blocked"]
 
 
 def med(xs):
@@ -177,6 +180,24 @@ def row(profile, calls, judge=True):
         else:
             verdict["frozen"] = ("not comparable: WhatsApp's number is the shaped phone "
                                  "receiving; this run measured Bob receiving")
+    if base in FIELD_LINKS:
+        # A field link (lab/gate2/labkit.py FIELD_LINKS) has no WhatsApp
+        # number, so Alice's frozen time is reported, never judged.
+        matched = [c.get("bob_video") is True and c.get("shape_only") == "alice"
+                   and (c.get("recording_alice") or {}).get("area") == "bob-picture"
+                   and (c.get("recording_alice") or {}).get("window") == "placed-to-hangup"
+                   and (c.get("recording_alice") or {}).get("frozen_s_per_min") is not None
+                   for c in calls]
+        if all(matched):
+            r["alice_frozen_s_per_min"] = [c["recording_alice"]["frozen_s_per_min"] for c in calls]
+            r["med_alice_frozen"] = med(r["alice_frozen_s_per_min"])
+            r["window_s"] = [round(c["recording_alice"]["call_window_s"][1]
+                                   - c["recording_alice"]["call_window_s"][0], 2) for c in calls]
+            r["whatsapp_frozen_same_length"] = None
+            r["alice_frozen_connected_s_per_min"] = [
+                ((c["recording_alice"].get("windows") or {}).get("connected-to-first-end") or {})
+                .get("frozen_s_per_min") for c in calls]
+        verdict["frozen"] = "no WhatsApp number"
     if base == "P4":
         after = [clicks_after_reconnect(c["_dir"]) for c in calls]
         r["clicks_after_first_reconnect"] = after
@@ -195,7 +216,31 @@ def row(profile, calls, judge=True):
         r["alice_ended"] = [(c.get("alice") or {}).get("ended") for c in calls]
         verdict["gives_up_cleanly"] = f"{sum(ok)} of {len(ok)}"
     r["verdict"] = verdict if judge else {"reported": "no WhatsApp counterpart"}
+    # A call whose own encoders said they could not keep up (WebRTC's
+    # qualityLimitationReason "cpu") measured the laptop, not the link
+    # (lab/livekit/RESULTS-fair.md, camp round 1).
+    r["encoder_cpu_limited_samples"] = [cpu_limited(c["_dir"]) for c in calls]
+    bad = sum(1 for x in r["encoder_cpu_limited_samples"] if x)
+    if bad:
+        r["verdict"]["lab_fault"] = (f"encoders CPU-limited in {bad} of {len(calls)} calls "
+                                     f"(samples per call {r['encoder_cpu_limited_samples']})")
     return r
+
+
+def cpu_limited(d):
+    """Stats samples, both phones together, in which any video encoder
+    reported qualityLimitationReason "cpu"."""
+    n = 0
+    for who in ("alice", "bob"):
+        p = os.path.join(d, f"{who}.jsonl")
+        if not os.path.exists(p):
+            continue
+        for line in open(p):
+            j = json.loads(line)
+            if j.get("event") == "stats":
+                n += any(r.get("type") == "outbound-rtp" and r.get("kind") == "video"
+                         and r.get("qualityLimitationReason") == "cpu" for r in j.get("reports", []))
+    return n
 
 
 def main():
@@ -225,7 +270,8 @@ def main():
         print(json.dumps(r), flush=True)
         alice = (f"{r['alice_frozen_s_per_min']} ({r['med_alice_frozen']}; "
                  f"{r['alice_frozen_connected_s_per_min']}); windows {r['window_s']} s; WhatsApp same length "
-                 f"{r['whatsapp_frozen_same_length']}" if "alice_frozen_s_per_min" in r else "")
+                 f"{r['whatsapp_frozen_same_length'] if r['whatsapp_frozen_same_length'] is not None else 'none: no WhatsApp number'}"
+                 if "alice_frozen_s_per_min" in r else "")
         md.append(f"| {p} | {k} | {r['calls']} | {', '.join(str(x) for x in r['route'])} | "
                   f"{r['connect_ms']} ({r['med_connect_ms']}) | {r['frozen_s_per_min']} ({r['med_frozen']}) | {alice} | "
                   f"{r['voice_median_ms']} ({r['med_voice_ms']}) | {', '.join(r['clicks_heard'])} | "

@@ -621,3 +621,59 @@ heard 0 of 5 clicks (5 of 5 with the key or with encryption off).
 Untested: whether LiveKit's own settings (simulcast, resolution, ping
 timeouts) change the result. Revisit only with a reason to expect they
 would.
+
+**Amended 2026-12-10** (lab/livekit/RESULTS-fair.md). The first set's
+view hold leaked (a defect in our lab app: livekit-server 1.13.11 clears
+the hold when it binds Bob's track, and livekit_client 2.15.0 does not
+resend it; the app now resends the hold),
+so it was rerun with the hold fixed (lko/lkl18-20). LiveKit still fails:
+P2 Alice frozen 54.78 s/min against ours 4.84 and WhatsApp 7.51-7.55; P3
+59.03-59.47 against ours 6.01-6.53 and WhatsApp 6.96-7.03. Three settings
+were then tried, on P3 only: asking for its lowest video quality (median
+8.55, fails), its own bandwidth estimate (S) and allowing pause (P)
+(57.53-59.53, fail; P never visibly acted). Simulcast and ping timeouts
+remain untested on every profile; nothing was tuned on P1 or P2.
+
+## D20. Calls are clinical and small. 2026-12-10
+
+Grey, 2026-12-10: Tremulator calls are clinical calls inside the EHR, a
+handful of people or fewer. Large teaching calls are a different use; with
+no identifiable patient they can use Zoom or Teams. *"if we started doing
+big group calls, that's a huge shift in dynamics and focus, and we could
+probably consider a different architecture."*
+
+Not built now. Kept open by three choices:
+- A call is addressed to an MLS conversation (`Calls.start(Conversation)`),
+  though its media is still one peer connection; RFC 9420 is built for groups "ranging
+  from two to thousands".
+- How sound and video travel stays one replaceable piece: phone to phone
+  today, a forwarding server as a later option (LiveKit on the group's
+  existing server is a candidate, only if it passes P1-P3).
+- Media keys for a forwarding server come from the group's MLS key (RFC
+  9420 section 8.5, exporters), so the server cannot see the media. Not yet
+  exposed by tremulator_keys.
+
+Derived, not measured: phone to phone, each phone sends one copy per other
+person. Five people on P1 (50 kbit/s), sound only, with Opus asked for
+12 kbit/s (the leanest lab setting, calls19c), would send at least 4 x 12
+= 48 kbit/s each before packet overhead: nearly all of P1. A forwarding
+server needs one copy. Measure before choosing.
+
+## D21. Every call records how its link behaved. 2026-12-10
+
+Grey, 2026-12-10 ("Sure"), after the network evidence in
+docs/NETWORK-CONDITIONS.md left the question open: which links video must
+pass (P1-P3, or only links like the camps') can only be settled from real
+calls. So every connected call reports a `call-quality` event every 5 s
+(`Calls.qualityEvery`; null turns it off): round trip, the phone's own
+send estimate, kbit/s sent and received, sound loss each way, sound jitter,
+video loss in, video frames sent and decoded, and whether the call is
+relayed (tremulator_calls `QualityMeter`, W3C webrtc-stats names). No
+names, numbers, message text or media: the call id is random. It goes
+through the call's `Report`, so it stays on the phone. Getting it off
+phones waits for the first field trial and its consent.
+
+Instrument check: lab/gate2/run_quality_check.sh, one unshaped call and
+one on P2 relayed, judged by lab/gate2/quality_check.py, whose rules were
+written before the first run and which fails on a call recorded before the
+event existed (lko18).

@@ -75,7 +75,7 @@ class Mailbox {
       FhirCreateRequest(
         base: base,
         resourceType: 'Device',
-        resource: device.toJson(),
+        resource: device.toJsonString(),
         headers: {
           ..._headers,
           'If-None-Exist': 'identifier=$deviceNameSystem|$deviceName',
@@ -103,7 +103,7 @@ class Mailbox {
       _client.get(_uri('Device/$deviceId'), headers: _headers),
     );
     _check(r, [200]);
-    final d = Device.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+    final d = Device.fromJsonString(r.body);
     for (final i in d.identifier ?? const <Identifier>[]) {
       if (i.system?.valueString == signingKeySystem &&
           i.value?.valueString != null) {
@@ -202,7 +202,7 @@ class Mailbox {
       FhirCreateRequest(
         base: base,
         resourceType: 'Communication',
-        resource: c.toJson(),
+        resource: c.toJsonString(),
         headers: {
           ..._headers,
           'If-None-Exist': 'identifier=$commitSystem|$key',
@@ -380,7 +380,7 @@ class Mailbox {
       FhirCreateRequest(
         base: base,
         resourceType: resource.resourceType.toString(),
-        resource: resource.toJson(),
+        resource: resource.toJsonString(),
         headers: _headers,
         client: _client,
       ).sendRequest(),
@@ -392,7 +392,7 @@ class Mailbox {
   Future<Bundle> _search(String type, Map<String, String> params) async {
     final r = await _send(_client.get(_uri(type, params), headers: _headers));
     _check(r, [200]);
-    return Bundle.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+    return Bundle.fromJsonString(r.body);
   }
 
   Uri _uri(String path, [Map<String, String>? params]) => base.replace(

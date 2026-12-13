@@ -72,3 +72,15 @@ worse. Otherwise ours stays and the result is recorded in DECISIONS.md.
 Docker runs reuse the lab's existing networks. fhirant's image is not
 touched. Nothing plays on the laptop. Downloads: the livekit-server Docker
 image and the livekit_client package.
+
+## Rerun with the settings matched (2026-12-09)
+
+Grey, on lkl1-6: "it doesn't sound at all fair... same numbers, same
+amounts, same speeds". The table above matched the network, inputs and
+scoring but not the settings: ours ran as tuned on these links, LiveKit on
+its factory settings, and only the engine version was named as a
+confound. lab/livekit/PARITY.md now lists every knob either app sets and
+matches each one, or names it as an architecture difference with what
+LiveKit does in its place. Both apps run on flutter_webrtc 1.7.0 with our
+patch (the engine confound above is gone). Runner lab/livekit/run_fair.sh,
+labels lko7-9 / lkl7-9, same design and decision rule as step 4.
