@@ -203,7 +203,12 @@ message is our choice; neither draft says how a report travels.
   a report whose answer was lost goes again as the same blob, unless the
   epoch moved meanwhile, when the same report (same bytes, same message
   id) is encrypted again. A member who reads both copies drops the second
-  as a duplicate, so a rewrite is never taken for a status change. A phone that cannot
+  as a duplicate, so a rewrite is never taken for a status change. The
+  draft has no resend rule: its section 9.1 lists a message id "which
+  duplicate[s] another message ID already encountered" among values that
+  "most likely represent malicious messages" and "should be logged and
+  discarded". Ours logs it (`duplicate`) and discards it; another MIMI
+  client would do the same, and might also count it as an attack. A phone that cannot
   encrypt to the conversation five times in a row (no other outcome
   between) drops its ticks there (logged `ticks-dropped`); a moment's
   failure, such as during a rejoin, is retried. Any other failure (a dead

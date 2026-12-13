@@ -563,9 +563,9 @@ void main() {
   });
 
   test('the same tick in two reports is handed on once', () async {
-    // How it happens: a report whose answer was lost is written again after
-    // the writer's epoch moved, and a member still in the old epoch reads
-    // both copies. Here the two reports are built by hand.
+    // Two different reports naming the same tick, as when markSeen is
+    // called twice for one message. (A rewritten report keeps its id and is
+    // dropped as a duplicate before this check.) Built by hand.
     final c = await alice.open('bob-phone');
     final id = await alice.send(c, 'one');
     await bob.collect();

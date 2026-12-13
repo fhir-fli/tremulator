@@ -848,10 +848,10 @@ class Client {
         }
         for (final t in entries) {
           // A repeat of the status last handed on for this sender and
-          // message is not handed on: the same tick can come in two reports
-          // (one written again after the epoch moved, when the first had
-          // reached a member still in the old epoch). A change is, back as
-          // well as forward: status-02 section 3 has a message go
+          // message is not handed on: the same tick can come in two
+          // different reports (markSeen called twice for one message; a
+          // rewritten report is dropped earlier, by its id). A change is,
+          // back as well as forward: status-02 section 3 has a message go
           // "delivered, then read, then unread", each update in a
           // "subsequent notification".
           final tk = '$k:$name:${hexOf(t.messageId)}';
