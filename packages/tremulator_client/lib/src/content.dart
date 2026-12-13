@@ -10,11 +10,23 @@ import 'package:crypto/crypto.dart';
 /// seen ticks (D9), its status report, draft-mahy-mimi-message-status-02.
 ///
 /// Only the parts we use are built: a single body part, no replies, edits,
-/// topics or expiry. A received message with any of those is still
-/// decoded; the fields are kept for the caller.
+/// topics or expiry. A received reply or edit is decoded, and its
+/// `inReplyTo` and `replaces` are handed to the caller (Incoming); topics,
+/// expiry and other body shapes are refused (Content.decode).
+///
+/// Carrying a status report as the body part of a MIMI content message is
+/// our choice: neither draft says how a report travels (status-02 says
+/// only that members send it; content-10 section 3.5 says receipts are
+/// "typically modeled as another message"). Doing so gives each report an
+/// id and the same checks as any message.
 
 /// `text/plain;charset=utf-8`: a chat message.
 const textType = 'text/plain;charset=utf-8';
+
+/// Section 7.1: every client "MUST be able to receive" GitHub Flavored
+/// Markdown in this variant. Received and handed on as text (with its type,
+/// for whoever renders it); we do not send it.
+const markdownType = 'text/markdown;variant=GFM-MIMI';
 
 /// draft-mahy-mimi-message-status-02 section 3: the report's media type.
 const statusType = 'application/mimi-message-status';

@@ -193,16 +193,29 @@ message id (section 3.3) names it; the ticks are MIMI message status reports
 (draft-mahy-mimi-message-status-02, Nov 2026, an individual draft, not
 adopted by the working group), delivered = 1 and seen = 2, batched per
 conversation. Both drafts' printed examples are tests
-(`test/content_test.dart`). Inside the encryption a tick is a message like
-any other, so the server cannot tell the two apart. The phone ticks
-delivered on its own when it collects a message; seen is the app's call
-(`Client.markSeen`), made when the message is shown. A tick that meets an
-outage stays queued and goes later; a report gets no tick back. Message ids
-also drop a second copy of a message at the receiver, and a resend reuses
-one blob and one server record (`Mailbox.send` `uploadKey`): text24a showed a
-resend after a lost answer arriving twice. Open: the queue and the list of
-ids already seen are in memory, so a phone restarted mid-outage forgets
-unsent ticks; the app's own store is Gate 3's.
+(`test/content_test.dart`). Carrying a report as the body of a MIMI content
+message is our choice; neither draft says how a report travels.
+
+- The phone ticks delivered on its own when it collects a message; seen is
+  the app's call (`Client.markSeen`), made when the message is shown. A
+  report gets no tick back.
+- A tick that meets an outage stays queued and goes when the link is back;
+  a report whose answer was lost goes again as the same blob.
+- Ticks are encrypted, but **the server can probably tell a tick from a
+  message**: MLS padding is off (openmls default `padding_size` 0), a
+  one-tick report is always the same length, and it goes just after the
+  phone collects. Padding is not set; doing so is a separate change with a
+  byte cost to measure.
+- A resend reuses one blob and one server record (`Mailbox.send`
+  `uploadKey`) while the first copy waits; text24a showed a resend after a
+  lost answer arriving twice. A resend after the receiver has collected
+  (the collect deletes the first copy) is stored again and reaches the
+  receiver as a replay, which MLS refuses: shown once, logged
+  `undecryptable`. The id check drops the other kind of copy, the same
+  message encrypted twice.
+- Open: the tick queue and the ids already seen are in memory, so a phone
+  restarted mid-outage forgets unsent ticks; the app's own store is Gate
+  3's. Not tested yet: a group of three or more.
 
 ## D8, addendum: the purge destroys keys. 2026-09-21
 

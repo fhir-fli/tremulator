@@ -20,6 +20,9 @@ class Incoming {
     this.label = Label.message,
     this.messageId,
     this.senderName,
+    this.contentType,
+    this.replaces,
+    this.inReplyTo,
   });
 
   /// The conversation id.
@@ -43,6 +46,16 @@ class Incoming {
   /// The device name in the sender's MLS credential: who the encryption
   /// says sent it, unlike [from], which the server says.
   final String? senderName;
+
+  /// The body's media type: [textType] or [markdownType]; null for call
+  /// setup.
+  final String? contentType;
+
+  /// The message this one edits or deletes (MIMI content field {1}), if any.
+  final Uint8List? replaces;
+
+  /// The message this one replies to (field {4}), if any.
+  final Uint8List? inReplyTo;
 }
 
 /// A delivered or seen tick (D9) from another member, as a MIMI message
@@ -147,8 +160,12 @@ class Client {
   /// server takes them, so a tick that meets an outage goes later.
   final Map<String, List<PerMessageStatus>> _pendingTicks = {};
   final Map<String, Conversation> _tickConversations = {};
+
+  /// A report per conversation, encrypted and not yet taken by the server.
+  final Map<String, ({List<PerMessageStatus> entries, Outgoing outgoing})>
+  _readyReports = {};
   Timer? _tickRetry;
-  Future<void>? _flushing;
+  Future<bool>? _flushing;
 
   /// Server ids by device name. A device's id never changes (registration
   /// is a conditional create), so one lookup per peer is enough.
@@ -250,12 +267,13 @@ class Client {
 
   /// Tells the other members of [conversation] that the person read the
   /// messages [messageIds] (status 2, read). The app calls it when they are
-  /// shown. Sent at once, or later if the link is down.
-  Future<void> markSeen(Conversation conversation, List<Uint8List> messageIds) {
+  /// shown. True if every queued tick has gone; false if some wait for the
+  /// link, and will go on their own.
+  Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
     _queueTicks(conversation, [
       for (final id in messageIds) (messageId: id, status: Status.read.code),
     ]);
-    return _flushTicks();
+    return flushTicks();
   }
 
   Future<Outgoing> _prepare(
@@ -293,28 +311,51 @@ class Client {
   }
 
   /// Sends every queued tick, one report per conversation (the draft's
-  /// reason for batching, section 1). One flush at a time; a failed one
-  /// keeps the ticks and tries again after [collectRetry].
-  Future<void> _flushTicks() => _flushing ??= _flushNow().whenComplete(() {
+  /// reason for batching, section 1), until none is left, including any
+  /// queued while it runs. True if the queue ended empty. One flush runs at
+  /// a time and every caller shares it; a failed one keeps the ticks and
+  /// tries again after [collectRetry].
+  Future<bool> flushTicks() => _flushing ??= _flushNow().whenComplete(() {
     _flushing = null;
   });
 
-  Future<void> _flushNow() async {
-    for (final k in _pendingTicks.keys.toList()) {
-      final entries = List.of(_pendingTicks[k] ?? const <PerMessageStatus>[]);
-      if (entries.isEmpty) {
-        continue;
+  Future<bool> _flushNow() async {
+    while (true) {
+      final k =
+          _readyReports.keys.firstOrNull ??
+          _pendingTicks.entries
+              .where((e) => e.value.isNotEmpty)
+              .map((e) => e.key)
+              .firstOrNull;
+      if (k == null) {
+        return true;
       }
       final c = _tickConversations[k]!;
       try {
-        final o = await _prepare(c, statusType, encodeStatus(entries));
-        await _deliverWithRetry(o);
-        _pendingTicks[k]!.removeRange(0, entries.length);
+        // A report already encrypted and tried goes again as the same blob,
+        // so a send whose answer was lost leaves one copy.
+        var ready = _readyReports[k];
+        if (ready == null) {
+          final entries = List.of(_pendingTicks[k]!);
+          _pendingTicks[k]!.clear();
+          try {
+            ready = (
+              entries: entries,
+              outgoing: await _prepare(c, statusType, encodeStatus(entries)),
+            );
+          } on Object {
+            _pendingTicks[k]!.insertAll(0, entries);
+            rethrow;
+          }
+          _readyReports[k] = ready;
+        }
+        await deliver(ready.outgoing);
+        _readyReports.remove(k);
         report({
           'event': 'ticks-sent',
           'conversation': k,
           'ticks': [
-            for (final e in entries)
+            for (final e in ready.entries)
               {'message-id': hexOf(e.messageId), 'status': e.status},
           ],
         });
@@ -323,25 +364,20 @@ class Client {
         if (!_closed) {
           _tickRetry ??= Timer(collectRetry, () {
             _tickRetry = null;
-            unawaited(_flushTicks());
+            unawaited(flushTicks());
           });
         }
-        return;
-      }
-    }
-  }
-
-  /// A report is encrypted once and resent as the same blob until the
-  /// server takes it, so a retry never makes a second report.
-  Future<void> _deliverWithRetry(Outgoing o) async {
-    for (var attempt = 1; ; attempt++) {
-      try {
-        await deliver(o);
-        return;
-      } on MailboxError {
-        if (attempt >= 3 || _closed) {
-          rethrow;
-        }
+        return false;
+      } on KeysError catch (e) {
+        // This phone can no longer encrypt to the conversation (removed
+        // from it, or its state is gone): the ticks cannot go, ever.
+        final dropped = _readyReports.remove(k)?.entries ?? const [];
+        report({
+          'event': 'ticks-dropped',
+          'conversation': k,
+          'count': dropped.length + (_pendingTicks.remove(k)?.length ?? 0),
+          'error': e.message,
+        });
       }
     }
   }
@@ -425,9 +461,11 @@ class Client {
         }
         await mailbox.acknowledge(e.id);
       }
-      // The delivered ticks for what was just handed on. A tick that cannot
-      // go now stays queued (_flushNow), so a collect never fails for it.
-      await _flushTicks();
+      // The delivered ticks for what was just handed on, sent beside the
+      // collect, not in it: a tick caught by an outage would otherwise hold
+      // the collect for a request timeout. Callers that need them gone wait
+      // on [flushTicks].
+      unawaited(flushTicks());
       for (final c in _conversations.values.toList()) {
         try {
           handled += await _catchUp(c);
@@ -724,13 +762,24 @@ class Client {
           );
         }
       case textType:
+      case markdownType:
+        final String text;
+        try {
+          text = utf8.decode(content.content);
+        } on FormatException catch (err) {
+          report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+          return;
+        }
         _incoming.add(
           Incoming(
             conversation: c.id,
             from: e.from,
-            text: utf8.decode(content.content),
+            text: text,
             messageId: mid,
             senderName: name,
+            contentType: content.contentType,
+            replaces: content.replaces,
+            inReplyTo: content.inReplyTo,
           ),
         );
         _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);

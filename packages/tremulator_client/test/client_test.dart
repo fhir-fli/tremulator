@@ -40,6 +40,7 @@ void main() {
         await alice.send(c, 'a→b $i');
       }
       expect(await bob.collect(), 11, reason: 'the welcome and ten messages');
+      expect(await bob.flushTicks(), isTrue);
       expect(bobGot, [for (var i = 0; i < 10; i++) 'a→b $i']);
       expect(bobLog.where((e) => e['event'] == 'joined').length, 1);
 
@@ -52,6 +53,7 @@ void main() {
       // Ten messages, and the one report in which Bob ticked Alice's ten
       // delivered when he collected them (D9).
       expect(await alice.collect(), 11);
+      expect(await alice.flushTicks(), isTrue);
       expect(aliceGot, [for (var i = 0; i < 10; i++) 'b→a $i']);
       expect(await alice.mailbox.pending(), 0);
       // Alice's report ticking Bob's ten delivered waits for Bob.

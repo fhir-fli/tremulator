@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/tremulator_client.dart';
@@ -47,6 +48,7 @@ void main() {
     final got = <Incoming>[];
     bob.incoming.listen(got.add);
     await bob.collect();
+    expect(await bob.flushTicks(), isTrue);
     expect([for (final m in got) m.text], ['hb 0', 'hb 1', 'hb 2']);
     expect([for (final m in got) m.messageId], sent);
     expect({for (final m in got) m.senderName}, {'alice-phone'});
@@ -69,6 +71,7 @@ void main() {
     final c = await alice.open('bob-phone');
     await alice.send(c, 'one');
     await bob.collect();
+    await bob.flushTicks();
     await alice.collect();
     await bob.collect();
     expect(await bob.mailbox.pending(), 0);
@@ -154,4 +157,174 @@ void main() {
     expect(got, isEmpty);
     expect(bobLog.where((e) => e['event'] == 'bad-content').length, 1);
   });
+
+  test(
+    'ticks queued as each message is shown, during the collect, all go',
+    () async {
+      // The lab client marks each message seen as it arrives, while the
+      // collect is still acknowledging: ticks queued behind a running flush
+      // must not wait for some later collect.
+      final c = await alice.open('bob-phone');
+      final sent = [
+        for (var i = 0; i < 4; i++) await alice.send(c, 'm $i'),
+      ];
+      final seen = <Future<bool>>[];
+      bob.incoming.listen(
+        (m) => seen.add(
+          bob.markSeen(bob.keys.conversation(m.conversation), [m.messageId!]),
+        ),
+      );
+      await bob.collect();
+      await Future.wait(seen);
+      expect(await bob.flushTicks(), isTrue);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect(
+        {for (final t in ticks.where((t) => t.status == 1)) hexOf(t.messageId)},
+        {for (final id in sent) hexOf(id)},
+      );
+      expect(
+        {for (final t in ticks.where((t) => t.status == 2)) hexOf(t.messageId)},
+        {for (final id in sent) hexOf(id)},
+      );
+    },
+  );
+
+  group('a tick caught by an outage', () {
+    late Client carol;
+    late _Wire wire;
+    late List<Map<String, Object?>> carolLog;
+
+    setUp(() async {
+      carolLog = [];
+      wire = _Wire();
+      carol = await Client.start(
+        keys: await keyStore('carol-phone'),
+        mailbox: Mailbox(base: server.base, client: wire),
+        report: carolLog.add,
+        collectRetry: const Duration(milliseconds: 200),
+      );
+    });
+
+    tearDown(() async => carol.close());
+
+    test(
+      'waits, goes when the link is back, and the collect never fails',
+      () async {
+        final c = await alice.open('carol-phone');
+        final id = await alice.send(c, 'during the cut');
+        wire.failPosts = true;
+        final got = <Incoming>[];
+        carol.incoming.listen(got.add);
+        await carol.collect();
+        expect([for (final m in got) m.text], ['during the cut']);
+        expect(await carol.flushTicks(), isFalse);
+        expect(
+          carolLog.where((e) => e['event'] == 'ticks-send-failed'),
+          isNotEmpty,
+        );
+        wire.failPosts = false;
+        // The retry timer sends it on its own.
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        expect(
+          carolLog.where((e) => e['event'] == 'ticks-sent'),
+          hasLength(1),
+          reason: 'the retry timer sent it, before anyone asked',
+        );
+        expect(await carol.flushTicks(), isTrue);
+        final ticks = <Tick>[];
+        alice.ticks.listen(ticks.add);
+        await alice.collect();
+        expect(
+          [for (final t in ticks) (hexOf(t.messageId), t.status)],
+          [(hexOf(id), 1)],
+        );
+      },
+    );
+
+    test(
+      'whose answer was lost is sent again as the same report: one copy',
+      () async {
+        final c = await alice.open('carol-phone');
+        final id = await alice.send(c, 'answer lost');
+        wire.loseNextPostAnswer = true;
+        await carol.collect();
+        expect(
+          await carol.flushTicks(),
+          isFalse,
+          reason: 'the answer was lost',
+        );
+        expect(await carol.flushTicks(), isTrue);
+        final ticks = <Tick>[];
+        alice.ticks.listen(ticks.add);
+        await alice.collect();
+        expect(
+          [for (final t in ticks) (hexOf(t.messageId), t.status)],
+          [(hexOf(id), 1)],
+          reason: 'one report on the server, not two',
+        );
+      },
+    );
+  });
+
+  test('a resend after Bob already collected reaches him as a replay, '
+      'refused, and he still has the message once', () async {
+    final c = await alice.open('bob-phone');
+    final o = await alice.prepare(c, 'late resend');
+    await alice.deliver(o);
+    final got = <Incoming>[];
+    bob.incoming.listen(got.add);
+    await bob.collect();
+    // Bob's collect deleted the first copy, so the server finds no match
+    // for the upload key and stores the resend.
+    await alice.deliver(o);
+    expect(await bob.mailbox.pending(), 1);
+    await bob.collect();
+    expect([for (final m in got) m.text], ['late resend']);
+    expect(bobLog.where((e) => e['event'] == 'undecryptable').length, 1);
+  });
+
+  test('GFM-MIMI markdown is received, with its type (section 7.1)', () async {
+    final c = await alice.open('bob-phone');
+    final md = Content.create(
+      contentType: markdownType,
+      content: Uint8List.fromList(utf8.encode('**K 6.8**, repeat now')),
+      senderUri: senderUri('alice-phone'),
+      roomUri: roomUri(c.id),
+    ).encode();
+    await alice.mailbox.send(
+      to: bob.device,
+      label: Label.message,
+      bytes: await c.encrypt(md),
+    );
+    final got = <Incoming>[];
+    bob.incoming.listen(got.add);
+    await bob.collect();
+    expect(got.single.text, '**K 6.8**, repeat now');
+    expect(got.single.contentType, markdownType);
+  });
+}
+
+/// Bob's or Carol's end of the wire. [failPosts]: every POST fails as a dead
+/// link's would (reads and deletes still go). [loseNextPostAnswer]: the next
+/// POST reaches the server, and its answer is lost on the way back.
+class _Wire extends http.BaseClient {
+  final http.Client _inner = http.Client();
+  bool failPosts = false;
+  bool loseNextPostAnswer = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method == 'POST' && failPosts) {
+      throw http.ClientException('link down', request.url);
+    }
+    final r = await _inner.send(request);
+    if (request.method == 'POST' && loseNextPostAnswer) {
+      loseNextPostAnswer = false;
+      await r.stream.drain<void>();
+      throw http.ClientException('answer lost', request.url);
+    }
+    return r;
+  }
 }

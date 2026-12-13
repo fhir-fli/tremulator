@@ -17,7 +17,8 @@ import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 ///
 /// Ticks (D9): the receiving phone ticks every message delivered on its
 /// own when it collects it, and, standing in for a screen that shows it at
-/// once, seen straight after (`seen-sent`); the sender logs each tick it
+/// once, seen straight after (`seen-sent`, or `seen-queued` while the link
+/// is down); the sender logs each tick it
 /// gets as `tick`, with the seq of the message it names.
 Future<void> main(List<String> argv) async {
   final parser = ArgParser()
@@ -86,7 +87,12 @@ Future<void> main(List<String> argv) async {
         client
             .markSeen(client.keys.conversation(m.conversation), [m.messageId!])
             .then<void>(
-              (_) => log({'event': 'seen-sent', 'seq': body['seq']}),
+              (gone) => log({
+                // seen-queued: the tick waits for the link and goes on its
+                // own; the sender's `tick` line is the proof it arrived.
+                'event': gone ? 'seen-sent' : 'seen-queued',
+                'seq': body['seq'],
+              }),
               onError: (Object e) => log({
                 'event': 'seen-failed',
                 'seq': body['seq'],
