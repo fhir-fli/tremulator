@@ -202,9 +202,15 @@ message is our choice; neither draft says how a report travels.
 - A tick that meets an outage stays queued and goes when the link is back;
   a report whose answer was lost goes again as the same blob, unless the
   epoch moved meanwhile, when it is written again. A phone that cannot
-  encrypt to the conversation five times in a row drops its ticks there
-  (logged `ticks-dropped`); a moment's failure, such as during a rejoin,
-  is retried.
+  encrypt to the conversation five times in a row (no other outcome
+  between) drops its ticks there (logged `ticks-dropped`); a moment's
+  failure, such as during a rejoin, is retried. Any other failure (a dead
+  link, a server refusal, an answer that is not the server's) is retried
+  every `collectRetry` for as long as it lasts, with no cap.
+- The same tick arriving in two reports is handed on once. Delivered
+  ticks now wait for the collect's catch-up of every conversation; how
+  long that adds on a slow link is unmeasured (the next 24-hour run's
+  `tick_delivered_median_ms` measures it).
 - Ticks are encrypted, but **the server can probably tell a tick from a
   message**: MLS padding is off (openmls default `padding_size` 0), a
   one-tick report is always the same length, and it goes just after the
@@ -221,9 +227,13 @@ message is our choice; neither draft says how a report travels.
   that has not yet seen another member's key refresh is lost. Measured:
   Alice refreshes, Bob sends before collecting, Alice logs it
   `undecryptable` and never shows it (openmls `max_past_epochs` defaults
-  to 0, so no member keeps the old epoch's keys). Ticks avoid it by being
-  written after the collect's catch-up, which narrows the window and does
-  not close it. Messages are not covered. The fix (keep a few past epochs,
+  to 0, so no member keeps the old epoch's keys). Reproduction:
+  `packages/tremulator_client/tool/epoch_loss_probe.dart` (exits 1 while
+  the defect stands). Ticks written by a collect go after its catch-up,
+  which narrows the window for them only; ticks from `markSeen`, and from
+  a collect that goes round again, can still be written in the old epoch,
+  and the writer then logs `ticks-sent` for ticks no one can read.
+  Messages are not covered at all. The fix (keep a few past epochs,
   or have the sender learn and resend) is its own decision.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate

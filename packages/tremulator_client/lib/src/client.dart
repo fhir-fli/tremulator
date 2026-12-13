@@ -156,6 +156,9 @@ class Client {
   /// restarted client forgets them (the app's own store is Gate 3's).
   final Set<String> _handed = {};
 
+  /// Ticks already handed on, so a repeat in a later report is not.
+  final Set<String> _ticked = {};
+
   /// Ticks waiting to be sent, by conversation (hex): kept until the
   /// server takes them, so a tick that meets an outage goes later.
   final Map<String, List<PerMessageStatus>> _pendingTicks = {};
@@ -358,7 +361,9 @@ class Client {
         // so a send whose answer was lost leaves one copy; but only in the
         // epoch it was written for, since the others keep no older keys
         // (openmls default max_past_epochs 0). A copy of the old blob the
-        // server did keep is then unreadable to them, not a second report.
+        // server did keep is unreadable to a member already past it, and
+        // read by one still in it, who then gets the same ticks twice and
+        // hands them on once (_content).
         var ready = _readyReports[k];
         final epoch = await c.epoch();
         if (ready != null && ready.epoch != epoch) {
@@ -417,14 +422,17 @@ class Client {
           allWent = false;
         }
       } on Object catch (e) {
+        _tickKeyFailures.remove(k);
         // A dead link (MailboxError), or an answer that was not what a
         // server sends (a captive portal's page: FormatException). Kept,
-        // and tried again; nothing here may escape, since collect does not
-        // wait for the flush.
+        // and tried again for as long as it lasts: an outage has no end we
+        // can know. A programming error lands here too, logged with its
+        // type; nothing here may escape, since collect does not wait for
+        // the flush.
         report({
           'event': 'ticks-send-failed',
           'conversation': k,
-          'error': e is MailboxError ? e.message : '$e',
+          'error': e is MailboxError ? e.message : '${e.runtimeType}: $e',
         });
         failed.add(k);
       }
@@ -808,6 +816,12 @@ class Client {
           return;
         }
         for (final t in entries) {
+          // One tick per sender, message and status: the same tick can come
+          // in two reports (one written again after the epoch moved, when
+          // the first had reached a member still in the old epoch).
+          if (!_ticked.add('$k:$name:${hexOf(t.messageId)}:${t.status}')) {
+            continue;
+          }
           _ticks.add(
             Tick(
               conversation: c.id,

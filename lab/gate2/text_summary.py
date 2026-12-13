@@ -55,8 +55,10 @@ def summarize(profile, d):
             "joined": sum(1 for e in b if e["event"] == "joined"),
             "out_of_step": sum(1 for e in a + b if e["event"] == "out-of-step"),
             # Includes the expected refusals: a resend stored after the
-            # receiver had collected the first copy arrives as a replay
-            # (docs/DECISIONS.md D9). Not told apart here; read the errors.
+            # receiver had collected the first copy arrives as a replay, and
+            # a report written again after the epoch moved leaves an old
+            # copy a member past that epoch cannot read (docs/DECISIONS.md
+            # D9). Not told apart here; read the errors.
             "undecryptable": sum(1 for e in a + b if e["event"] == "undecryptable"),
             "collect_failed": sum(1 for e in a + b if e["event"] == "collect-failed"),
             "bob_listen_mode": "poll" if any(e["event"] == "listen-failed" for e in b) else "wake-up"}

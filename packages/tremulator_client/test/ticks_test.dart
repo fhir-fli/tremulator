@@ -354,6 +354,85 @@ void main() {
       expect(await carol.flushTicks(), isTrue, reason: 'nothing left');
     });
 
+    test('a collect interrupted mid-way still sends the ticks for what '
+        'it handed on', () async {
+      final c = await alice.open('carol-phone');
+      await carol.collect();
+      await settle(carol);
+      final first = await alice.send(c, 'before the refresh');
+      await alice.refreshKeys(c);
+      await alice.send(c, 'after the refresh');
+      // The first message is handed on; the second needs Carol to fetch
+      // Alice's commit, and that read fails.
+      wire.failCommitReads = true;
+      final got = <Incoming>[];
+      carol.incoming.listen(got.add);
+      await carol.collect();
+      expect([for (final m in got) m.text], ['before the refresh']);
+      expect(
+        carolLog.where((e) => e['event'] == 'collect-interrupted'),
+        hasLength(1),
+      );
+      await settle(carol);
+      expect(carol.ticksWaiting, 0);
+      expect(
+        carolLog
+            .where((e) => e['event'] == 'ticks-sent')
+            .expand((e) => e['ticks']! as List)
+            .map((t) => (t as Map)['message-id']),
+        contains(hexOf(first)),
+      );
+    });
+
+    test('a key failure that passes (a rejoin) is retried, and the count '
+        'starts again after it', () async {
+      final c = await alice.open('carol-phone');
+      final id = await alice.send(c, 'across a rejoin');
+      wire.failPosts = true;
+      await carol.collect();
+      await settle(carol);
+      wire.failPosts = false;
+      final cc = carol.keys.conversation(c.id);
+      await cc.destroy();
+      for (var i = 0; i < 4; i++) {
+        expect(await carol.flushTicks(), isFalse);
+      }
+      // Carol rejoins from Alice's snapshot and offers her commit, as the
+      // client's own rejoin does.
+      final rejoined = await carol.keys.rejoin(await c.snapshot());
+      final rc = rejoined.conversation;
+      expect(
+        await carol.mailbox.sendCommit(
+          to: [alice.device],
+          conversation: rc.id,
+          epoch: await rc.epoch(),
+          commit: rejoined.commit,
+          groupInfo: (await rc.snapshot()).groupInfo,
+        ),
+        isTrue,
+      );
+      await alice.collect();
+      expect(await carol.flushTicks(), isTrue);
+      expect(carolLog.where((e) => e['event'] == 'ticks-dropped'), isEmpty);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect(
+        [for (final t in ticks) (hexOf(t.messageId), t.status)],
+        [
+          (hexOf(id), 1),
+        ],
+      );
+      // Four failures after a success do not drop: the count restarted
+      // (without the restart these would make eight, past the five).
+      await rc.destroy();
+      expect(await carol.markSeen(rc, [id]), isFalse);
+      for (var i = 0; i < 3; i++) {
+        expect(await carol.flushTicks(), isFalse);
+      }
+      expect(carolLog.where((e) => e['event'] == 'ticks-dropped'), isEmpty);
+    });
+
     test('a held report is written again when the epoch moved', () async {
       final c = await alice.open('carol-phone');
       final id = await alice.send(c, 'before the refresh');
@@ -401,6 +480,40 @@ void main() {
     expect(bobLog.where((e) => e['event'] == 'undecryptable').length, 1);
   });
 
+  test('the same tick in two reports is handed on once', () async {
+    // How it happens: a report whose answer was lost is written again after
+    // the writer's epoch moved, and a member still in the old epoch reads
+    // both copies. Here the two reports are built by hand.
+    final c = await alice.open('bob-phone');
+    final id = await alice.send(c, 'one');
+    await bob.collect();
+    await settle(bob);
+    final bc = bob.keys.conversation(c.id);
+    for (var i = 0; i < 2; i++) {
+      final report = Content.create(
+        contentType: statusType,
+        content: encodeStatus([(messageId: id, status: Status.read.code)]),
+        senderUri: senderUri('bob-phone'),
+        roomUri: roomUri(c.id),
+      ).encode();
+      await bob.mailbox.send(
+        to: alice.device,
+        label: Label.message,
+        bytes: await bc.encrypt(report),
+      );
+    }
+    final ticks = <Tick>[];
+    alice.ticks.listen(ticks.add);
+    await alice.collect();
+    expect(
+      [for (final t in ticks) (hexOf(t.messageId), t.status)],
+      [
+        (hexOf(id), 1),
+        (hexOf(id), 2),
+      ],
+    );
+  });
+
   test('GFM-MIMI markdown is received, with its type (section 7.1)', () async {
     final c = await alice.open('bob-phone');
     final md = Content.create(
@@ -430,6 +543,9 @@ class _Wire extends http.BaseClient {
   bool failPosts = false;
   bool loseNextPostAnswer = false;
   bool portalNextPost = false;
+
+  /// Reads of a commit (the identifier search) fail as a dead link's would.
+  bool failCommitReads = false;
   Completer<void>? _hold;
 
   /// Holds every POST open until the returned function is called.
@@ -444,6 +560,13 @@ class _Wire extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (request.method == 'POST' && failPosts) {
+      throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'GET' &&
+        failCommitReads &&
+        (request.url.queryParameters['identifier'] ?? '').contains(
+          commitSystem,
+        )) {
       throw http.ClientException('link down', request.url);
     }
     if (request.method == 'POST' && _hold != null) {
