@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/tremulator_client.dart';
@@ -199,12 +198,12 @@ void main() {
 
   group('a tick caught by an outage', () {
     late Client carol;
-    late _Wire wire;
+    late Wire wire;
     late List<Map<String, Object?>> carolLog;
 
     setUp(() async {
       carolLog = [];
-      wire = _Wire();
+      wire = Wire();
       carol = await Client.start(
         keys: await keyStore('carol-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
@@ -278,12 +277,12 @@ void main() {
 
   group('a report held after a failure (no retry timer)', () {
     late Client carol;
-    late _Wire wire;
+    late Wire wire;
     late List<Map<String, Object?>> carolLog;
 
     setUp(() async {
       carolLog = [];
-      wire = _Wire();
+      wire = Wire();
       carol = await Client.start(
         keys: await keyStore('carol-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
@@ -528,7 +527,7 @@ void main() {
 
   test('ticks still waiting at close are counted as lost', () async {
     final log = <Map<String, Object?>>[];
-    final wire = _Wire();
+    final wire = Wire();
     final dave = await Client.start(
       keys: await keyStore('dave-phone'),
       mailbox: Mailbox(base: server.base, client: wire),
@@ -644,73 +643,4 @@ void main() {
     expect(got.single.text, '**K 6.8**, repeat now');
     expect(got.single.contentType, markdownType);
   });
-}
-
-/// Bob's or Carol's end of the wire. [failPosts]: every POST fails as a dead
-/// link's would (reads and deletes still go). [loseNextPostAnswer]: the next
-/// POST reaches the server, and its answer is lost on the way back.
-class _Wire extends http.BaseClient {
-  final http.Client _inner = http.Client();
-  bool failPosts = false;
-  bool loseNextPostAnswer = false;
-  bool portalNextPost = false;
-
-  /// After [loseNextPostAnswer] fires, every POST fails (the link went).
-  bool failPostsAfterLoss = false;
-
-  /// Reads of a commit (the identifier search) fail as a dead link's would.
-  bool failCommitReads = false;
-  Completer<void>? _hold;
-
-  /// Holds every POST open until the returned function is called.
-  void Function() hangPosts() {
-    final hold = _hold = Completer<void>();
-    return () {
-      _hold = null;
-      hold.complete();
-    };
-  }
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (request.method == 'POST' && failPosts) {
-      throw http.ClientException('link down', request.url);
-    }
-    if (request.method == 'GET' &&
-        failCommitReads &&
-        (request.url.queryParameters['identifier'] ?? '').contains(
-          commitSystem,
-        )) {
-      throw http.ClientException('link down', request.url);
-    }
-    if (request.method == 'POST' && _hold != null) {
-      await _hold!.future;
-    }
-    if (request.method == 'POST' && portalNextPost) {
-      portalNextPost = false;
-      await request.finalize().drain<void>();
-      return http.StreamedResponse(
-        Stream.value(utf8.encode('<html>Sign in to the hotel wifi</html>')),
-        201,
-        headers: {'content-type': 'text/html'},
-      );
-    }
-    final r = await _inner.send(request);
-    if (request.method == 'POST' && loseNextPostAnswer) {
-      loseNextPostAnswer = false;
-      if (failPostsAfterLoss) {
-        failPosts = true;
-      }
-      await r.stream.drain<void>();
-      throw http.ClientException('answer lost', request.url);
-    }
-    return r;
-  }
-}
-
-/// Waits until [c] has no flush running, without starting one.
-Future<void> settle(Client c) async {
-  while (c.flushInFlight != null) {
-    await c.flushInFlight;
-  }
 }

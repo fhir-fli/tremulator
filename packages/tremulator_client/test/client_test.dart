@@ -72,40 +72,59 @@ void main() {
   });
 
   test('a phone whose commit lost the race rejoins and talks again', () async {
-    final a = await alice.open('bob-phone');
-    await bob.collect();
-    final b = bob.keys.conversation(a.id);
+    final wire = Wire();
+    final carolLog = <Map<String, Object?>>[];
+    final carol = await phone(
+      'carol-phone',
+      server.base,
+      log: carolLog,
+      mailbox: Mailbox(base: server.base, client: wire),
+    );
+    addTearDown(carol.close);
+    final a = await alice.open('carol-phone');
+    await carol.collect();
+    final b = carol.keys.conversation(a.id);
     expect(await a.epoch(), await b.epoch());
 
-    // Both rotate keys at once; Alice's commit reaches the server first.
-    // Bob's is refused, so inside refreshKeys he rejoins from Alice's
-    // snapshot and offers his rejoin commit.
+    // Both rotate keys at once. Carol's refresh catches up (nothing new),
+    // makes her change, and her offer is held on the way; meanwhile
+    // Alice's commit for the same epoch reaches the server first. Carol's
+    // is refused, so inside refreshKeys she rejoins from Alice's snapshot
+    // and offers her rejoin commit. (Two refreshes one after the other no
+    // longer race: each catches up first.)
+    final release = wire.hangPosts();
+    final carolRefresh = carol.refreshKeys(b);
+    while (wire.held == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     await alice.refreshKeys(a);
-    await bob.refreshKeys(b);
-    final offers = bobLog.where((e) => e['event'] == 'refreshed-keys');
+    release();
+    await carolRefresh;
+    final offers = carolLog.where((e) => e['event'] == 'refreshed-keys');
     expect(offers.single['commit-accepted'], isFalse);
-    expect(bobLog.where((e) => e['event'] == 'out-of-step').length, 1);
-    final rejoined = bobLog.where((e) => e['event'] == 'rejoined').single;
+    expect(carolLog.where((e) => e['event'] == 'out-of-step').length, 1);
+    final rejoined = carolLog.where((e) => e['event'] == 'rejoined').single;
     expect(rejoined['commit-accepted'], isTrue);
 
-    // Alice collects Bob's rejoin commit and they are in step again.
+    // Alice collects Carol's rejoin commit and they are in step again.
     await alice.collect();
     final a2 = alice.keys.conversation(a.id);
-    final b2 = bob.keys.conversation(a.id);
+    final b2 = carol.keys.conversation(a.id);
     expect(await a2.epoch(), await b2.epoch());
     expect((await a2.members()).length, 2);
 
-    final bobGot = <String>[];
-    bob.incoming.listen((m) => bobGot.add(m.text));
+    final carolGot = <String>[];
+    carol.incoming.listen((m) => carolGot.add(m.text));
     await alice.send(a2, 'still here');
-    await bob.collect();
-    expect(bobGot, ['still here']);
+    await carol.collect();
+    expect(carolGot, ['still here']);
     final aliceGot = <String>[];
     alice.incoming.listen((m) => aliceGot.add(m.text));
-    await bob.send(b2, 'me too');
+    await carol.send(b2, 'me too');
     await alice.collect();
     expect(aliceGot, ['me too']);
   });
+
   test('a wake-up during a collect is not lost', () async {
     final c = await alice.open('bob-phone');
     await bob.collect();

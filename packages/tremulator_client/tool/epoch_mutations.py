@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Removes each part of the D9 epoch fixes from lib/src/client.dart in turn
+and runs the whole client suite, to show every part has a test that fails
+without it (docs/DECISIONS.md D9). Restores client.dart afterwards, even on
+failure. Writes one result line per mutation to OUT/summary.txt as it goes,
+and each run's output to OUT/<name>.out.
+
+    python3 tool/epoch_mutations.py OUT_DIR
+
+Run from packages/tremulator_client. Every line of summary.txt should name at
+least one failing test.
+"""
+import pathlib
+import subprocess
+import sys
+
+MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
+             "rejoindirect", "removebeforereoffer", "nocatchupfirst",
+             "lookupfirst", "nounofferedcheck", "noreoffer", "nomissing",
+             "notag", "nochecked", "nonewercheck", "noreseal"]
+
+# Each mutation: exact text replacements in client.dart. rep() asserts the
+# text occurs once, so a mutation that no longer applies fails loudly.
+CHAIN = r"""
+NOLOCK='  Future<T> _noLock<T>(String k, Future<T> Function() b) => b();\n'
+if m=='nodeliverlock':
+    rep('    await _locked(k, () async {\n      var c = _conversations[k] ?? keys.conversation(o.conversation);','    await _noLock(k, () async {\n      var c = _conversations[k] ?? keys.conversation(o.conversation);')
+    rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
+if m=='norefreshlock':
+    rep('''      _locked(conversationKey(conversation.id), () async {
+        await _catchUpNow(conversation);''','''      _noLock(conversationKey(conversation.id), () async {
+        await _catchUpNow(conversation);''')
+    rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
+if m=='norefreshlock_lockedcatchup':
+    rep('''      _locked(conversationKey(conversation.id), () async {
+        await _catchUpNow(conversation);''','''      _noLock(conversationKey(conversation.id), () async {
+        await _catchUp(conversation);''')
+    rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
+if m=='rejoindirect':
+    rep('''    final accepted = await _offer(
+      c,
+      Change(commit: rejoined.commit, snapshot: await c.snapshot()),
+    );''','''    final accepted = await mailbox.sendCommit(
+      to: await _others(c),
+      conversation: c.id,
+      epoch: await c.epoch(),
+      commit: rejoined.commit,
+      groupInfo: (await c.snapshot()).groupInfo,
+    );''')
+if m=='removebeforereoffer':
+    rep('''    if (unoffered != null) {
+      final accepted''','''    if (unoffered != null) {
+      _unoffered.remove(k);
+      final accepted''')
+if m=='nocatchupfirst': rep('        await _catchUpNow(conversation);\n        final change','        final change')
+if m=='lookupfirst': rep('''        final accepted = await _offer(conversation, change);''','''        final accepted = await _offer(
+          conversation,
+          change,
+          to: await _others(conversation),
+        );''')
+if m=='nounofferedcheck': rep('          _unoffered.containsKey(k) ||\n','')
+if m=='noreoffer': rep('    if (unoffered != null) {','    if (false && unoffered != null) {')
+if m=='nomissing': rep('      if (mine == null) {','      if (false && mine == null) {')
+if m=='notag': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (epoch != o.epoch) {')
+if m=='nochecked': rep('      if (!_checked.contains(k) ||','      if (')
+if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
+          await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
+if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
+"""
+
+
+def mutate(m, s):
+    ns = {"m": m, "s": s}
+
+    def rep(o, n):
+        assert ns["s"].count(o) == 1, (m, o)
+        ns["s"] = ns["s"].replace(o, n)
+
+    ns["rep"] = rep
+    exec(CHAIN, ns)
+    return ns["s"]
+
+
+def main():
+    out = pathlib.Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    path = pathlib.Path("lib/src/client.dart")
+    good = path.read_text()
+    with open(out / "summary.txt", "w") as summary:
+        try:
+            for m in MUTATIONS:
+                mutated = mutate(m, good)
+                assert mutated != good, m
+                path.write_text(mutated)
+                r = subprocess.run(["dart", "test"], capture_output=True,
+                                   text=True, timeout=600)
+                (out / f"{m}.out").write_text(r.stdout + r.stderr)
+                failing = sorted({l.split(": ", 1)[-1].replace(" [E]", "")
+                                  for l in r.stdout.splitlines()
+                                  if l.endswith("[E]")})
+                print(f"{m}: {len(failing)} failing: {' | '.join(failing)}",
+                      file=summary, flush=True)
+        finally:
+            path.write_text(good)
+
+
+if __name__ == "__main__":
+    main()
