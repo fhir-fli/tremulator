@@ -59,6 +59,32 @@ void main() {
     again.close();
   });
 
+  test('a send repeated with its upload key leaves one copy', () async {
+    final first = await alice.send(
+      to: bob.device,
+      label: Label.message,
+      bytes: mls(2, 'once'),
+      uploadKey: 'k1',
+    );
+    final again = await alice.send(
+      to: bob.device,
+      label: Label.message,
+      bytes: mls(2, 'once'),
+      uploadKey: 'k1',
+    );
+    expect(again, first, reason: 'conditional create found the first copy');
+    final waiting = await bob.collect();
+    expect([for (final e in waiting) body(e.bytes)], ['once']);
+    // Without a key every send is a new copy (the lab client's text24a
+    // duplicate).
+    await alice.send(to: bob.device, label: Label.message, bytes: mls(2, 'x'));
+    await alice.send(to: bob.device, label: Label.message, bytes: mls(2, 'x'));
+    for (final e in waiting) {
+      await bob.acknowledge(e.id);
+    }
+    expect((await bob.collect()).length, 2);
+  });
+
   test(
     'key packages are taken one at a time until the stock is empty',
     () async {

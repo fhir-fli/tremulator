@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 
@@ -16,6 +18,11 @@ class Incoming {
     required this.from,
     required this.text,
     this.label = Label.message,
+    this.messageId,
+    this.senderName,
+    this.contentType,
+    this.replaces,
+    this.inReplyTo,
   });
 
   /// The conversation id.
@@ -31,6 +38,82 @@ class Incoming {
   /// outside the encryption (the server files blobs by it); the call setup
   /// itself is inside.
   final Label label;
+
+  /// A chat message's MIMI message id (draft-ietf-mimi-content-10 section
+  /// 3.3), the one its delivered and seen ticks name; null for call setup.
+  final Uint8List? messageId;
+
+  /// The device name in the sender's MLS credential: who the encryption
+  /// says sent it, unlike [from], which the server says.
+  final String? senderName;
+
+  /// The body's media type: [textType] or [markdownType]; null for call
+  /// setup.
+  final String? contentType;
+
+  /// The message this one edits or deletes (MIMI content field {1}), if any.
+  final Uint8List? replaces;
+
+  /// The message this one replies to (field {4}), if any.
+  final Uint8List? inReplyTo;
+}
+
+/// A delivered or seen tick (D9) from another member, as a MIMI message
+/// status report entry (draft-mahy-mimi-message-status-02).
+class Tick {
+  /// [status] for [messageId] in [conversation], reported by the member
+  /// whose credential names [senderName].
+  const Tick({
+    required this.conversation,
+    required this.senderName,
+    required this.messageId,
+    required this.status,
+  });
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Who reported it, from their MLS credential.
+  final String senderName;
+
+  /// The message it is about.
+  final Uint8List messageId;
+
+  /// The status code: 1 delivered, 2 read ([Status]); others are carried.
+  final int status;
+}
+
+/// A chat message encrypted once and ready to deliver, as many times as it
+/// takes: every delivery sends the same blob under the same upload key, so
+/// the server keeps one copy (Mailbox.send uploadKey).
+class Outgoing {
+  Outgoing._({
+    required this.conversation,
+    required this.messageId,
+    required this.plain,
+    required this.blob,
+    required this.recipients,
+  }) : uploadKey = sha256.convert(blob).toString();
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Its MIMI message id, which ticks will name.
+  final Uint8List messageId;
+
+  /// The MIMI content before encryption, kept so the same message can be
+  /// encrypted again for a newer epoch under the same id.
+  final Uint8List plain;
+
+  /// The encrypted message.
+  final Uint8List blob;
+
+  /// The Device ids it goes to.
+  final List<String> recipients;
+
+  /// SHA-256 of [blob], hex: the server can work it out itself, so it says
+  /// nothing the blob does not.
+  final String uploadKey;
 }
 
 /// One phone's worth of behaviour, with no screen.
@@ -68,6 +151,36 @@ class Client {
   /// Decrypted messages, as they arrive.
   Stream<Incoming> get incoming => _incoming.stream;
   final StreamController<Incoming> _incoming = StreamController.broadcast();
+
+  /// Delivered and seen ticks from the other members, as they arrive.
+  Stream<Tick> get ticks => _ticks.stream;
+  final StreamController<Tick> _ticks = StreamController.broadcast();
+
+  /// Ids (hex) of chat messages already handed on, so a second copy of one
+  /// (text24a: a resend after a lost answer) is dropped. In memory: a
+  /// restarted client forgets them (the app's own store is Gate 3's).
+  final Set<String> _handed = {};
+
+  /// The status last handed on per conversation, sender and message, so a
+  /// repeat in a later report is not. In memory only, like [_handed]:
+  /// forgotten on restart, and never trimmed (one entry per message
+  /// ticked; growth unmeasured).
+  final Map<String, int> _lastTick = {};
+
+  /// Ticks waiting to be sent, by conversation (hex): kept until the
+  /// server takes them, so a tick that meets an outage goes later.
+  final Map<String, List<PerMessageStatus>> _pendingTicks = {};
+  final Map<String, Conversation> _tickConversations = {};
+
+  /// A report per conversation, encrypted and not yet taken by the server.
+  final Map<
+    String,
+    ({List<PerMessageStatus> entries, BigInt epoch, Outgoing outgoing})
+  >
+  _readyReports = {};
+  final Map<String, int> _tickKeyFailures = {};
+  Timer? _tickRetry;
+  Future<bool>? _flushing;
 
   /// Server ids by device name. A device's id never changes (registration
   /// is a conditional create), so one lookup per peer is enough.
@@ -137,9 +250,223 @@ class Client {
     return conversation;
   }
 
-  /// Encrypts [text] and sends it to every other member of [conversation].
-  Future<void> send(Conversation conversation, String text) =>
-      _sendAs(Label.message, conversation, text);
+  /// Sends chat [text] to every other member of [conversation] and returns
+  /// its message id. A failure leaves nothing to retry with; use [prepare]
+  /// and [deliver] to resend the same message.
+  Future<Uint8List> send(Conversation conversation, String text) async {
+    final o = await prepare(conversation, text);
+    await deliver(o);
+    return o.messageId;
+  }
+
+  /// Wraps chat [text] as MIMI content (draft-ietf-mimi-content-10), with
+  /// its id, and encrypts it once.
+  Future<Outgoing> prepare(Conversation conversation, String text) => _prepare(
+    conversation,
+    textType,
+    Uint8List.fromList(utf8.encode(text)),
+  );
+
+  /// Sends [o] to each of its recipients. Safe to call again after a
+  /// failure: the server keeps one copy per recipient.
+  Future<void> deliver(Outgoing o) async {
+    for (final to in o.recipients) {
+      await mailbox.send(
+        to: to,
+        label: Label.message,
+        bytes: o.blob,
+        uploadKey: o.uploadKey,
+      );
+    }
+  }
+
+  /// Tells the other members of [conversation] that the person read the
+  /// messages [messageIds] (status 2, read). The app calls it when they are
+  /// shown. True if every queued tick has gone; false if some wait for the
+  /// link, and will go on their own.
+  Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
+    _queueTicks(conversation, [
+      for (final id in messageIds) (messageId: id, status: Status.read.code),
+    ]);
+    return flushTicks();
+  }
+
+  Future<Outgoing> _prepare(
+    Conversation conversation,
+    String contentType,
+    Uint8List body,
+  ) async {
+    final room = roomUri(conversation.id);
+    final sender = senderUri(keys.identity.name);
+    final content = Content.create(
+      contentType: contentType,
+      content: body,
+      senderUri: sender,
+      roomUri: room,
+    );
+    final plain = content.encode();
+    final id = messageId(
+      sender: sender,
+      room: room,
+      message: plain,
+      salt: content.salt,
+    );
+    return _seal(conversation, plain, id);
+  }
+
+  /// Encrypts the MIMI content [plain], whose id is [id], for the members
+  /// now in [conversation].
+  Future<Outgoing> _seal(
+    Conversation conversation,
+    Uint8List plain,
+    Uint8List id,
+  ) async => Outgoing._(
+    conversation: conversation.id,
+    messageId: id,
+    plain: plain,
+    blob: await conversation.encrypt(plain),
+    recipients: await _others(conversation),
+  );
+
+  void _queueTicks(Conversation c, List<PerMessageStatus> entries) {
+    final k = conversationKey(c.id);
+    _tickConversations[k] = c;
+    (_pendingTicks[k] ??= []).addAll(entries);
+  }
+
+  /// Sends every queued tick, one report per conversation (the draft's
+  /// reason for batching, section 1), until none is left, including any
+  /// queued while it runs. True only if every queued tick went: false if
+  /// some wait for the link (and will go on their own) or were dropped.
+  /// One flush runs at a time and every caller shares it; a failed one
+  /// keeps the ticks and tries again after [collectRetry]. It never throws.
+  Future<bool> flushTicks() => _flushing ??= _flushNow().whenComplete(() {
+    _flushing = null;
+  });
+
+  /// Ticks not yet taken by the server: queued, or in a report that failed.
+  int get ticksWaiting =>
+      _pendingTicks.values.fold(0, (n, l) => n + l.length) +
+      _readyReports.values.fold(0, (n, r) => n + r.entries.length);
+
+  /// The flush running now, if any; null when none is.
+  Future<bool>? get flushInFlight => _flushing;
+
+  Future<bool> _flushNow() async {
+    // Conversations that failed this pass; tried again by the timer.
+    final failed = <String>{};
+    var allWent = true;
+    while (true) {
+      final k =
+          _readyReports.keys.where((k) => !failed.contains(k)).firstOrNull ??
+          _pendingTicks.entries
+              .where((e) => e.value.isNotEmpty && !failed.contains(e.key))
+              .map((e) => e.key)
+              .firstOrNull;
+      if (k == null) {
+        if (failed.isNotEmpty && !_closed) {
+          _tickRetry ??= Timer(collectRetry, () {
+            _tickRetry = null;
+            unawaited(flushTicks());
+          });
+        }
+        return allWent && failed.isEmpty;
+      }
+      final c = _tickConversations[k]!;
+      try {
+        // A report already encrypted and tried goes again as the same blob,
+        // so a send whose answer was lost leaves one copy; but only in the
+        // epoch it was written for, since the others keep no older keys
+        // (openmls default max_past_epochs 0).
+        var ready = _readyReports[k];
+        final epoch = await c.epoch();
+        if (ready != null && ready.epoch != epoch) {
+          // The same report, the same bytes and so the same message id,
+          // encrypted again: a member who reads both the old copy and this
+          // one drops the second as a duplicate (_content), so a rewrite is
+          // never mistaken for a status changing back. Ticks queued since
+          // go in a report of their own.
+          ready = (
+            entries: ready.entries,
+            epoch: epoch,
+            outgoing: await _seal(
+              c,
+              ready.outgoing.plain,
+              ready.outgoing.messageId,
+            ),
+          );
+          _readyReports[k] = ready;
+        }
+        if (ready == null) {
+          final entries = List.of(_pendingTicks[k]!);
+          _pendingTicks[k]!.clear();
+          try {
+            ready = (
+              entries: entries,
+              epoch: epoch,
+              outgoing: await _prepare(c, statusType, encodeStatus(entries)),
+            );
+          } on Object {
+            _pendingTicks[k]!.insertAll(0, entries);
+            rethrow;
+          }
+          _readyReports[k] = ready;
+        }
+        await deliver(ready.outgoing);
+        _readyReports.remove(k);
+        _tickKeyFailures.remove(k);
+        report({
+          'event': 'ticks-sent',
+          'conversation': k,
+          'ticks': [
+            for (final e in ready.entries)
+              {'message-id': hexOf(e.messageId), 'status': e.status},
+          ],
+        });
+      } on KeysError catch (e) {
+        // This phone cannot encrypt to the conversation now. Usually a
+        // moment (a rejoin destroys the old state just before it joins
+        // again); after [_tickKeyTries] in a row it is gone for good
+        // (removed from the conversation), and the ticks with it.
+        final n = _tickKeyFailures[k] = (_tickKeyFailures[k] ?? 0) + 1;
+        if (n < _tickKeyTries) {
+          report({
+            'event': 'ticks-send-failed',
+            'conversation': k,
+            'error': e.message,
+          });
+          failed.add(k);
+        } else {
+          final dropped = _readyReports.remove(k)?.entries ?? const [];
+          report({
+            'event': 'ticks-dropped',
+            'conversation': k,
+            'count': dropped.length + (_pendingTicks.remove(k)?.length ?? 0),
+            'error': e.message,
+          });
+          _tickKeyFailures.remove(k);
+          allWent = false;
+        }
+      } on Object catch (e) {
+        _tickKeyFailures.remove(k);
+        // A dead link (MailboxError), or an answer that was not what a
+        // server sends (a captive portal's page: FormatException). Kept,
+        // and tried again for as long as it lasts: an outage has no end we
+        // can know. A programming error lands here too, logged with its
+        // type; nothing here may escape, since collect does not wait for
+        // the flush.
+        report({
+          'event': 'ticks-send-failed',
+          'conversation': k,
+          'error': e is MailboxError ? e.message : '${e.runtimeType}: $e',
+        });
+        failed.add(k);
+      }
+    }
+  }
+
+  /// Key failures in a row before a conversation's ticks are dropped.
+  static const _tickKeyTries = 5;
 
   /// Encrypts call setup [text] and sends it to every other member of
   /// [conversation], labelled [Label.call] so the receiver hands it to the
@@ -216,6 +543,8 @@ class Client {
             'id': e.id,
             'error': err.message,
           });
+          // Ticks for what was handed on before the break still go.
+          unawaited(flushTicks());
           return handled;
         }
         await mailbox.acknowledge(e.id);
@@ -237,6 +566,13 @@ class Client {
           });
         }
       }
+      // The delivered ticks for what was just handed on, after the catch-up
+      // so they are written in the epoch the others are in (a report
+      // written in an epoch they have left is unreadable to them). Sent
+      // beside the collect, not in it: a tick caught by an outage would
+      // otherwise hold the collect for a request timeout. Callers that need
+      // them gone wait on [flushTicks].
+      unawaited(flushTicks());
       if (_again) {
         _again = false;
         return handled + await _collectNow();
@@ -283,13 +619,25 @@ class Client {
   Future<void> close() async {
     _closed = true;
     _retry?.cancel();
+    _tickRetry?.cancel();
     await _wakeup?.close();
     try {
       await _inFlight;
     } on MailboxError catch (e) {
       report({'event': 'collect-failed-at-close', 'error': e.message});
     }
+    try {
+      await _flushing;
+    } on Object catch (e) {
+      report({'event': 'ticks-failed-at-close', 'error': '$e'});
+    }
+    // Ticks still waiting are lost with the client (the queue is in
+    // memory; D9's open item): counted, so a run can account for them.
+    if (ticksWaiting > 0) {
+      report({'event': 'ticks-lost-at-close', 'count': ticksWaiting});
+    }
     await _incoming.close();
+    await _ticks.close();
     mailbox.close();
     await keys.close();
   }
@@ -323,14 +671,18 @@ class Client {
         }
         final r = await c.receive(e.bytes);
         if (r is ReceivedMessage) {
-          _incoming.add(
-            Incoming(
-              conversation: id,
-              from: e.from,
-              text: utf8.decode(r.bytes),
-              label: e.label,
-            ),
-          );
+          if (e.label == Label.call) {
+            _incoming.add(
+              Incoming(
+                conversation: id,
+                from: e.from,
+                text: utf8.decode(r.bytes),
+                label: e.label,
+              ),
+            );
+          } else {
+            await _content(c, e, r);
+          }
         }
       case Label.keyPackage:
       case Label.commit:
@@ -442,6 +794,110 @@ class Client {
         commit: change.commit,
         groupInfo: change.snapshot.groupInfo,
       );
+
+  /// A decrypted chat blob: MIMI content, its id worked out from the sender
+  /// the encryption names (section 3.3), then either a message (handed on,
+  /// once, and ticked delivered) or a status report (handed on as ticks).
+  Future<void> _content(Conversation c, Envelope e, ReceivedMessage r) async {
+    final k = conversationKey(c.id);
+    String? name;
+    for (final m in await c.members()) {
+      if (m.index == r.senderIndex) {
+        name = m.name;
+      }
+    }
+    if (name == null) {
+      report({'event': 'no-sender', 'id': e.id, 'conversation': k});
+      return;
+    }
+    final Content content;
+    try {
+      content = Content.decode(r.bytes);
+    } on FormatException catch (err) {
+      report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+      return;
+    }
+    final sender = senderUri(name);
+    final room = roomUri(c.id);
+    // Section 3.3: a sender or room URI in the extensions MUST match the
+    // enclosing protocol's, or the message is refused.
+    if ((content.senderUri != null && content.senderUri != sender) ||
+        (content.roomUri != null && content.roomUri != room)) {
+      report({'event': 'bad-content', 'id': e.id, 'error': 'uri mismatch'});
+      return;
+    }
+    final mid = messageId(
+      sender: sender,
+      room: room,
+      message: r.bytes,
+      salt: content.salt,
+    );
+    final key = '$k:${hexOf(mid)}';
+    if (!_handed.add(key)) {
+      report({'event': 'duplicate', 'message-id': hexOf(mid), 'from': name});
+      return;
+    }
+    switch (content.contentType) {
+      case statusType:
+        final List<PerMessageStatus> entries;
+        try {
+          entries = decodeStatus(content.content);
+        } on FormatException catch (err) {
+          report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+          return;
+        }
+        for (final t in entries) {
+          // A repeat of the status last handed on for this sender and
+          // message is not handed on: the same tick can come in two
+          // different reports (markSeen called twice for one message; a
+          // rewritten report is dropped earlier, by its id). A change is,
+          // back as well as forward: status-02 section 3 has a message go
+          // "delivered, then read, then unread", each update in a
+          // "subsequent notification".
+          final tk = '$k:$name:${hexOf(t.messageId)}';
+          if (_lastTick[tk] == t.status) {
+            continue;
+          }
+          _lastTick[tk] = t.status;
+          _ticks.add(
+            Tick(
+              conversation: c.id,
+              senderName: name,
+              messageId: t.messageId,
+              status: t.status,
+            ),
+          );
+        }
+      case textType:
+      case markdownType:
+        final String text;
+        try {
+          text = utf8.decode(content.content);
+        } on FormatException catch (err) {
+          report({'event': 'bad-content', 'id': e.id, 'error': err.message});
+          return;
+        }
+        _incoming.add(
+          Incoming(
+            conversation: c.id,
+            from: e.from,
+            text: text,
+            messageId: mid,
+            senderName: name,
+            contentType: content.contentType,
+            replaces: content.replaces,
+            inReplyTo: content.inReplyTo,
+          ),
+        );
+        _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);
+      default:
+        report({
+          'event': 'unsupported-content',
+          'type': content.contentType,
+          'message-id': hexOf(mid),
+        });
+    }
+  }
 
   Future<List<String>> _others(Conversation c) async {
     final me = await c.ownIndex();

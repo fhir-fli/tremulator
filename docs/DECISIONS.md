@@ -186,6 +186,75 @@ Two states per message, shown to the sender: delivered to the recipient's phone,
 and seen by the recipient. The receipts travel through the same encrypted
 channel as the messages.
 
+**Built 2026-12-13 (tremulator_client), Grey's go the same day.** Formats
+from the IETF, read in full before coding: every chat message is MIMI
+content (draft-ietf-mimi-content-10, Nov 2026, working-group draft), whose
+message id (section 3.3) names it; the ticks are MIMI message status reports
+(draft-mahy-mimi-message-status-02, Nov 2026, an individual draft, not
+adopted by the working group), delivered = 1 and seen = 2, batched per
+conversation. Both drafts' printed examples are tests
+(`test/content_test.dart`). Carrying a report as the body of a MIMI content
+message is our choice; neither draft says how a report travels.
+
+- The phone ticks delivered on its own when it collects a message; seen is
+  the app's call (`Client.markSeen`), made when the message is shown. A
+  report gets no tick back.
+- A tick that meets an outage stays queued and goes when the link is back;
+  a report whose answer was lost goes again as the same blob, unless the
+  epoch moved meanwhile, when the same report (same bytes, same message
+  id) is encrypted again. A member who reads both copies drops the second
+  as a duplicate, so a rewrite is never taken for a status change. The
+  draft has no resend rule: its section 9.1 lists a message id "which
+  duplicate[s] another message ID already encountered" among values that
+  "most likely represent malicious messages" and "should be logged and
+  discarded". Ours logs it (`duplicate`) and discards it; another MIMI
+  client would do the same, and might also count it as an attack. A phone that cannot
+  encrypt to the conversation five times in a row (no other outcome
+  between) drops its ticks there (logged `ticks-dropped`); a moment's
+  failure, such as during a rejoin, is retried. Any other failure (a dead
+  link, a server refusal, an answer that is not the server's) is retried
+  every `collectRetry` for as long as it lasts, with no cap.
+- A repeat of the status last handed on for a message is not handed on
+  again; a change is, back as well as forward (status-02 section 3:
+  "delivered, then read, then unread"). Ticks still waiting when the
+  client closes are counted (`ticks-lost-at-close`). Delivered
+  ticks from a collect wait for its catch-up of every conversation; how
+  long that adds on a slow link is unmeasured. The lab client marks each
+  message seen as it arrives, so its delivered ticks probably go with the
+  seen ones from `markSeen`'s flush, before the catch-up (not measured),
+  and the 24-hour run's `tick_delivered_median_ms` would not show that
+  wait.
+- Ticks are encrypted, but **the server can probably tell a tick from a
+  message**: MLS padding is off (openmls default `padding_size` 0), a
+  one-tick report is always the same length, and it goes just after the
+  phone collects. Padding is not set; doing so is a separate change with a
+  byte cost to measure.
+- A resend reuses one blob and one server record (`Mailbox.send`
+  `uploadKey`) while the first copy waits; text24a showed a resend after a
+  lost answer arriving twice. A resend after the receiver has collected
+  (the collect deletes the first copy) is stored again and reaches the
+  receiver as a replay, which MLS refuses: shown once, logged
+  `undecryptable`. The id check drops the other kind of copy, the same
+  message encrypted twice.
+- **Found 2026-12-13, not ticks-only, open:** a message written by a phone
+  that has not yet seen another member's key refresh is lost. Measured:
+  Alice refreshes, Bob sends before collecting, Alice logs it
+  `undecryptable` and never shows it (openmls `max_past_epochs` defaults
+  to 0, so no member keeps the old epoch's keys). Reproduction:
+  `packages/tremulator_client/tool/epoch_loss_probe.dart` (exits 1 while
+  the defect stands). Ticks written by a collect go after its catch-up,
+  which narrows the window for them only. Ticks from `markSeen`, from the
+  retry timer, from a collect that goes round again, from an interrupted
+  collect and from one whose catch-up failed can still be written in the
+  old epoch (in the
+  interrupted case the phone is behind by construction), and the writer
+  then logs `ticks-sent` for ticks no one can read.
+  Messages are not covered at all. The fix (keep a few past epochs,
+  or have the sender learn and resend) is its own decision.
+- Open: the tick queue and the ids already seen are in memory, so a phone
+  restarted mid-outage forgets unsent ticks; the app's own store is Gate
+  3's. Not tested yet: a group of three or more.
+
 ## D8, addendum: the purge destroys keys. 2026-09-21
 
 Same summary: the American Psychiatric Association's telepsychiatry resource

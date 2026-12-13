@@ -159,17 +159,53 @@ class Mailbox {
   }
 
   /// Sends [bytes] labelled [label] to Device [to]. Returns the server id.
+  ///
+  /// With [uploadKey], sending the same blob again keeps one copy: the
+  /// Communication carries `<uploadKey>:<to>` under [uploadSystem] and the
+  /// create is conditional on it (R4 http.html "cond-create"; fhirant answers
+  /// 200 with the stored one). A send whose answer was lost (text24a: the
+  /// first try timed out after reaching the server, the retry made a second
+  /// copy) can then be repeated safely.
   Future<String> send({
     required String to,
     required Label label,
     required Uint8List bytes,
-  }) => _create(
-    _communication(
+    String? uploadKey,
+  }) async {
+    if (uploadKey == null) {
+      return _create(
+        _communication(
+          label: label,
+          recipients: [to],
+          payloads: [(mlsMediaType, bytes)],
+        ),
+      );
+    }
+    final key = '$uploadKey:$to';
+    final c = _communication(
       label: label,
       recipients: [to],
       payloads: [(mlsMediaType, bytes)],
-    ),
-  );
+      identifier: Identifier(
+        system: FhirUri(uploadSystem),
+        value: FhirString(key),
+      ),
+    );
+    final r = await _send(
+      FhirCreateRequest(
+        base: base,
+        resourceType: 'Communication',
+        resource: c.toJsonString(),
+        headers: {
+          ..._headers,
+          'If-None-Exist': 'identifier=$uploadSystem|$key',
+        },
+        client: _client,
+      ).sendRequest(),
+    );
+    _check(r, [200, 201]);
+    return _idOf(r);
+  }
 
   /// Offers a commit that would move [conversation] to [epoch], with the
   /// snapshot (the GroupInfo, which holds the key tree and the epoch's

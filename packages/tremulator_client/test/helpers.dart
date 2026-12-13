@@ -10,6 +10,13 @@ Uint8List randomKey() {
   return Uint8List.fromList(List.generate(32, (_) => rng.nextInt(256)));
 }
 
+/// Keys in memory for a phone named [name].
+Future<KeyStore> keyStore(String name) async => KeyStore.open(
+  dbPath: ':memory:',
+  storageKey: randomKey(),
+  identity: await Identity.create(name),
+);
+
 /// A client named [name] on [base], keys in memory, events into [log].
 Future<Client> phone(
   String name,
