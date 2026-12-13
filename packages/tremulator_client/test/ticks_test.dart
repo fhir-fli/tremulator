@@ -462,6 +462,37 @@ void main() {
       expect(carolLog.where((e) => e['event'] == 'ticks-dropped'), isEmpty);
     });
 
+    test("a report rewritten after the writer's epoch moved, read twice "
+        'by a member still in the old one, is handed on once', () async {
+      // The lab client's pattern: seen straight after it is received, so
+      // delivered and read go out in one report.
+      final c = await alice.open('carol-phone');
+      await alice.send(c, 'one');
+      carol.incoming.listen((m) {
+        unawaited(
+          carol.markSeen(carol.keys.conversation(m.conversation), [
+            m.messageId!,
+          ]),
+        );
+      });
+      wire
+        ..loseNextPostAnswer = true
+        ..failPostsAfterLoss = true;
+      await carol.collect();
+      await settle(carol);
+      expect(carol.ticksWaiting, greaterThan(0));
+      wire.failPosts = false;
+      // Carol's epoch moves; Alice, not yet collecting, stays in the old one
+      // and so can read the copy the server kept from the lost answer.
+      await carol.refreshKeys(carol.keys.conversation(c.id));
+      expect(await carol.flushTicks(), isTrue);
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      await alice.collect();
+      expect([for (final t in ticks) t.status], [1, 2]);
+      expect(aliceLog.where((e) => e['event'] == 'duplicate'), hasLength(1));
+    });
+
     test('a held report is written again when the epoch moved', () async {
       final c = await alice.open('carol-phone');
       final id = await alice.send(c, 'before the refresh');
@@ -621,6 +652,9 @@ class _Wire extends http.BaseClient {
   bool loseNextPostAnswer = false;
   bool portalNextPost = false;
 
+  /// After [loseNextPostAnswer] fires, every POST fails (the link went).
+  bool failPostsAfterLoss = false;
+
   /// Reads of a commit (the identifier search) fail as a dead link's would.
   bool failCommitReads = false;
   Completer<void>? _hold;
@@ -661,6 +695,9 @@ class _Wire extends http.BaseClient {
     final r = await _inner.send(request);
     if (request.method == 'POST' && loseNextPostAnswer) {
       loseNextPostAnswer = false;
+      if (failPostsAfterLoss) {
+        failPosts = true;
+      }
       await r.stream.drain<void>();
       throw http.ClientException('answer lost', request.url);
     }

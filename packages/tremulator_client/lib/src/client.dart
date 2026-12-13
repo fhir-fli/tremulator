@@ -90,6 +90,7 @@ class Outgoing {
   Outgoing._({
     required this.conversation,
     required this.messageId,
+    required this.plain,
     required this.blob,
     required this.recipients,
   }) : uploadKey = sha256.convert(blob).toString();
@@ -99,6 +100,10 @@ class Outgoing {
 
   /// Its MIMI message id, which ticks will name.
   final Uint8List messageId;
+
+  /// The MIMI content before encryption, kept so the same message can be
+  /// encrypted again for a newer epoch under the same id.
+  final Uint8List plain;
 
   /// The encrypted message.
   final Uint8List blob;
@@ -306,13 +311,22 @@ class Client {
       message: plain,
       salt: content.salt,
     );
-    return Outgoing._(
-      conversation: conversation.id,
-      messageId: id,
-      blob: await conversation.encrypt(plain),
-      recipients: await _others(conversation),
-    );
+    return _seal(conversation, plain, id);
   }
+
+  /// Encrypts the MIMI content [plain], whose id is [id], for the members
+  /// now in [conversation].
+  Future<Outgoing> _seal(
+    Conversation conversation,
+    Uint8List plain,
+    Uint8List id,
+  ) async => Outgoing._(
+    conversation: conversation.id,
+    messageId: id,
+    plain: plain,
+    blob: await conversation.encrypt(plain),
+    recipients: await _others(conversation),
+  );
 
   void _queueTicks(Conversation c, List<PerMessageStatus> entries) {
     final k = conversationKey(c.id);
@@ -363,16 +377,25 @@ class Client {
         // A report already encrypted and tried goes again as the same blob,
         // so a send whose answer was lost leaves one copy; but only in the
         // epoch it was written for, since the others keep no older keys
-        // (openmls default max_past_epochs 0). A copy of the old blob the
-        // server did keep is unreadable to a member already past it, and
-        // read by one still in it, who then gets the same ticks twice and
-        // hands them on once (_content).
+        // (openmls default max_past_epochs 0).
         var ready = _readyReports[k];
         final epoch = await c.epoch();
         if (ready != null && ready.epoch != epoch) {
-          _readyReports.remove(k);
-          _pendingTicks[k]!.insertAll(0, ready.entries);
-          ready = null;
+          // The same report, the same bytes and so the same message id,
+          // encrypted again: a member who reads both the old copy and this
+          // one drops the second as a duplicate (_content), so a rewrite is
+          // never mistaken for a status changing back. Ticks queued since
+          // go in a report of their own.
+          ready = (
+            entries: ready.entries,
+            epoch: epoch,
+            outgoing: await _seal(
+              c,
+              ready.outgoing.plain,
+              ready.outgoing.messageId,
+            ),
+          );
+          _readyReports[k] = ready;
         }
         if (ready == null) {
           final entries = List.of(_pendingTicks[k]!);

@@ -201,7 +201,9 @@ message is our choice; neither draft says how a report travels.
   report gets no tick back.
 - A tick that meets an outage stays queued and goes when the link is back;
   a report whose answer was lost goes again as the same blob, unless the
-  epoch moved meanwhile, when it is written again. A phone that cannot
+  epoch moved meanwhile, when the same report (same bytes, same message
+  id) is encrypted again. A member who reads both copies drops the second
+  as a duplicate, so a rewrite is never taken for a status change. A phone that cannot
   encrypt to the conversation five times in a row (no other outcome
   between) drops its ticks there (logged `ticks-dropped`); a moment's
   failure, such as during a rejoin, is retried. Any other failure (a dead
@@ -211,9 +213,12 @@ message is our choice; neither draft says how a report travels.
   again; a change is, back as well as forward (status-02 section 3:
   "delivered, then read, then unread"). Ticks still waiting when the
   client closes are counted (`ticks-lost-at-close`). Delivered
-  ticks now wait for the collect's catch-up of every conversation; how
-  long that adds on a slow link is unmeasured (the next 24-hour run's
-  `tick_delivered_median_ms` measures it).
+  ticks from a collect wait for its catch-up of every conversation; how
+  long that adds on a slow link is unmeasured. The lab client marks each
+  message seen as it arrives, so its delivered ticks probably go with the
+  seen ones from `markSeen`'s flush, before the catch-up (not measured),
+  and the 24-hour run's `tick_delivered_median_ms` would not show that
+  wait.
 - Ticks are encrypted, but **the server can probably tell a tick from a
   message**: MLS padding is off (openmls default `padding_size` 0), a
   one-tick report is always the same length, and it goes just after the
@@ -233,9 +238,10 @@ message is our choice; neither draft says how a report travels.
   to 0, so no member keeps the old epoch's keys). Reproduction:
   `packages/tremulator_client/tool/epoch_loss_probe.dart` (exits 1 while
   the defect stands). Ticks written by a collect go after its catch-up,
-  which narrows the window for them only. Ticks from `markSeen`, from a
-  collect that goes round again, from an interrupted collect and from one
-  whose catch-up failed can still be written in the old epoch (in the
+  which narrows the window for them only. Ticks from `markSeen`, from the
+  retry timer, from a collect that goes round again, from an interrupted
+  collect and from one whose catch-up failed can still be written in the
+  old epoch (in the
   interrupted case the phone is behind by construction), and the writer
   then logs `ticks-sent` for ticks no one can read.
   Messages are not covered at all. The fix (keep a few past epochs,
