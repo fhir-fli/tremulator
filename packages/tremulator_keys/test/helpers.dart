@@ -26,6 +26,7 @@ String text(Received r) =>
 Future<(Conversation, Conversation)> pair(KeyStore alice, KeyStore bob) async {
   final a = await alice.start();
   final change = await a.add([await bob.makeKeyPackage()]);
+  await a.confirm();
   final b = await bob.join(change.welcome!);
   return (a, b);
 }

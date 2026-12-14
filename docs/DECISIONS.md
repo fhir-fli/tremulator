@@ -296,22 +296,53 @@ message is our choice; neither draft says how a report travels.
   in-flight commit as missing and rejoin needlessly, are untested. A
   phone at epoch 1 has nothing to rejoin from; there the others joined by
   welcome at epoch 1, so they are in step anyway.
-- **Found 2026-12-13 by the third review, older than these fixes, open:**
-  while a phone's own commit is held back (its offer failed, the link is
-  down), the other members keep writing in the epoch the server holds,
-  which this phone has already left. When its link returns, its collect
-  reads those messages before re-offering, cannot decrypt them, logs
-  `undecryptable` and deletes them. Reproduced in a test: Bob's message
-  sent during Dana's outage never reaches her, and Bob is told nothing.
-  The window is the whole outage, not a moment. The library applies
-  every change the moment it is made (openmls 3.3.0
-  `rust/src/api/engine.rs`: `self_update`, `add_members`,
-  `flexible_commit` and `commit_to_pending_proposals` all call
-  `merge_pending_commit` before returning), so a change cannot be held
-  until the server takes it. Closing this needs either keeping a past
-  epoch's keys for a while (openmls `max_past_epochs`, 0 now) or a
-  library change that holds a commit until the server accepts it; the
-  first is a security trade-off, Grey's to decide.
+- **Found 2026-12-13 by the third review, older than these fixes; fixed
+  the same day (held changes):** while a phone's own commit was held back
+  (its offer failed, the link down), the others kept writing in the epoch
+  the server holds, which this phone had already left; when its link
+  returned it could not decrypt those messages, logged `undecryptable`
+  and deleted them, and the sender was told nothing. Measured before the
+  fix: both tests below fail on main 17f649f4 (Dana reads nothing of what
+  Bob sent during her outage). The cause was ours, not the library's: we
+  made changes with the wrapper calls that apply them at once
+  (`self_update`, `add_members`), against RFC 9420 section 14, read
+  verbatim 2026-12-13: "The generation of Commit messages MUST NOT modify
+  a client's state, since the client doesn't know at that time whether
+  the changes implied by the Commit message will conflict with another
+  Commit or not. Similarly, the Welcome message corresponding to a Commit
+  MUST NOT be delivered to a new joiner until it's clear that the Commit
+  has been accepted." openmls_dart 3.3.0, the version we lock, already
+  offers the held form (`flexibleCommit` with
+  `FlexibleCommitOptions.keepPending`); this entry said earlier that only
+  a library change or past-epoch keys could close it, which was wrong.
+  Now every change (`Conversation.add`, `remove`, `refreshKeys`) is held:
+  the phone stays in its epoch, reads and writes there, and applies the
+  change (`Conversation.confirm`) only when the server takes it. Refused,
+  the catch-up applies whichever commit the server holds: a rival's
+  (which drops the held one, openmls `merge_staged_commit`), or its own
+  whose answer was lost (the library will not process its own commit, so
+  the client applies the held one and checks its tag against the
+  GroupInfo beside the server's copy). No past-epoch keys are kept, so
+  nothing changes for a stolen phone. Starting a conversation now offers
+  the commit first and sends the welcome only after the server took it;
+  if the offer fails the start fails and nothing is left. After a restart
+  the held change is still in the key store (tried: closed and reopened,
+  2026-12-13) but its bytes are not, so the first catch-up drops it
+  (`Conversation.discard`) unless the server holds it, in which case it
+  is applied. A rejoin cannot be held (the wrapper's external join
+  applies at once), so the rejoin keep, re-offer and `commit-missing`
+  above stay for rejoins only; a rival commit no longer makes a phone
+  rejoin. Tests: `packages/tremulator_client/test/epoch_test.dart`
+  ("the other's messages sent while the change is held…", "…after their
+  own change…", the two restart tests, the two start tests) and
+  `packages/tremulator_keys/test/conversation_test.dart`. The removal
+  script now has 19 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  run 2026-12-13); 18 fail at least one test. The one that does not:
+  a refresh that holds the lock only for its catch-up, not from making the
+  change to offering it. With held changes a send waits on the same offer
+  anyway (it re-offers a change still unanswered), so what that lock still
+  covers is the moment between making the change and recording it; kept,
+  untested.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.

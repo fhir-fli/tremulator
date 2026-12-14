@@ -241,8 +241,11 @@ class Client {
   String get device => mailbox.device;
 
   /// Starts a conversation with the phone named [peerName]: takes one of its
-  /// key packages, adds it, sends the welcome, and offers the commit. Returns
-  /// the conversation.
+  /// key packages, adds it, offers the commit, and once the server has taken
+  /// it applies it and sends the welcome (RFC 9420 section 14: the welcome
+  /// "MUST NOT be delivered to a new joiner until it's clear that the
+  /// Commit has been accepted"). Returns the conversation. All or nothing:
+  /// if the offer fails, the conversation is dropped and the error thrown.
   Future<Conversation> open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
@@ -254,9 +257,28 @@ class Client {
     }
     final conversation = await keys.start();
     final change = await conversation.add([kp]);
-    _conversations[conversationKey(conversation.id)] = conversation;
+    final k = conversationKey(conversation.id);
+    final bool accepted;
+    try {
+      accepted = await _offer(
+        conversation,
+        change,
+        epoch: await conversation.epoch() + BigInt.one,
+        to: [peer],
+      );
+      if (!accepted) {
+        // This phone never offered a commit for this new conversation
+        // before, so the one the server holds is not its own.
+        throw MailboxError('the server already holds a commit for $k');
+      }
+    } on Object {
+      // Nothing was sent to the peer, so nothing is left to finish.
+      _unoffered.remove(k);
+      await conversation.destroy();
+      rethrow;
+    }
+    _conversations[k] = conversation;
     await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);
-    final accepted = await _offer(conversation, change, to: [peer]);
     report({
       'event': 'opened',
       'conversation': conversationKey(conversation.id),
@@ -535,9 +557,13 @@ class Client {
     }
   }
 
-  /// Rotates this phone's keys in [conversation] and offers the commit. If
-  /// another phone's commit for the same epoch got there first, this phone
-  /// is out of step and rejoins at once.
+  /// Rotates this phone's keys in [conversation] and offers the commit. The
+  /// change is held until the server takes it (see [Change]): until then
+  /// this phone stays in the epoch the others are in, reads what they send
+  /// and writes so they can read it. If the offer fails it is kept and
+  /// offered again at the next catch-up. If another phone's commit for the
+  /// same epoch got there first, this phone applies that one instead and
+  /// drops its own.
   ///
   /// Catches up first, so a change of this phone's own that has not
   /// reached the server goes before this one (else the server would hold
@@ -551,7 +577,11 @@ class Client {
       _locked(conversationKey(conversation.id), () async {
         await _catchUpNow(conversation);
         final change = await conversation.refreshKeys();
-        final accepted = await _offer(conversation, change);
+        final accepted = await _offer(
+          conversation,
+          change,
+          epoch: await conversation.epoch() + BigInt.one,
+        );
         report({
           'event': 'refreshed-keys',
           'conversation': conversationKey(conversation.id),
@@ -781,9 +811,11 @@ class Client {
   /// The lock holder running or queued last, per conversation (hex).
   final Map<String, Future<void>> _catchingUp = {};
 
-  /// Commits this phone made and applied whose offer has not reached the
-  /// server, per conversation (hex), kept to offer again. In memory only:
-  /// after a restart the catch-up finds the gap instead (commit-missing).
+  /// Changes this phone made, held, whose offer has had no answer from the
+  /// server, per conversation (hex), kept to offer again; [epoch] is the one
+  /// the commit leads to. In memory only: after a restart the held change
+  /// is still in the key store but its bytes are not, and the first
+  /// catch-up drops it unless the server took it (see [_catchUpNow]).
   final Map<String, ({Change change, BigInt epoch})> _unoffered = {};
 
   /// Conversations (hex) given a full catch-up, with its self-check, since
@@ -794,8 +826,10 @@ class Client {
     final k = conversationKey(c.id);
     // A change of this phone's own whose offer failed goes again first, the
     // same bytes under the same epoch (a conditional create, so a copy that
-    // did land is not stored twice). Whether it or a rival holds the epoch
-    // now, the self-check below tells.
+    // did land is not stored twice). Taken or refused, the walk below
+    // finds which holds the epoch: this one (taken now, or earlier with the
+    // answer lost), which it applies, or a rival's, which applying drops
+    // this one.
     final unoffered = _unoffered[k];
     if (unoffered != null) {
       final accepted = await mailbox.sendCommit(
@@ -805,6 +839,7 @@ class Client {
         commit: unoffered.change.commit,
         groupInfo: unoffered.change.snapshot.groupInfo,
       );
+      // Taken or refused, the walk below applies it (see _applyOwn).
       _unoffered.remove(k);
       report({
         'event': 'commit-reoffered',
@@ -815,14 +850,15 @@ class Client {
     }
     // Self-check: the commit that produced this phone's current epoch
     // must carry the confirmation tag this phone holds. If not, this phone
-    // applied a commit the server never took (its own, rejected or never
-    // offered) and is out of step.
+    // applied a commit the server never took and is out of step. Its own
+    // changes are held until taken, so the one such commit is a rejoin's
+    // (the library applies an external join at once).
     final current = await c.epoch();
     if (current > BigInt.zero) {
       final mine = await mailbox.commitAfter(c.id, current - BigInt.one);
       if (mine == null) {
-        // The server holds no commit for this phone's epoch: its own
-        // change never reached it, and the offer is not in memory (a
+        // The server holds no commit for this phone's epoch: a rejoin's
+        // commit never reached it, and the offer is not in memory (a
         // restart). The others are behind it and can read nothing it
         // writes. Rejoin from the newest commit the server does hold.
         // Epoch 1 has none to rejoin from; there the others joined by
@@ -869,6 +905,13 @@ class Client {
       final epoch = await c.epoch();
       final next = await mailbox.commitAfter(c.id, epoch);
       if (next == null) {
+        if (!_checked.contains(k) && !_unoffered.containsKey(k)) {
+          // First catch-up since start: a change held before a restart,
+          // which the server does not hold, is dropped, so the next one
+          // can be made. Nobody has it: commits reach the others only
+          // through the server.
+          await c.discard();
+        }
         _checked.add(k);
         return applied;
       }
@@ -876,6 +919,13 @@ class Client {
         await c.receive(next.bytes);
         applied++;
       } on KeysError catch (err) {
+        // This phone's own held change, read back (the library will not
+        // process its own commit): apply it, if the tag beside the server's
+        // copy is the one it leads to. Does nothing if none is held.
+        if (await _applyOwn(c, next)) {
+          applied++;
+          continue;
+        }
         report({
           'event': 'out-of-step',
           'conversation': conversationKey(c.id),
@@ -916,6 +966,7 @@ class Client {
     final accepted = await _offer(
       c,
       Change(commit: rejoined.commit, snapshot: await c.snapshot()),
+      epoch: await c.epoch(),
     );
     report({
       'event': 'rejoined',
@@ -926,7 +977,8 @@ class Client {
     return 1;
   }
 
-  /// Offers [change], which this phone has already applied, to the server.
+  /// Offers [change], which leads to [epoch], to the server, and applies it
+  /// if the server takes it (a held change; a rejoin's is applied already).
   /// Kept until the server answers, so a failed offer goes again at the
   /// next catch-up (see [_catchUpNow]). Kept before anything that can
   /// fail on the link, the member lookup included: [to] defaults to the
@@ -934,10 +986,10 @@ class Client {
   Future<bool> _offer(
     Conversation c,
     Change change, {
+    required BigInt epoch,
     List<String>? to,
   }) async {
     final k = conversationKey(c.id);
-    final epoch = await c.epoch();
     _unoffered[k] = (change: change, epoch: epoch);
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
@@ -947,7 +999,33 @@ class Client {
       groupInfo: change.snapshot.groupInfo,
     );
     _unoffered.remove(k);
+    if (accepted) {
+      await c.confirm();
+    }
     return accepted;
+  }
+
+  /// Applies this phone's held change if [held], the server's commit for
+  /// the next epoch, is it: true if, once applied, this phone's tag is the
+  /// one in the GroupInfo beside [held]. False, with nothing changed, if no
+  /// change is held. If one is held and the tags differ the server's commit
+  /// is not this phone's, and the caller rejoins, which replaces the state.
+  Future<bool> _applyOwn(Conversation c, Envelope held) async {
+    if (held.extra.isEmpty) {
+      return false;
+    }
+    final Uint8List theirs;
+    try {
+      theirs = Snapshot(groupInfo: held.extra[0]).confirmationTag;
+    } on KeysError {
+      return false;
+    }
+    final before = await c.epoch();
+    await c.confirm();
+    if (await c.epoch() == before) {
+      return false;
+    }
+    return _sameBytes(await c.confirmationTag(), theirs);
   }
 
   /// A decrypted chat blob: MIMI content, its id worked out from the sender

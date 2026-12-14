@@ -17,7 +17,9 @@ import sys
 MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "rejoindirect", "removebeforereoffer", "nocatchupfirst",
              "lookupfirst", "nounofferedcheck", "noreoffer", "nomissing",
-             "notag", "nochecked", "nonewercheck", "noreseal"]
+             "notag", "nochecked", "nonewercheck", "noreseal",
+             "noconfirmoffer", "noapplyown",
+             "applyownnotag", "nodiscard", "openwelcomefirst"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -40,6 +42,7 @@ if m=='rejoindirect':
     rep('''    final accepted = await _offer(
       c,
       Change(commit: rejoined.commit, snapshot: await c.snapshot()),
+      epoch: await c.epoch(),
     );''','''    final accepted = await mailbox.sendCommit(
       to: await _others(c),
       conversation: c.id,
@@ -53,9 +56,8 @@ if m=='removebeforereoffer':
       _unoffered.remove(k);
       final accepted''')
 if m=='nocatchupfirst': rep('        await _catchUpNow(conversation);\n        final change','        final change')
-if m=='lookupfirst': rep('''        final accepted = await _offer(conversation, change);''','''        final accepted = await _offer(
-          conversation,
-          change,
+if m=='lookupfirst': rep('''          epoch: await conversation.epoch() + BigInt.one,
+        );''','''          epoch: await conversation.epoch() + BigInt.one,
           to: await _others(conversation),
         );''')
 if m=='nounofferedcheck': rep('          _unoffered.containsKey(k) ||\n','')
@@ -65,6 +67,22 @@ if m=='notag': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmati
 if m=='nochecked': rep('      if (!_checked.contains(k) ||','      if (')
 if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
+if m=='noconfirmoffer': rep('''    _unoffered.remove(k);
+    if (accepted) {
+      await c.confirm();
+    }
+    return accepted;''','''    _unoffered.remove(k);
+    return accepted;''')
+if m=='noapplyown': rep('        if (await _applyOwn(c, next)) {','        if (false) {')
+if m=='applyownnotag': rep('    return _sameBytes(await c.confirmationTag(), theirs);','    return theirs.isNotEmpty;')
+if m=='nodiscard': rep('          await c.discard();\n','')
+if m=='openwelcomefirst':
+    rep('''    final conversation = await keys.start();
+    final change = await conversation.add([kp]);''','''    final conversation = await keys.start();
+    final change = await conversation.add([kp]);
+    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''')
+    rep('''    _conversations[k] = conversation;
+    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''','''    _conversations[k] = conversation;''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 
