@@ -25,7 +25,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "applyownnotag", "nodiscard", "openwelcomefirst",
              "nodrainwalk", "nodrainoffer", "nowelcomeretry",
              "notakenskip", "notakenremove", "nodrainpages",
-             "nodeferapply", "nodrainzero", "nopagedoubling", "nopagerefresh"]
+             "nodeferapply", "nodrainzero", "nopagedoubling", "nopagerefresh",
+             "shortpageend", "nocrowded", "nocrowdedrepeat",
+             "nocrowdedorder"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -107,9 +109,33 @@ if m=='notakenskip': rep('''        if (!_taken.add(e.id)) {
           continue;
         }''','''        _taken.add(e.id);''')
 if m=='notakenremove': rep('          _taken.remove(e.id);\n','')
-if m=='nodrainpages': rep('''      if (got.length < count) {
+if m=='nodrainpages': rep('''      if (!page.more) {
         break;
-      }''','''      break;''')
+      }
+      if (fresh.isEmpty) {''','''      break;
+      if (fresh.isEmpty) {''')
+if m=='shortpageend': rep('''      if (!page.more) {
+        break;
+      }
+      if (fresh.isEmpty) {''','''      if (got.length < count) {
+        break;
+      }
+      if (fresh.isEmpty) {''')
+if m=='nocrowded': rep('''        await _readCrowded(since!, seen, waiting);
+''','''        since!;
+''')
+if m=='nocrowdedrepeat': rep('''    } while (found);''','''    } while (false);''')
+if m=='nocrowdedorder':
+    rep('''        if (seen.add(e.id)) {
+          found = true;''','''        if (seen.add(e.id)) {
+          waiting.add(e);
+          found = true;''')
+    rep('''    waiting
+      ..removeWhere((e) {
+        final stored = e.stored;
+        return stored != null && _millisecond(stored) == ms;
+      })
+      ..addAll(pass);''','')
 if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();
@@ -120,13 +146,11 @@ if m=='nodeferapply': rep('''      try {
 if m=='nodrainzero': rep('''    if (epoch == BigInt.zero) {
       // A conversation being started''','''    if (false) {
       // A conversation being started''')
-if m=='nopagedoubling': rep('''        count *= 2;
-        continue;''','''        continue;''')
+if m=='nopagedoubling': rep('''          count *= 2;
+          continue;''','''          continue;''')
 if m=='nopagerefresh': rep('''      if (fresh.isEmpty) {
-        count *= 2;
-        continue;
-      }
-      since = got.last.stored;''','''      since = got.last.stored;''')
+        if (got.length == count) {''','''      if (false) {
+        if (got.length == count) {''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

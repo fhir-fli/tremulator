@@ -341,9 +341,18 @@ message is our choice; neither draft says how a report travels.
   another conversation's drain, or one that timed out here and landed
   late) shifted the next page past an unread blob (third review: two
   lost; counting acknowledgements did not close it, fourth review: one
-  that timed out is invisible to the count). A full page with nothing new
-  means more than a page share one millisecond; the next read asks for
-  twice as many. A drain at epoch 0 (a start) reads nothing. If that read
+  that timed out is invisible to the count). The end is the server's last page
+  (no `next` link), not a short page: fhirant returns at most 500 however
+  many are asked for, and ending on a short page lost the rest (fifth
+  review: 10 of 510). A full page with nothing new means more than a page
+  share one millisecond; the next read asks for twice as many. Past what
+  the server returns (more than 500 in one millisecond, which fhir_db
+  makes when the server's clock is behind its last stamp: it stamps each
+  write 1 µs after the last), that millisecond is read by position, again
+  until a read finds nothing new, and taken in the last read's order (a
+  blob appended out of order was refused as too old). Not caught: an
+  acknowledgement landing during that last read, which needs both at once.
+  A drain at epoch 0 (a start) reads nothing. If that read
   fails after the server took
   the phone's change, the change stays held and the next catch-up applies
   it (`apply-deferred`); the caller is not told it failed. Starting a conversation now offers

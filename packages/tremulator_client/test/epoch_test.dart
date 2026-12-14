@@ -491,6 +491,95 @@ void main() {
       expect(events(log, 'undecryptable'), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 60)));
 
+    test('more blobs in one millisecond than the server returns in a page '
+        'are all read', () async {
+      final log = <Map<String, Object?>>[];
+      final ellaWire = Wire();
+      final mb = SameInstantMailbox(
+        base: server.base,
+        client: ellaWire,
+        cap: 4,
+      );
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        report: log.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 3,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 11; i++) {
+        await bob.send(bobsView, 'held $i');
+      }
+      ellaWire.failPosts = false;
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.send(c, 'first thing');
+      expect(
+        [for (final m in got) m.text],
+        [
+          for (var i = 0; i < 11; i++) 'held $i',
+        ],
+      );
+      expect(events(log, 'undecryptable'), isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('an acknowledgement while a crowded millisecond is read by position '
+        'does not make the drain skip a message', () async {
+      final log = <Map<String, Object?>>[];
+      final ellaWire = Wire();
+      final mb = SameInstantMailbox(
+        base: server.base,
+        client: ellaWire,
+        cap: 4,
+      );
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        report: log.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 3,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      final other = await bob.open('ella-phone');
+      await ella.collect();
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 3; i++) {
+        await bob.send(other, 'other $i');
+      }
+      for (var i = 0; i < 8; i++) {
+        await bob.send(bobsView, 'held $i');
+      }
+      ellaWire.failPosts = false;
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      // A collect beside the drain acknowledges the two oldest, already
+      // read, just as the drain starts reading by position.
+      mb.beforeOffsetRead = () async {
+        for (final e in await mb.collect(count: 2)) {
+          await mb.acknowledge(e.id);
+        }
+      };
+      await ella.send(c, 'first thing');
+      expect(mb.beforeOffsetRead, isNull, reason: 'a read by position ran');
+      expect(
+        [
+          for (final m in got)
+            if (m.text.startsWith('held')) m.text,
+        ],
+        [for (var i = 0; i < 8; i++) 'held $i'],
+      );
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
     test("an acknowledgement between a drain's pages does not make it skip "
         'a message', () async {
       final log = <Map<String, Object?>>[];
@@ -953,35 +1042,75 @@ class GapMailbox extends Mailbox {
   Future<void> Function(List<Envelope> firstPage)? between;
 
   @override
-  Future<List<Envelope>> collect({int count = 100, String? since}) async {
+  Future<({List<Envelope> envelopes, bool more})> collectPage({
+    int count = 100,
+    String? since,
+    int offset = 0,
+  }) async {
     if (since != null && between != null && pages.isNotEmpty) {
       final b = between!;
       between = null;
       await b(pages.last);
     }
-    final got = await super.collect(count: count, since: since);
-    pages.add(got);
+    final got = await super.collectPage(
+      count: count,
+      since: since,
+      offset: offset,
+    );
+    pages.add(got.envelopes);
     return got;
   }
 }
 
-/// A mailbox on which every blob reads as written in the same millisecond:
-/// a read from any stored time starts again from the first (what a server
-/// keeping milliseconds does when more than a page arrive in one).
+/// A mailbox on which every blob reads as stored in one millisecond, the
+/// first one's, and that returns at most [cap] a page, as fhirant caps
+/// `_count` (500): what a server whose clock went back stores (fhir_db
+/// stamps each write 1 µs after its last).
 class SameInstantMailbox extends Mailbox {
-  SameInstantMailbox({required super.base, super.client});
+  SameInstantMailbox({required super.base, super.client, this.cap = 1000});
 
+  final int cap;
   String? _first;
 
+  /// Run once, just before the first read by position (`_offset`).
+  Future<void> Function()? beforeOffsetRead;
+
   @override
-  Future<List<Envelope>> collect({int count = 100, String? since}) async {
-    final got = await super.collect(
-      count: count,
-      since: since == null ? null : _first,
-    );
-    if (since == null && got.isNotEmpty) {
-      _first = got.first.stored;
+  Future<({List<Envelope> envelopes, bool more})> collectPage({
+    int count = 100,
+    String? since,
+    int offset = 0,
+  }) async {
+    if (since != null &&
+        _first != null &&
+        DateTime.parse(since).millisecondsSinceEpoch >
+            DateTime.parse(_first!).millisecondsSinceEpoch) {
+      return (envelopes: const <Envelope>[], more: false);
     }
-    return got;
+    if (offset > 0 && beforeOffsetRead != null) {
+      final b = beforeOffsetRead!;
+      beforeOffsetRead = null;
+      await b();
+    }
+    final got = await super.collectPage(
+      count: count < cap ? count : cap,
+      offset: offset,
+    );
+    _first ??= got.envelopes.firstOrNull?.stored;
+    return (
+      envelopes: [
+        for (final e in got.envelopes)
+          Envelope(
+            id: e.id,
+            label: e.label,
+            bytes: e.bytes,
+            extra: e.extra,
+            from: e.from,
+            sent: e.sent,
+            stored: _first,
+          ),
+      ],
+      more: got.more,
+    );
   }
 }

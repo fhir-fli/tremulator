@@ -68,25 +68,34 @@ void main() {
         bytes: mls(2, 'm$i'),
       );
     }
-    final first = await bob.collect(count: 3);
-    expect([for (final e in first) body(e.bytes)], ['m0', 'm1', 'm2']);
-    expect(first.last.stored, isNotNull);
-    // A collect elsewhere on the phone acknowledges two already read.
-    await bob.acknowledge(first[0].id);
-    await bob.acknowledge(first[1].id);
-    final next = await bob.collect(count: 3, since: first.last.stored);
-    final seen = {for (final e in first) e.id};
+    final first = await bob.collectPage(count: 3);
     expect(
-      [
-        for (final e in next)
-          if (!seen.contains(e.id)) body(e.bytes),
-      ],
-      ['m3', 'm4'],
-      reason:
-          'the page starts at the last one read (m2, read again), '
-          'whatever was deleted before it',
+      [for (final e in first.envelopes) body(e.bytes)],
+      ['m0', 'm1', 'm2'],
     );
-    expect(body(next.first.bytes), 'm2');
+    expect(first.more, isTrue, reason: 'four more wait');
+    // A collect elsewhere on the phone acknowledges one already read.
+    await bob.acknowledge(first.envelopes[0].id);
+    final next = await bob.collectPage(
+      count: 3,
+      since: first.envelopes.last.stored,
+    );
+    expect(
+      [for (final e in next.envelopes) body(e.bytes)],
+      ['m2', 'm3', 'm4'],
+      reason:
+          'the page starts at the last one read, read again, whatever '
+          'was deleted before it (from the start it would be m1, m2, m3)',
+    );
+    final last = await bob.collectPage(
+      count: 3,
+      since: next.envelopes.last.stored,
+    );
+    expect([for (final e in last.envelopes) body(e.bytes)], ['m4', 'm5', 'm6']);
+    expect(last.more, isFalse, reason: 'nothing after m6');
+    final all = await bob.collectPage(count: 600);
+    expect(all.envelopes, hasLength(6));
+    expect(all.more, isFalse);
   });
 
   test('a send repeated with its upload key leaves one copy', () async {

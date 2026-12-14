@@ -1053,6 +1053,76 @@ class Client {
     return accepted;
   }
 
+  /// Reads every blob the server stored in [at]'s millisecond, for more
+  /// than a server page holds (fhir_db stamps writes 1 µs apart while the
+  /// server's clock is behind its last stamp, so a time cannot move on
+  /// past them). Only by position: an acknowledgement made meanwhile can
+  /// shift one past a read, so it reads again until a read finds nothing
+  /// new (a blob read only in a later pass, appended, came out of order and
+  /// was refused as too old, so [waiting] takes that millisecond in the
+  /// last read's order); one landing during that last read is not caught
+  /// (D9).
+  Future<void> _readCrowded(
+    String at,
+    Set<String> seen,
+    List<Envelope> waiting,
+  ) async {
+    final ms = _millisecond(at);
+    List<Envelope> pass;
+    var found = true;
+    do {
+      pass = await _crowded(at, ms);
+      found = false;
+      for (final e in pass) {
+        if (seen.add(e.id)) {
+          found = true;
+        }
+      }
+    } while (found);
+    waiting
+      ..removeWhere((e) {
+        final stored = e.stored;
+        return stored != null && _millisecond(stored) == ms;
+      })
+      ..addAll(pass);
+  }
+
+  /// One read, by position, of the blobs stored in millisecond [ms], from
+  /// [at] on, in the server's order.
+  Future<List<Envelope>> _crowded(String at, int ms) async {
+    final pass = <Envelope>[];
+    var offset = 0;
+    while (true) {
+      final page = await mailbox.collectPage(
+        count: drainPage,
+        since: at,
+        offset: offset,
+      );
+      for (final e in page.envelopes) {
+        final stored = e.stored;
+        if (stored == null || _millisecond(stored) != ms) {
+          return pass;
+        }
+        pass.add(e);
+      }
+      if (!page.more) {
+        return pass;
+      }
+      offset += page.envelopes.length;
+    }
+  }
+
+  static int _millisecond(String instant) =>
+      DateTime.parse(instant).millisecondsSinceEpoch;
+
+  /// The first instant after [instant]'s millisecond; the server keeps
+  /// milliseconds, so `ge` it leaves that whole millisecond out.
+  static String _nextMillisecond(String instant) =>
+      DateTime.fromMillisecondsSinceEpoch(
+        _millisecond(instant) + 1,
+        isUtc: true,
+      ).toIso8601String();
+
   /// Hands on every message waiting on the server for this phone in [c]'s
   /// current epoch, before the phone moves on to the next: once it has
   /// moved they are unreadable (openmls keeps no past epoch's keys,
@@ -1074,25 +1144,35 @@ class Client {
     // from the last one's time, not its position, so an acknowledgement
     // this phone makes meanwhile (a collect, another conversation's drain,
     // one that timed out here and lands late) cannot shift a page past a
-    // blob not yet read (third and fourth reviews). A page holding nothing
-    // new while full means more than a page share one millisecond: ask
-    // for more at once.
+    // blob not yet read (third and fourth reviews). The end is the server's
+    // last page (no `next` link), not a short one: fhirant returns at most
+    // 500 whatever is asked (fifth review). A full page holding nothing new
+    // means more than a page share one millisecond: ask for twice as many,
+    // and past what the server returns, read that millisecond by position
+    // ([_crowded]).
     final waiting = <Envelope>[];
     final seen = <String>{};
     String? since;
     var count = drainPage;
     while (true) {
-      final got = await mailbox.collect(count: count, since: since);
+      final page = await mailbox.collectPage(count: count, since: since);
+      final got = page.envelopes;
       final fresh = [
         for (final e in got)
           if (seen.add(e.id)) e,
       ];
       waiting.addAll(fresh);
-      if (got.length < count) {
+      if (!page.more) {
         break;
       }
       if (fresh.isEmpty) {
-        count *= 2;
+        if (got.length == count) {
+          count *= 2;
+          continue;
+        }
+        await _readCrowded(since!, seen, waiting);
+        since = _nextMillisecond(since);
+        count = drainPage;
         continue;
       }
       since = got.last.stored;
