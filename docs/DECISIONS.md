@@ -361,7 +361,13 @@ message is our choice; neither draft says how a report travels.
   millisecond; measured there, fhirant reports microseconds and the
   stamps rise in write order). Sixth review: 5 of 5 runs lost messages
   read in the server's order; seventh: a collect that sorted one page of
-  100 at a time lost 20 of 120.
+  100 at a time handed 100 of 120, and the next collect refused most of
+  the rest as too old (20 in one run, 18 in another). A collect now
+  hands nothing on until every page is read: one failed read of a large
+  backlog (more than one page, 200) means the whole collect is tried
+  again after `collectRetry`, nothing lost (eighth review: 0 handed, then
+  120 of 120 on the retry); how often that costs time on a real link is
+  unmeasured.
   A drain at epoch 0 (a start) reads nothing. If that read
   fails after the server took
   the phone's change, the change stays held and the next catch-up applies

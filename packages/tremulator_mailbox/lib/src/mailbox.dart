@@ -268,8 +268,10 @@ class Mailbox {
     return c is Communication ? _envelope(c) : null;
   }
 
-  /// Everything addressed to this phone that is not a commit, oldest first,
-  /// at most [count] of them. Call [acknowledge] on each once it is safely
+  /// Everything addressed to this phone that is not a commit, at most
+  /// [count] of them, by stored millisecond (fhirant lists blobs within one
+  /// millisecond by id, so not oldest first there: order by
+  /// [Envelope.stored]). Call [acknowledge] on each once it is safely
   /// stored. One page of [collectPage].
   Future<List<Envelope>> collect({int count = 100}) async =>
       (await collectPage(count: count)).envelopes;
