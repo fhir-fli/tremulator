@@ -25,7 +25,7 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "applyownnotag", "nodiscard", "openwelcomefirst",
              "nodrainwalk", "nodrainoffer", "nowelcomeretry",
              "notakenskip", "notakenremove", "nodrainpages",
-             "nodeferapply", "nodrainzero", "noackrecheck"]
+             "nodeferapply", "nodrainzero", "nopagedoubling", "nopagerefresh"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -107,7 +107,7 @@ if m=='notakenskip': rep('''        if (!_taken.add(e.id)) {
           continue;
         }''','''        _taken.add(e.id);''')
 if m=='notakenremove': rep('          _taken.remove(e.id);\n','')
-if m=='nodrainpages': rep('''      if (got.length < drainPage) {
+if m=='nodrainpages': rep('''      if (got.length < count) {
         break;
       }''','''      break;''')
 if m=='nodeferapply': rep('''      try {
@@ -120,7 +120,13 @@ if m=='nodeferapply': rep('''      try {
 if m=='nodrainzero': rep('''    if (epoch == BigInt.zero) {
       // A conversation being started''','''    if (false) {
       // A conversation being started''')
-if m=='noackrecheck': rep('''      if (pages == 1 || (calm && mailbox.acknowledgementsStarted == started)) {''','''      if (true) {''')
+if m=='nopagedoubling': rep('''        count *= 2;
+        continue;''','''        continue;''')
+if m=='nopagerefresh': rep('''      if (fresh.isEmpty) {
+        count *= 2;
+        continue;
+      }
+      since = got.last.stored;''','''      since = got.last.stored;''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

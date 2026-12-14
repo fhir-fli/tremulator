@@ -269,16 +269,25 @@ class Mailbox {
   }
 
   /// Everything addressed to this phone that is not a commit, oldest first,
-  /// [count] of them from position [offset]. Call [acknowledge] on each
-  /// once it is safely stored.
-  Future<List<Envelope>> collect({int count = 100, int offset = 0}) async {
+  /// at most [count] of them, and with [since] only those the server wrote
+  /// at or after that instant (`_lastUpdated=ge`). Call [acknowledge] on
+  /// each once it is safely stored.
+  ///
+  /// A reader wanting more than one page passes the last one's
+  /// [Envelope.stored] as [since], and drops the ids it already has: the
+  /// next page starts from a time, not a position, so a blob deleted
+  /// meanwhile cannot shift it past one not yet read (third review of the
+  /// drain: paging by `_offset`, two were lost). fhirant reports
+  /// microseconds and keeps milliseconds; measured 2026-12-13, its `ge`
+  /// with the reported value still returns the blob it came from.
+  Future<List<Envelope>> collect({int count = 100, String? since}) async {
     final bundle = await _search('Communication', {
       'recipient': 'Device/$device',
       'status': 'in-progress',
       'category': _collectable,
       '_sort': '_lastUpdated',
       '_count': '$count',
-      if (offset > 0) '_offset': '$offset',
+      if (since != null) '_lastUpdated': 'ge$since',
     });
     return [
       for (final e in bundle.entry ?? const <BundleEntry>[])
@@ -288,25 +297,6 @@ class Mailbox {
 
   /// Deletes a collected blob so the server keeps nothing (D8).
   Future<void> acknowledge(String id) async {
-    acknowledgementsStarted++;
-    try {
-      await _acknowledge(id);
-    } finally {
-      acknowledgementsDone++;
-    }
-  }
-
-  /// Acknowledgements this mailbox has begun, and those that have ended
-  /// (answered or failed). A reader paging by position compares them before
-  /// and after: one that ran between its pages deleted a blob it may
-  /// already have passed, and shifted the next page past one it has not
-  /// read.
-  int acknowledgementsStarted = 0;
-
-  /// See [acknowledgementsStarted].
-  int acknowledgementsDone = 0;
-
-  Future<void> _acknowledge(String id) async {
     final r = await _send(
       FhirDeleteRequest(
         base: base,
@@ -424,6 +414,7 @@ class Mailbox {
       extra: payloads.length > 1 ? payloads.sublist(1) : const <Uint8List>[],
       from: c.sender?.reference?.valueString?.replaceFirst('Device/', ''),
       sent: c.sent?.valueString,
+      stored: c.meta?.lastUpdated?.valueString,
     );
   }
 

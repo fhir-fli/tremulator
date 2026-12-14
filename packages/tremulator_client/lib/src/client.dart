@@ -1070,33 +1070,38 @@ class Client {
     }
     // Every page first, then the handling: what is skipped stays on the
     // server and would fill the first page (found in review: 100 waiting in
-    // another conversation hid the one that mattered), and acknowledging
-    // between pages would shift the offsets.
-    // A page is read by position, so an acknowledgement this phone makes
-    // meanwhile (a collect, or another conversation's drain) shifts the
-    // next page past a blob not yet read (found in review: held 2 and 3
-    // skipped, then unreadable). Read again from the start until no
-    // acknowledgement ran during the reading.
-    List<Envelope> waiting;
+    // another conversation hid the one that mattered). Each page starts
+    // from the last one's time, not its position, so an acknowledgement
+    // this phone makes meanwhile (a collect, another conversation's drain,
+    // one that timed out here and lands late) cannot shift a page past a
+    // blob not yet read (third and fourth reviews). A page holding nothing
+    // new while full means more than a page share one millisecond: ask
+    // for more at once.
+    final waiting = <Envelope>[];
+    final seen = <String>{};
+    String? since;
+    var count = drainPage;
     while (true) {
-      final started = mailbox.acknowledgementsStarted;
-      final calm = started == mailbox.acknowledgementsDone;
-      waiting = [];
-      var pages = 0;
-      while (true) {
-        final got = await mailbox.collect(
-          count: drainPage,
-          offset: waiting.length,
-        );
-        pages++;
-        waiting.addAll(got);
-        if (got.length < drainPage) {
-          break;
-        }
-      }
-      if (pages == 1 || (calm && mailbox.acknowledgementsStarted == started)) {
+      final got = await mailbox.collect(count: count, since: since);
+      final fresh = [
+        for (final e in got)
+          if (seen.add(e.id)) e,
+      ];
+      waiting.addAll(fresh);
+      if (got.length < count) {
         break;
       }
+      if (fresh.isEmpty) {
+        count *= 2;
+        continue;
+      }
+      since = got.last.stored;
+      if (since == null) {
+        throw const MailboxError(
+          'a collected blob has no stored time to page from',
+        );
+      }
+      count = drainPage;
     }
     for (final e in waiting) {
       if (e.label != Label.message && e.label != Label.call) {

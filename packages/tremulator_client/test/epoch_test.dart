@@ -458,6 +458,39 @@ void main() {
       expect(events(bobLog, 'joined'), hasLength(1));
     });
 
+    test('more than a page written in one millisecond are all read', () async {
+      final log = <Map<String, Object?>>[];
+      final ellaWire = Wire();
+      final mb = SameInstantMailbox(base: server.base, client: ellaWire);
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        report: log.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 3,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 8; i++) {
+        await bob.send(bobsView, 'held $i');
+      }
+      ellaWire.failPosts = false;
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.send(c, 'first thing');
+      expect(
+        [for (final m in got) m.text],
+        [
+          for (var i = 0; i < 8; i++) 'held $i',
+        ],
+      );
+      expect(events(log, 'undecryptable'), isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
     test("an acknowledgement between a drain's pages does not make it skip "
         'a message', () async {
       final log = <Map<String, Object?>>[];
@@ -920,14 +953,35 @@ class GapMailbox extends Mailbox {
   Future<void> Function(List<Envelope> firstPage)? between;
 
   @override
-  Future<List<Envelope>> collect({int count = 100, int offset = 0}) async {
-    if (offset > 0 && between != null && pages.isNotEmpty) {
+  Future<List<Envelope>> collect({int count = 100, String? since}) async {
+    if (since != null && between != null && pages.isNotEmpty) {
       final b = between!;
       between = null;
       await b(pages.last);
     }
-    final got = await super.collect(count: count, offset: offset);
+    final got = await super.collect(count: count, since: since);
     pages.add(got);
+    return got;
+  }
+}
+
+/// A mailbox on which every blob reads as written in the same millisecond:
+/// a read from any stored time starts again from the first (what a server
+/// keeping milliseconds does when more than a page arrive in one).
+class SameInstantMailbox extends Mailbox {
+  SameInstantMailbox({required super.base, super.client});
+
+  String? _first;
+
+  @override
+  Future<List<Envelope>> collect({int count = 100, String? since}) async {
+    final got = await super.collect(
+      count: count,
+      since: since == null ? null : _first,
+    );
+    if (since == null && got.isNotEmpty) {
+      _first = got.first.stored;
+    }
     return got;
   }
 }

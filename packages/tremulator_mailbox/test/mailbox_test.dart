@@ -59,6 +59,36 @@ void main() {
     again.close();
   });
 
+  test('a read from a stored time takes up after the last blob read, and '
+      'blobs deleted before it do not move it', () async {
+    for (var i = 0; i < 7; i++) {
+      await alice.send(
+        to: bob.device,
+        label: Label.message,
+        bytes: mls(2, 'm$i'),
+      );
+    }
+    final first = await bob.collect(count: 3);
+    expect([for (final e in first) body(e.bytes)], ['m0', 'm1', 'm2']);
+    expect(first.last.stored, isNotNull);
+    // A collect elsewhere on the phone acknowledges two already read.
+    await bob.acknowledge(first[0].id);
+    await bob.acknowledge(first[1].id);
+    final next = await bob.collect(count: 3, since: first.last.stored);
+    final seen = {for (final e in first) e.id};
+    expect(
+      [
+        for (final e in next)
+          if (!seen.contains(e.id)) body(e.bytes),
+      ],
+      ['m3', 'm4'],
+      reason:
+          'the page starts at the last one read (m2, read again), '
+          'whatever was deleted before it',
+    );
+    expect(body(next.first.bytes), 'm2');
+  });
+
   test('a send repeated with its upload key leaves one copy', () async {
     final first = await alice.send(
       to: bob.device,
