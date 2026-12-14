@@ -3,7 +3,7 @@
 Docker lab, across the network profiles of docs/SUCCESS.md.
 
     python3 lab/gate2/run.py --label run1 [--profiles P1,P2] [--messages 20]
-                             [--interval-ms 1000] [--skip-build]
+                             [--interval-ms 1000] [--spread-ms 0] [--skip-build]
 
 Per profile: a fresh server store, a packet capture on the server, Bob
 listening, Alice opening a conversation and sending N messages with a canary
@@ -51,6 +51,9 @@ label = argval("--label", time.strftime("run-%Y%m%d-%H%M"))
 profiles = argval("--profiles", "P1,P2,P3,P4,P5,P0").split(",")
 messages = int(argval("--messages", "20"))
 interval_ms = int(argval("--interval-ms", "1000"))
+# Each send goes up to this much after its slot, at random (the client's
+# --spread-ms): text24a's sends locked to one point of P4's 90 s cycle.
+spread_ms = int(argval("--spread-ms", "0"))
 outroot = os.path.join(HERE, "results", label)
 os.makedirs(outroot, exist_ok=True)
 summary = open(os.path.join(HERE, "results", f"{label}.jsonl"), "a")
@@ -109,7 +112,7 @@ def run_profile(name, rate, rtt, loss, internal, dead=False):
     url = f"http://{ip_of(srv)}:{port}"
     d = f"/out/{name}"
     canary = "canary-" + secrets.token_hex(6)
-    listen_s = 45 if dead else max(60, int(messages * interval_ms / 1000) + 90)
+    listen_s = 45 if dead else max(60, int(messages * interval_ms / 1000 + spread_ms / 1000) + 90)
     # Alice stays after her last send for the ticks on it (D9): longer than
     # one P4 cycle (30 s up, 60 s down) plus Bob's collect. It was 20 s
     # before ticks existed.
@@ -125,7 +128,7 @@ def run_profile(name, rate, rtt, loss, internal, dead=False):
     t0 = time.time()
     r = dx(alice, "sh", "-c",
            f"/client/bin/tremulator_client --server {url} --name alice --state /state "
-           f"--out {d}/alice.jsonl --peer bob --send {messages} --interval-ms {interval_ms} "
+           f"--out {d}/alice.jsonl --peer bob --send {messages} --interval-ms {interval_ms} --spread-ms {spread_ms} "
            f"--listen-s {alice_listen_s} --timeout-s 60 --canary {canary} > {d}/alice.stdout 2>&1",
            timeout=listen_s + 600)
     alice_s = round(time.time() - t0, 1)
@@ -162,7 +165,8 @@ def run_profile(name, rate, rtt, loss, internal, dead=False):
 if __name__ == "__main__":
     if "--skip-build" not in sys.argv:
         build()
-    log({"event": "start", "profiles": profiles, "messages": messages, "interval_ms": interval_ms})
+    log({"event": "start", "profiles": profiles, "messages": messages, "interval_ms": interval_ms,
+         "spread_ms": spread_ms})
     try:
         setup_all()
         for name in profiles:

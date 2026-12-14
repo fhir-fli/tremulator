@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:args/args.dart';
 import 'package:tremulator_client/src/content.dart' show hexOf;
@@ -30,6 +31,11 @@ Future<void> main(List<String> argv) async {
     ..addOption('peer', help: 'open a conversation with this device name')
     ..addOption('send', defaultsTo: '0', help: 'messages to send to --peer')
     ..addOption('interval-ms', defaultsTo: '1000', help: 'between sends')
+    ..addOption(
+      'spread-ms',
+      defaultsTo: '0',
+      help: 'each send due up to this much after its slot, at random',
+    )
     ..addOption('listen-s', defaultsTo: '0', help: 'stay and collect for N s')
     ..addOption(
       'until-file',
@@ -134,10 +140,18 @@ Future<void> main(List<String> argv) async {
     // Each send is due at a fixed time from the first, whatever the ones
     // before it cost. text24a waited a full gap after each send finished,
     // and a send into a P4 outage took 60 s more: 243 of 288 went out
-    // before the harness stopped Alice at its time limit.
+    // before the harness stopped Alice at its time limit. With --spread-ms
+    // each is due a random amount after its slot, so sends do not all fall
+    // at the same point of a repeating outage: text24a's 361 s spacing was
+    // four P4 cycles, and after one send hit an outage every later one did.
     final start = DateTime.now();
+    final spread = int.parse(args['spread-ms'] as String);
+    final random = Random();
     Future<void> untilDue(int next) async {
-      final wait = start.add(gap * next).difference(DateTime.now());
+      final offset = Duration(
+        milliseconds: spread > 0 ? random.nextInt(spread) : 0,
+      );
+      final wait = start.add(gap * next + offset).difference(DateTime.now());
       if (wait > Duration.zero) {
         await Future<void>.delayed(wait);
       }
@@ -150,8 +164,10 @@ Future<void> main(List<String> argv) async {
         'sent': sentAt,
         if (canary != null) 'canary': '$canary-$i',
       };
-      // Encrypted once; every attempt sends the same blob, so a retry after
-      // a lost answer leaves one copy (text24a sent seq 1 twice).
+      // Encrypted once; every attempt sends the same blob, so a retry and
+      // an abandoned first request that lands later leave one copy
+      // (text24a, before this: 195 of 243 shown twice; the server log shows
+      // the timed-out first request arriving about 8 s after its retry).
       final Outgoing o;
       try {
         o = await client.prepare(c, jsonEncode(body));
