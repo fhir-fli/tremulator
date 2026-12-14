@@ -268,15 +268,17 @@ class Mailbox {
     return c is Communication ? _envelope(c) : null;
   }
 
-  /// Everything addressed to this phone that is not a commit, oldest first.
-  /// Call [acknowledge] on each once it is safely stored.
-  Future<List<Envelope>> collect({int count = 100}) async {
+  /// Everything addressed to this phone that is not a commit, oldest first,
+  /// [count] of them from position [offset]. Call [acknowledge] on each
+  /// once it is safely stored.
+  Future<List<Envelope>> collect({int count = 100, int offset = 0}) async {
     final bundle = await _search('Communication', {
       'recipient': 'Device/$device',
       'status': 'in-progress',
       'category': _collectable,
       '_sort': '_lastUpdated',
       '_count': '$count',
+      if (offset > 0) '_offset': '$offset',
     });
     return [
       for (final e in bundle.entry ?? const <BundleEntry>[])

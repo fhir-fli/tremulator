@@ -62,6 +62,9 @@ class Wire extends http.BaseClient {
 
   Completer<void>? _commitReadHold;
 
+  /// The next this many collect reads fail as a dead link's would.
+  int failCollectReads = 0;
+
   Completer<void>? _collectAnswerHold;
 
   /// Collect reads whose answer is held by [holdNextCollectAnswer].
@@ -180,6 +183,10 @@ class Wire extends http.BaseClient {
         headers: r.headers,
         request: request,
       );
+    }
+    if (collectRead && failCollectReads > 0) {
+      failCollectReads--;
+      throw http.ClientException('link down', request.url);
     }
     final r = await _inner.send(request);
     if (request.method == 'POST' && loseNextPostAnswer) {

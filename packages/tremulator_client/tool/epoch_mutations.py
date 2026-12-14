@@ -5,7 +5,10 @@ without it (docs/DECISIONS.md D9). Restores client.dart afterwards, even on
 failure. Writes one result line per mutation to OUT/summary.txt as it goes,
 and each run's output to OUT/<name>.out.
 
-    python3 tool/epoch_mutations.py OUT_DIR
+    python3 tool/epoch_mutations.py OUT_DIR [NAME ...]
+
+With names, only those mutations run. A suite that runs past 600 s counts
+as failing (a test that hangs without the part is a test that fails).
 
 Run from packages/tremulator_client. Every line of summary.txt should name at
 least one failing test.
@@ -21,7 +24,8 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "noconfirmoffer", "noapplyown",
              "applyownnotag", "nodiscard", "openwelcomefirst",
              "nodrainwalk", "nodrainoffer", "nowelcomeretry",
-             "notakenskip"]
+             "notakenskip", "notakenremove", "nodrainpages",
+             "nodeferapply"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -69,12 +73,10 @@ if m=='notag': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmati
 if m=='nochecked': rep('      if (!_checked.contains(k) ||','      if (')
 if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
-if m=='noconfirmoffer': rep('''      await _drain(c);
-      await c.confirm();
-    }
-    return accepted;''','''      await _drain(c);
-    }
-    return accepted;''')
+if m=='noconfirmoffer': rep('''        await _drain(c);
+        await c.confirm();
+      } on MailboxError''','''        await _drain(c);
+      } on MailboxError''')
 if m=='noapplyown': rep('        if (await _applyOwn(c, next)) {','        if (false) {')
 if m=='applyownnotag': rep('    return _sameBytes(await c.confirmationTag(), theirs);','    return theirs.isNotEmpty;')
 if m=='nodiscard': rep('          await c.discard();\n','')
@@ -92,10 +94,10 @@ if m=='nodrainwalk': rep('''      await _drain(c);
       try {
         await c.receive(next.bytes);''','''      try {
         await c.receive(next.bytes);''')
-if m=='nodrainoffer': rep('''    if (accepted) {
-      await _drain(c);
-      await c.confirm();''','''    if (accepted) {
-      await c.confirm();''')
+if m=='nodrainoffer': rep('''      try {
+        await _drain(c);
+        await c.confirm();''','''      try {
+        await c.confirm();''')
 if m=='nowelcomeretry': rep('''    if (_unwelcomed.containsKey(k)) {
       await _sendWelcome(k);
     }
@@ -104,6 +106,17 @@ if m=='notakenskip': rep('''        if (!_taken.add(e.id)) {
           await mailbox.acknowledge(e.id);
           continue;
         }''','''        _taken.add(e.id);''')
+if m=='notakenremove': rep('          _taken.remove(e.id);\n','')
+if m=='nodrainpages': rep('''      if (got.length < drainPage) {
+        break;
+      }''','''      break;''')
+if m=='nodeferapply': rep('''      try {
+        await _drain(c);
+        await c.confirm();
+      } on MailboxError catch (e) {''','''      try {
+        await _drain(c);
+        await c.confirm();
+      } on StateError catch (e) {''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 
@@ -125,17 +138,24 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     path = pathlib.Path("lib/src/client.dart")
     good = path.read_text()
-    with open(out / "summary.txt", "w") as summary:
+    with open(out / "summary.txt", "a") as summary:
         try:
-            for m in MUTATIONS:
+            for m in sys.argv[2:] or MUTATIONS:
                 mutated = mutate(m, good)
                 assert mutated != good, m
                 path.write_text(mutated)
                 # One test file at a time: under the load of parallel files a
                 # timing-dependent test once decided a line (review 2026-12-13).
-                r = subprocess.run(["dart", "test", "-j", "1"],
-                                   capture_output=True,
-                                   text=True, timeout=600)
+                try:
+                    r = subprocess.run(["dart", "test", "-j", "1"],
+                                       capture_output=True,
+                                       text=True, timeout=600)
+                except subprocess.TimeoutExpired as e:
+                    text = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+                    (out / f"{m}.out").write_text(text)
+                    print(f"{m}: timed out after 600 s (counts as failing)",
+                          file=summary, flush=True)
+                    continue
                 (out / f"{m}.out").write_text(r.stdout + r.stderr)
                 failing = sorted({l.split(": ", 1)[-1].replace(" [E]", "")
                                   for l in r.stdout.splitlines()

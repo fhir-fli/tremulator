@@ -145,6 +145,7 @@ class Client {
     required this.mailbox,
     required this.report,
     required this.collectRetry,
+    required this.drainPage,
   });
 
   /// The key store.
@@ -163,6 +164,10 @@ class Client {
   /// collect failed in the outage, and she never fetched it). The value is a
   /// choice, unmeasured: a failed request costs one more request.
   final Duration collectRetry;
+
+  /// How many waiting blobs one read of a drain asks for (see [_drain]);
+  /// it reads page after page until one comes back short.
+  final int drainPage;
 
   /// Conversations this client is in, by hex id.
   final Map<String, Conversation> _conversations = {};
@@ -217,12 +222,14 @@ class Client {
     int stock = 5,
     Report? report,
     Duration collectRetry = const Duration(seconds: 2),
+    int drainPage = 200,
   }) async {
     final client = Client._(
       keys: keys,
       mailbox: mailbox,
       report: report ?? (_) {},
       collectRetry: collectRetry,
+      drainPage: drainPage,
     );
     final deviceId = await mailbox.register(
       deviceName: keys.identity.name,
@@ -1028,8 +1035,20 @@ class Client {
     );
     _unoffered.remove(k);
     if (accepted) {
-      await _drain(c);
-      await c.confirm();
+      try {
+        await _drain(c);
+        await c.confirm();
+      } on MailboxError catch (e) {
+        // Taken, but what waits in this epoch could not be read first, so
+        // the change stays held: the next catch-up finds it on the server,
+        // reads what waits, and applies it (see [_applyOwn]).
+        report({
+          'event': 'apply-deferred',
+          'conversation': k,
+          'epoch': '$epoch',
+          'error': e.message,
+        });
+      }
     }
     return accepted;
   }
@@ -1045,7 +1064,26 @@ class Client {
   /// collect. One more read per epoch the phone moves through.
   Future<void> _drain(Conversation c) async {
     final epoch = await c.epoch();
-    for (final e in await mailbox.collect()) {
+    if (epoch == BigInt.zero) {
+      // A conversation being started: nobody has written in it.
+      return;
+    }
+    // Every page first, then the handling: what is skipped stays on the
+    // server and would fill the first page (found in review: 100 waiting in
+    // another conversation hid the one that mattered), and acknowledging
+    // between pages would shift the offsets.
+    final waiting = <Envelope>[];
+    while (true) {
+      final got = await mailbox.collect(
+        count: drainPage,
+        offset: waiting.length,
+      );
+      waiting.addAll(got);
+      if (got.length < drainPage) {
+        break;
+      }
+    }
+    for (final e in waiting) {
       if (e.label != Label.message && e.label != Label.call) {
         continue;
       }

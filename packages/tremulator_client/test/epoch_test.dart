@@ -381,6 +381,102 @@ void main() {
       expect(events(danaLog, 'undecryptable'), isEmpty);
     });
 
+    test('more than a page of messages waiting while the change is held, '
+        "and another conversation's ahead of them, are all read though the "
+        "phone's first act is a send", () async {
+      // A phone whose drain reads 5 at a time, so a few messages make pages.
+      final ellaLog = <Map<String, Object?>>[];
+      final ellaWire = Wire();
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: Mailbox(base: server.base, client: ellaWire),
+        report: ellaLog.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 5,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      final other = await bob.open('ella-phone');
+      await ella.collect();
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 7; i++) {
+        await bob.send(other, 'other $i');
+      }
+      for (var i = 0; i < 6; i++) {
+        await bob.send(bobsView, 'held $i');
+      }
+      ellaWire.failPosts = false;
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.send(c, 'first thing');
+      await ella.collect();
+      expect(
+        [
+          for (final m in got)
+            if (m.text.startsWith('held')) m.text,
+        ],
+        [for (var i = 0; i < 6; i++) 'held $i'],
+      );
+      expect(got, hasLength(13));
+      expect(events(ellaLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a change the server took, whose read of the old epoch then fails, '
+        'is applied at the next catch-up and nothing is lost', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      await bob.send(bobsView, 'waiting');
+      wire.failCollectReads = 1;
+      await dana.refreshKeys(c);
+      expect(events(danaLog, 'apply-deferred'), hasLength(1));
+      expect(await c.epoch(), BigInt.one);
+      final got = <Incoming>[];
+      dana.incoming.listen(got.add);
+      await dana.collect();
+      expect(await c.epoch(), BigInt.two);
+      expect([for (final m in got) m.text], ['waiting']);
+      await bob.collect();
+      await bob.send(bobsView, 'after');
+      await dana.collect();
+      expect([for (final m in got) m.text], ['waiting', 'after']);
+      expect(events(danaLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a start whose read before applying fails still starts', () async {
+      wire.failCollectReads = 1;
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      expect(events(bobLog, 'joined'), hasLength(1));
+      await dana.send(c, 'hello');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['hello']);
+    });
+
+    test(
+      'a collect interrupted on a newer message hands it on next time',
+      () async {
+        final c = await bob.open('dana-phone');
+        await dana.collect();
+        final got = <Incoming>[];
+        dana.incoming.listen(got.add);
+        await bob.send(c, 'before');
+        await bob.refreshKeys(c);
+        await bob.send(c, 'after');
+        wire.failCommitReads = true;
+        await dana.collect();
+        expect(events(danaLog, 'collect-interrupted'), hasLength(1));
+        wire.failCommitReads = false;
+        await dana.collect();
+        expect([for (final m in got) m.text], ['before', 'after']);
+      },
+    );
+
     test('a message a send has already read before the phone moved on is '
         'not read again by a collect that listed it earlier', () async {
       final c = await dana.open('bob-phone');

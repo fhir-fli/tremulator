@@ -332,12 +332,21 @@ message is our choice; neither draft says how a report travels.
   17f649f4 and on the first version of this fix). Now, before the phone
   leaves an epoch (its own change taken, or another's commit applied), it
   reads every message waiting for it in that epoch (`Client._drain`): one
-  more read per epoch moved through. Starting a conversation now offers
+  more read per epoch moved through, more if more than a page (200) waits;
+  every page is read before any is handled, since what is skipped (other
+  conversations, other epochs) stays on the server (second review: past
+  100 waiting the rest were lost). If that read fails after the server took
+  the phone's change, the change stays held and the next catch-up applies
+  it (`apply-deferred`); the caller is not told it failed. Starting a conversation now offers
   the commit first and sends the welcome only after the server took it;
   if the offer fails the start fails and nothing is left. If only the
   welcome fails, the conversation stands and the welcome goes again at
   its next catch-up (`welcome-failed`, `welcome-sent`); in memory only, so
-  a restart before then leaves a conversation the peer never joins.
+  a restart before then leaves a conversation the peer never joins. If the
+  first copy did arrive (only its answer was lost) and the peer collected
+  it, the second is stored again and the peer logs it `undecryptable` (its
+  key package is spent), as for a resent message; the conversation is not
+  affected.
   After a restart
   the held change is still in the key store (tried: closed and reopened,
   2026-12-13, and `packages/tremulator_keys/test/key_store_test.dart`)
@@ -353,15 +362,16 @@ message is our choice; neither draft says how a report travels.
   messages sent while the change is held…" in each order, "…after their
   own change…", the restart tests, the start and welcome tests) and
   `packages/tremulator_keys/test/conversation_test.dart`. The removal
-  script now has 23 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
-  one test file at a time, run 2026-12-13); 21 failed at least one test
-  in that run, and the 22nd (a collect handing on again a message a
-  drain had already read) has failed its new test since. The one that
-  does not: a refresh that holds the lock only for its catch-up, not from
-  making the change to offering it. With held changes a send waits on the
-  same offer anyway (it re-offers a change still unanswered), so what that
-  lock still covers is the moment between making the change and recording
-  it; kept, untested.
+  script now has 26 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  one test file at a time, run 2026-12-13); 25 fail at least one test.
+  (In that run one removal, the drain's paging, made the whole suite run
+  past the script's 600 s limit once; run again alone it failed its test
+  in the normal time. The script now counts a run past the limit as
+  failing.) The one that does not fail: a refresh that holds the lock
+  only for its catch-up, not from making the change to offering it. With
+  held changes a send waits on the same offer anyway (it re-offers a
+  change still unanswered), so what that lock still covers is the moment
+  between making the change and recording it; kept, untested.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.
