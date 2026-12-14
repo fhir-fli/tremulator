@@ -46,6 +46,9 @@ void main() {
     expect(first.confirmationTag, await b.confirmationTag());
 
     final change = await b.refreshKeys();
+    // Held: Bob is still in the first epoch until he applies it.
+    expect(await b.confirmationTag(), first.confirmationTag);
+    await b.confirm();
     expect(change.snapshot.confirmationTag, await b.confirmationTag());
     expect(change.snapshot.confirmationTag, isNot(first.confirmationTag));
     await a.receive(change.commit);

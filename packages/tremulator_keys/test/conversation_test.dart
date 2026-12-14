@@ -47,7 +47,12 @@ void main() {
       final before = await a.encrypt(bytes('before carol'));
       expect(text(await b.receive(before)), 'before carol');
 
+      final epochBefore = await a.epoch();
       final change = await a.add([await carol.makeKeyPackage()]);
+      // Held until the server takes it (RFC 9420 section 14).
+      expect(await a.epoch(), epochBefore);
+      await a.confirm();
+      expect(await a.epoch(), epochBefore + BigInt.one);
       final applied = await b.receive(change.commit);
       expect(applied, isA<ReceivedChange>());
       expect((applied as ReceivedChange).stillMember, isTrue);
@@ -67,6 +72,7 @@ void main() {
   test('a removed phone reads nothing sent after its removal', () async {
     final (a, b) = await pair(alice, bob);
     final add = await a.add([await carol.makeKeyPackage()]);
+    await a.confirm();
     await b.receive(add.commit);
     final c = await carol.join(add.welcome!);
 
@@ -74,6 +80,7 @@ void main() {
         .firstWhere((m) => m.name == 'bob-phone')
         .index;
     final removal = await a.remove([bobIndex]);
+    await a.confirm();
     final seenByBob = await b.receive(removal.commit);
     expect((seenByBob as ReceivedChange).stillMember, isFalse);
     expect(await b.isMember(), isFalse);
@@ -90,52 +97,87 @@ void main() {
     expect(() => b.encrypt(bytes('still here?')), throwsA(isA<KeysError>()));
   });
 
-  test(
-    'two phones change the same epoch; the loser rejoins and recovers',
-    () async {
-      final (a, b) = await pair(alice, bob);
-      final epochBefore = await a.epoch();
+  test("two phones change the same epoch: the loser takes the winner's "
+      'change and drops its own', () async {
+    final (a, b) = await pair(alice, bob);
+    final epochBefore = await a.epoch();
 
-      // Both rotate keys at once. The library has already applied each one
-      // locally, so both phones now claim the next epoch with different keys.
-      final aliceChange = await a.refreshKeys();
-      final bobChange = await b.refreshKeys();
-      expect(await a.epoch(), epochBefore + BigInt.one);
-      expect(await b.epoch(), epochBefore + BigInt.one);
+    // Both rotate keys at once. Each change is held, so neither phone has
+    // left the epoch the other is in.
+    final aliceChange = await a.refreshKeys();
+    final bobChange = await b.refreshKeys();
+    expect(await a.epoch(), epochBefore);
+    expect(await b.epoch(), epochBefore);
+    expect(
+      text(await a.receive(await b.encrypt(bytes('meanwhile')))),
+      'meanwhile',
+    );
 
-      // The server took Alice's first. Bob's commit is for an epoch Alice has
-      // already closed, and she refuses it.
-      expect(() => a.receive(bobChange.commit), throwsA(isA<KeysError>()));
+    // The server took Alice's first. She applies it; Bob applies it too,
+    // which drops his own.
+    await a.confirm();
+    final seen = await b.receive(aliceChange.commit);
+    expect(seen, isA<ReceivedChange>());
+    expect(await a.epoch(), epochBefore + BigInt.one);
+    expect(await b.epoch(), epochBefore + BigInt.one);
+    // Nothing of his is left to apply.
+    await b.confirm();
+    expect(await b.epoch(), epochBefore + BigInt.one);
+    expect(await b.confirmationTag(), await a.confirmationTag());
+    // Bob's commit is for an epoch Alice has closed, and she refuses it.
+    expect(() => a.receive(bobChange.commit), throwsA(isA<KeysError>()));
 
-      // Bob learns his commit was rejected, discards his stale state and
-      // rejoins from the snapshot Alice published beside her commit.
-      await b.destroy();
-      expect(b.epoch, throwsA(isA<KeysError>()));
-      final rejoined = await bob.rejoin(aliceChange.snapshot);
-      final b2 = rejoined.conversation;
-      expect(b2.id, a.id);
+    expect(
+      text(await b.receive(await a.encrypt(bytes('in step')))),
+      'in step',
+    );
+    expect(text(await a.receive(await b.encrypt(bytes('thanks')))), 'thanks');
+  });
 
-      // Alice applies Bob's rejoin like any other change.
-      final seen = await a.receive(rejoined.commit);
-      expect(seen, isA<ReceivedChange>());
-      expect(await a.epoch(), await b2.epoch());
-      expect(await a.epoch(), epochBefore + BigInt.two);
-      expect(
-        (await a.members()).map((m) => m.name),
-        unorderedEquals(['alice-phone', 'bob-phone']),
-      );
-      expect((await a.members()).length, 2, reason: 'the old leaf is gone');
+  test('a held change that the server never took is dropped, and the next '
+      'one can be made', () async {
+    final (a, b) = await pair(alice, bob);
+    final epochBefore = await a.epoch();
+    await a.refreshKeys();
+    // Only one change may wait at a time.
+    expect(a.refreshKeys, throwsA(isA<KeysError>()));
+    await a.discard();
+    expect(await a.epoch(), epochBefore);
+    final next = await a.refreshKeys();
+    await a.confirm();
+    await b.receive(next.commit);
+    expect(await b.epoch(), epochBefore + BigInt.one);
+    expect(text(await b.receive(await a.encrypt(bytes('after')))), 'after');
+  });
 
-      expect(
-        text(await b2.receive(await a.encrypt(bytes('back in step')))),
-        'back in step',
-      );
-      expect(
-        text(await a.receive(await b2.encrypt(bytes('thanks')))),
-        'thanks',
-      );
-    },
-  );
+  test('a phone that lost its state rejoins from the snapshot beside '
+      "another's change", () async {
+    final (a, b) = await pair(alice, bob);
+    final change = await a.refreshKeys();
+    await a.confirm();
+
+    await b.destroy();
+    expect(b.epoch, throwsA(isA<KeysError>()));
+    final rejoined = await bob.rejoin(change.snapshot);
+    final b2 = rejoined.conversation;
+    expect(b2.id, a.id);
+
+    // Alice applies Bob's rejoin like any other change.
+    final seen = await a.receive(rejoined.commit);
+    expect(seen, isA<ReceivedChange>());
+    expect(await a.epoch(), await b2.epoch());
+    expect(
+      (await a.members()).map((m) => m.name),
+      unorderedEquals(['alice-phone', 'bob-phone']),
+    );
+    expect((await a.members()).length, 2, reason: 'the old leaf is gone');
+
+    expect(
+      text(await b2.receive(await a.encrypt(bytes('back in step')))),
+      'back in step',
+    );
+    expect(text(await a.receive(await b2.encrypt(bytes('thanks')))), 'thanks');
+  });
 
   test('a phone that is not a member cannot read anything', () async {
     final (a, b) = await pair(alice, bob);

@@ -158,6 +158,9 @@ section 12.4.3.2). Tested: both phones rotate keys at once, the loser's commit
 is refused, it rejoins, the old leaf is gone, messages flow both ways. Cost:
 every commit also carries a snapshot to the server. Possible upstream ask,
 not filed: a "do not merge yet" option on the wrapper's commit calls.
+*Superseded 2026-12-13:* openmls_dart 3.3.0 has that option
+(`FlexibleCommitOptions.keepPending`), and every change is now held until
+the server takes it; see `docs/DECISIONS.md` D9.
 
 A welcome cannot be classified from its header (the library parses protocol
 messages only), so the mailbox labels welcomes by Communication category.
