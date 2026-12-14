@@ -99,7 +99,8 @@ void main() {
   });
 
   test('the server returns at most 500 a page and says when more are left; '
-      'stored times rise in the order blobs were written', () async {
+      'stored times, to the microsecond, rise in the order blobs were '
+      'written', () async {
     for (var i = 0; i < 510; i++) {
       await alice.send(
         to: bob.device,
@@ -133,6 +134,15 @@ void main() {
       [for (var i = 0; i < 510; i++) i],
     );
     expect(times.toSet(), hasLength(510), reason: 'no two stamps alike');
+    // The time is reported to the microsecond, which orders blobs written
+    // in one millisecond (fhir_db stamps those 1 µs apart: read in its
+    // versionStamps, not measured here, where each write took its own
+    // millisecond).
+    expect(
+      times.where((t) => t % 1000 != 0),
+      isNotEmpty,
+      reason: 'a whole-millisecond time could not order them',
+    );
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('a send repeated with its upload key leaves one copy', () async {

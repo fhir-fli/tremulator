@@ -667,6 +667,35 @@ void main() {
       expect(events(ellaLog, 'undecryptable'), isEmpty);
     });
 
+    test('a collect of more than a page, all written in one millisecond, '
+        'hands every message on in order', () async {
+      final ellaLog = <Map<String, Object?>>[];
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: SameInstantMailbox(base: server.base),
+        report: ellaLog.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 50,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      for (var i = 0; i < 120; i++) {
+        await bob.send(bobsView, 'm $i');
+      }
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.collect();
+      expect(
+        [for (final m in got) m.text],
+        [
+          for (var i = 0; i < 120; i++) 'm $i',
+        ],
+      );
+      expect(events(ellaLog, 'undecryptable'), isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
     test("an acknowledgement between a drain's pages does not make it skip "
         'a message', () async {
       final log = <Map<String, Object?>>[];
@@ -1169,7 +1198,7 @@ class SameInstantMailbox extends Mailbox {
   /// random id can give, fixed so a test knows which blob is where.
   final bool listInWriteOrder;
   int? _base;
-  int? _firstReal;
+  final Map<String, int> _real = {};
 
   /// Run once, just before the first read by position (`_offset`).
   Future<void> Function()? beforeOffsetRead;
@@ -1201,12 +1230,23 @@ class SameInstantMailbox extends Mailbox {
       beforeOffsetRead = null;
       await b();
     }
-    final all = (await super.collectPage(count: 500)).envelopes;
+    final all = (await super.collectPage(count: 500)).envelopes.toList()
+      ..sort((a, b) => _micros(a.stored!).compareTo(_micros(b.stored!)));
     if (all.isEmpty) {
       return (envelopes: const <Envelope>[], more: false);
     }
-    _firstReal ??= _micros(all.first.stored!);
-    _base ??= _firstReal! ~/ 1000;
+    _base ??= _micros(all.first.stored!) ~/ 1000;
+    // Each a microsecond after the one written before it, as fhir_db's
+    // clock stamps while behind (review: a stamp from the real
+    // millisecond could tie under load), and kept once given, as a
+    // stored stamp is, whatever is deleted later.
+    for (final e in all) {
+      _real[e.id] = _micros(e.stored!);
+    }
+    final rank =
+        (_real.keys.toList()..sort((a, b) => _real[a]!.compareTo(_real[b]!)))
+            .asMap()
+            .map((i, id) => MapEntry(id, i));
     final faked = [
       for (final e in all)
         Envelope(
@@ -1217,8 +1257,7 @@ class SameInstantMailbox extends Mailbox {
           from: e.from,
           sent: e.sent,
           stored: DateTime.fromMicrosecondsSinceEpoch(
-            _base! * 1000 +
-                ((_micros(e.stored!) - _firstReal!) ~/ 1000).clamp(0, 999),
+            _base! * 1000 + rank[e.id]!,
             isUtc: true,
           ).toIso8601String(),
         ),

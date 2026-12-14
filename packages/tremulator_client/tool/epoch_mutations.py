@@ -132,8 +132,10 @@ if m=='nocrowdedrepeat': rep('''          found = true;
 if m=='nocrowded': rep('''    for (final at in crowded) {
       await _readCrowded(at, seen, waiting);
     }''','')
-if m=='nowriteorder': rep('for (final e in _inWriteOrder(waiting))','for (final e in waiting)')
-if m=='nocollectorder': rep('_inWriteOrder(await mailbox.collect())','await mailbox.collect()')
+if m=='nowriteorder': rep('    return _inWriteOrder(waiting);','    return waiting;')
+if m=='nocollectorder': rep('''      for (final e in await _readWaiting()) {
+        // Handled already''','''      for (final e in _inWriteOrder(await mailbox.collect())) {
+        // Handled already''')
 if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();

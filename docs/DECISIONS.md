@@ -355,10 +355,13 @@ message is our choice; neither draft says how a report travels.
   lists blobs by id, a random UUID, and a message more than 5 generations
   behind the newest read is refused (openmls
   `sender_ratchet_max_out_of_order`), so the drain and every collect
-  handle a page in stored-time order to the microsecond, which fhir_db
-  stamps at least 1 µs apart (sixth review: 5 of 5 runs lost messages
-  read in the server's order; measured on fhirant, 510 stamps distinct
-  and rising in write order).
+  read every page first and handle them in stored-time order to the
+  microsecond, which fhir_db stamps at least 1 µs apart (`versionStamps`,
+  read, not measured: in the 510-blob test each write took its own
+  millisecond; measured there, fhirant reports microseconds and the
+  stamps rise in write order). Sixth review: 5 of 5 runs lost messages
+  read in the server's order; seventh: a collect that sorted one page of
+  100 at a time lost 20 of 120.
   A drain at epoch 0 (a start) reads nothing. If that read
   fails after the server took
   the phone's change, the change stays held and the next catch-up applies
@@ -388,7 +391,7 @@ message is our choice; neither draft says how a report travels.
   own change…", the restart tests, the start and welcome tests) and
   `packages/tremulator_keys/test/conversation_test.dart`. The removal
   script now has 34 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
-  one test file at a time); full run of 2026-12-14: FULLRUN. A run past the
+  one test file at a time); full run of 2026-12-14: 33 fail at least one test, none ran past the limit. A run past the
   script's 600 s limit counts as failing (once, on 2026-12-13, the drain's
   paging removed hung the suite; run alone it failed its test in the
   normal time). The one that does not fail: a refresh that holds the lock

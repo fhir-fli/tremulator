@@ -165,8 +165,8 @@ class Client {
   /// choice, unmeasured: a failed request costs one more request.
   final Duration collectRetry;
 
-  /// How many waiting blobs one read of a drain asks for (see [_drain]);
-  /// it reads page after page until one comes back short.
+  /// How many waiting blobs one read asks for (see [_readWaiting]); a
+  /// collect and a drain read page after page until the server's last.
   final int drainPage;
 
   /// Conversations this client is in, by hex id.
@@ -630,7 +630,10 @@ class Client {
   Future<int> _collectNow() async {
     try {
       var handled = 0;
-      for (final e in _inWriteOrder(await mailbox.collect())) {
+      // Every page first, then in write order: a millisecond split across
+      // pages arrives by random id, and handling one page alone made the
+      // next page's early messages too old (seventh review: 20 of 120).
+      for (final e in await _readWaiting()) {
         // Handled already by a catch-up's drain (see [_drain]): only the
         // acknowledgement is left.
         if (!_taken.add(e.id)) {
@@ -1053,6 +1056,64 @@ class Client {
     return accepted;
   }
 
+  /// Everything waiting for this phone, every page read before any is
+  /// handled, in the order the server wrote it ([_inWriteOrder]).
+  Future<List<Envelope>> _readWaiting() async {
+    // Every page first, then the handling: what is skipped stays on the
+    // server and would fill the first page (found in review: 100 waiting in
+    // another conversation hid the one that mattered). Each page starts
+    // from the last one's time, not its position, so an acknowledgement
+    // this phone makes meanwhile (a collect, another conversation's drain,
+    // one that timed out here and lands late) cannot shift a page past a
+    // blob not yet read (third and fourth reviews). The end is the server's
+    // last page (no `next` link), not a short one: fhirant returns at most
+    // 500 whatever is asked (fifth review). A full page holding nothing new
+    // means more than a page share one millisecond: ask for twice as many,
+    // and past what the server returns, read that millisecond by position
+    // ([_crowded]).
+    final waiting = <Envelope>[];
+    final seen = <String>{};
+    final crowded = <String>[];
+    String? since;
+    var count = drainPage;
+    while (true) {
+      final page = await mailbox.collectPage(count: count, since: since);
+      final got = page.envelopes;
+      final fresh = [
+        for (final e in got)
+          if (seen.add(e.id)) e,
+      ];
+      waiting.addAll(fresh);
+      if (!page.more) {
+        break;
+      }
+      if (fresh.isEmpty) {
+        if (got.length == count) {
+          count *= 2;
+          continue;
+        }
+        crowded.add(since!);
+        since = _nextMillisecond(since);
+        count = drainPage;
+        continue;
+      }
+      since = got.last.stored;
+      if (since == null) {
+        throw const MailboxError(
+          'a collected blob has no stored time to page from',
+        );
+      }
+      count = drainPage;
+    }
+    // A crowded millisecond is read last: a write while the server's clock
+    // is behind lands in it, not after the drain's place (sixth review),
+    // and is read here as a write elsewhere is by the next page.
+    for (final at in crowded) {
+      await _readCrowded(at, seen, waiting);
+    }
+    return _inWriteOrder(waiting);
+  }
+
   /// [envelopes] in the order the server wrote them: by stored time to the
   /// microsecond. fhirant sorts by the millisecond it keeps, then by id, a
   /// random UUID, so blobs written in one millisecond come in no order
@@ -1159,59 +1220,7 @@ class Client {
       // A conversation being started: nobody has written in it.
       return;
     }
-    // Every page first, then the handling: what is skipped stays on the
-    // server and would fill the first page (found in review: 100 waiting in
-    // another conversation hid the one that mattered). Each page starts
-    // from the last one's time, not its position, so an acknowledgement
-    // this phone makes meanwhile (a collect, another conversation's drain,
-    // one that timed out here and lands late) cannot shift a page past a
-    // blob not yet read (third and fourth reviews). The end is the server's
-    // last page (no `next` link), not a short one: fhirant returns at most
-    // 500 whatever is asked (fifth review). A full page holding nothing new
-    // means more than a page share one millisecond: ask for twice as many,
-    // and past what the server returns, read that millisecond by position
-    // ([_crowded]).
-    final waiting = <Envelope>[];
-    final seen = <String>{};
-    final crowded = <String>[];
-    String? since;
-    var count = drainPage;
-    while (true) {
-      final page = await mailbox.collectPage(count: count, since: since);
-      final got = page.envelopes;
-      final fresh = [
-        for (final e in got)
-          if (seen.add(e.id)) e,
-      ];
-      waiting.addAll(fresh);
-      if (!page.more) {
-        break;
-      }
-      if (fresh.isEmpty) {
-        if (got.length == count) {
-          count *= 2;
-          continue;
-        }
-        crowded.add(since!);
-        since = _nextMillisecond(since);
-        count = drainPage;
-        continue;
-      }
-      since = got.last.stored;
-      if (since == null) {
-        throw const MailboxError(
-          'a collected blob has no stored time to page from',
-        );
-      }
-      count = drainPage;
-    }
-    // A crowded millisecond is read last: a write while the server's clock
-    // is behind lands in it, not after the drain's place (sixth review),
-    // and is read here as a write elsewhere is by the next page.
-    for (final at in crowded) {
-      await _readCrowded(at, seen, waiting);
-    }
-    for (final e in _inWriteOrder(waiting)) {
+    for (final e in await _readWaiting()) {
       if (e.label != Label.message && e.label != Label.call) {
         continue;
       }
