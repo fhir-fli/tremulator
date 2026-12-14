@@ -131,6 +131,18 @@ Future<void> main(List<String> argv) async {
       milliseconds: int.parse(args['interval-ms'] as String),
     );
     final c = await openWithRetry(client, peer, gap: gap);
+    // Each send is due at a fixed time from the first, whatever the ones
+    // before it cost. text24a waited a full gap after each send finished,
+    // and a send into a P4 outage took 60 s more: 243 of 288 went out
+    // before the harness stopped Alice at its time limit.
+    final start = DateTime.now();
+    Future<void> untilDue(int next) async {
+      final wait = start.add(gap * next).difference(DateTime.now());
+      if (wait > Duration.zero) {
+        await Future<void>.delayed(wait);
+      }
+    }
+
     for (var i = 0; c != null && i < count; i++) {
       final sentAt = DateTime.now().toUtc().toIso8601String();
       final body = {
@@ -145,7 +157,7 @@ Future<void> main(List<String> argv) async {
         o = await client.prepare(c, jsonEncode(body));
       } catch (e) {
         log({'event': 'send-failed', 'seq': i, 'attempt': 0, 'error': '$e'});
-        await Future<void>.delayed(gap);
+        await untilDue(i + 1);
         continue;
       }
       seqOf[hexOf(o.messageId)] = i;
@@ -171,7 +183,7 @@ Future<void> main(List<String> argv) async {
           });
         }
       }
-      await Future<void>.delayed(gap);
+      await untilDue(i + 1);
     }
   }
 

@@ -1,0 +1,9 @@
+server image kept: tremulator-g2-server:latest
+{"run": "text24a", "t": "2026-12-12T21:43:56", "event": "start", "profiles": ["P4"], "messages": 288, "interval_ms": 300000}
+{"event": "command-timed-out", "cmd": ["docker", "exec", "g2-alice", "sh", "-c", "/client/bin/tremulator_client --server http://172.18.0.2:8084 --name alice --state /state --out /out/P4/alice.jsonl --peer bob --send 288 --interval-ms 300000 --listen-s 20 --timeout-s 60 --canary canary-64c89dedbf68 > /out/P4/alice.stdout 2>&1"], "timeout_s": 87090}
+{"stop_server": "dump", "profile": "P4", "exit": 0, "stdout": "", "stderr": ""}
+{"stop_server": "devices", "profile": "P4", "exit": 0, "stdout": "", "stderr": ""}
+{"stop_server": "kill", "profile": "P4", "exit": 0, "stdout": "", "stderr": ""}
+{"stop_server": "tcpdump", "profile": "P4", "exit": 0, "stdout": "", "stderr": ""}
+{"run": "text24a", "t": "2026-12-13T21:57:03", "profile": "P4", "sent": 243, "delivered": 438, "one_way_median_ms": 62411, "one_way_max_ms": 676310, "send_failed": 232, "open_failed": 0, "joined": 1, "out_of_step": 0, "undecryptable": 0, "collect_failed": 7, "bob_listen_mode": "wake-up", "alice_exit": 124, "alice_wall_s": 87090.1, "bob_exit": "0", "canary_scan_exit": 0, "canary_hits": 0}
+{"run": "text24a", "t": "2026-12-13T21:57:05", "event": "end"}
