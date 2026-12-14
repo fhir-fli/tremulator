@@ -59,6 +59,92 @@ void main() {
     again.close();
   });
 
+  test('a read from a stored time takes up after the last blob read, and '
+      'blobs deleted before it do not move it', () async {
+    for (var i = 0; i < 7; i++) {
+      await alice.send(
+        to: bob.device,
+        label: Label.message,
+        bytes: mls(2, 'm$i'),
+      );
+    }
+    final first = await bob.collectPage(count: 3);
+    expect(
+      [for (final e in first.envelopes) body(e.bytes)],
+      ['m0', 'm1', 'm2'],
+    );
+    expect(first.more, isTrue, reason: 'four more wait');
+    // A collect elsewhere on the phone acknowledges one already read.
+    await bob.acknowledge(first.envelopes[0].id);
+    final next = await bob.collectPage(
+      count: 3,
+      since: first.envelopes.last.stored,
+    );
+    expect(
+      [for (final e in next.envelopes) body(e.bytes)],
+      ['m2', 'm3', 'm4'],
+      reason:
+          'the page starts at the last one read, read again, whatever '
+          'was deleted before it (from the start it would be m1, m2, m3)',
+    );
+    final last = await bob.collectPage(
+      count: 3,
+      since: next.envelopes.last.stored,
+    );
+    expect([for (final e in last.envelopes) body(e.bytes)], ['m4', 'm5', 'm6']);
+    expect(last.more, isFalse, reason: 'nothing after m6');
+    final all = await bob.collectPage(count: 600);
+    expect(all.envelopes, hasLength(6));
+    expect(all.more, isFalse);
+  });
+
+  test('the server returns at most 500 a page and says when more are left; '
+      'stored times, to the microsecond, rise in the order blobs were '
+      'written', () async {
+    for (var i = 0; i < 510; i++) {
+      await alice.send(
+        to: bob.device,
+        label: Label.message,
+        bytes: mls(2, 'm$i'),
+      );
+    }
+    final first = await bob.collectPage(count: 800);
+    expect(first.envelopes, hasLength(500), reason: 'fhirant kMaxPageSize');
+    expect(first.more, isTrue, reason: 'ten more wait');
+    final rest = await bob.collectPage(
+      count: 800,
+      since: first.envelopes.last.stored,
+    );
+    final ids = {for (final e in first.envelopes) e.id};
+    final all = [
+      ...first.envelopes,
+      for (final e in rest.envelopes)
+        if (!ids.contains(e.id)) e,
+    ];
+    expect(rest.more, isFalse);
+    expect(all, hasLength(510));
+    final times = [
+      for (final e in all) DateTime.parse(e.stored!).microsecondsSinceEpoch,
+    ];
+    final order = [for (final e in all) int.parse(body(e.bytes).substring(1))];
+    final byTime = [for (var i = 0; i < all.length; i++) i]
+      ..sort((a, b) => times[a].compareTo(times[b]));
+    expect(
+      [for (final i in byTime) order[i]],
+      [for (var i = 0; i < 510; i++) i],
+    );
+    expect(times.toSet(), hasLength(510), reason: 'no two stamps alike');
+    // The time is reported to the microsecond, which orders blobs written
+    // in one millisecond (fhir_db stamps those 1 µs apart: read in its
+    // versionStamps, not measured here, where each write took its own
+    // millisecond).
+    expect(
+      times.where((t) => t % 1000 != 0),
+      isNotEmpty,
+      reason: 'a whole-millisecond time could not order them',
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('a send repeated with its upload key leaves one copy', () async {
     final first = await alice.send(
       to: bob.device,

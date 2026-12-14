@@ -502,14 +502,17 @@ void main() {
       await carol.collect();
       await settle(carol);
       expect(carol.ticksWaiting, 1, reason: 'the answer was lost');
-      // Alice rotates her keys; Carol follows into the new epoch, and that
-      // collect's flush sends the held ticks.
+      // Alice rotates her keys. Before she moves on she reads what waits
+      // for her in the old epoch: the copy the server kept from the lost
+      // answer. Carol follows into the new epoch, and that collect's flush
+      // writes the held report again in it; Alice drops that copy by its id.
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
       await alice.refreshKeys(c);
       await carol.collect();
       await settle(carol);
       expect(carol.ticksWaiting, 0);
-      final ticks = <Tick>[];
-      alice.ticks.listen(ticks.add);
+      expect(carolLog.where((e) => e['event'] == 'resealed'), hasLength(1));
       await alice.collect();
       expect(
         [for (final t in ticks) (hexOf(t.messageId), t.status)],
@@ -517,11 +520,8 @@ void main() {
           (hexOf(id), 1),
         ],
       );
-      // The copy the server kept from the lost answer is in the old epoch.
-      expect(
-        aliceLog.where((e) => e['event'] == 'undecryptable'),
-        hasLength(1),
-      );
+      expect(aliceLog.where((e) => e['event'] == 'undecryptable'), isEmpty);
+      expect(aliceLog.where((e) => e['event'] == 'duplicate'), hasLength(1));
     });
   });
 

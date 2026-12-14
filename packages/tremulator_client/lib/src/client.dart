@@ -145,6 +145,7 @@ class Client {
     required this.mailbox,
     required this.report,
     required this.collectRetry,
+    required this.drainPage,
   });
 
   /// The key store.
@@ -163,6 +164,10 @@ class Client {
   /// collect failed in the outage, and she never fetched it). The value is a
   /// choice, unmeasured: a failed request costs one more request.
   final Duration collectRetry;
+
+  /// How many waiting blobs one read asks for (see [_readWaiting]); a
+  /// collect and a drain read page after page until the server's last.
+  final int drainPage;
 
   /// Conversations this client is in, by hex id.
   final Map<String, Conversation> _conversations = {};
@@ -217,12 +222,14 @@ class Client {
     int stock = 5,
     Report? report,
     Duration collectRetry = const Duration(seconds: 2),
+    int drainPage = 200,
   }) async {
     final client = Client._(
       keys: keys,
       mailbox: mailbox,
       report: report ?? (_) {},
       collectRetry: collectRetry,
+      drainPage: drainPage,
     );
     final deviceId = await mailbox.register(
       deviceName: keys.identity.name,
@@ -241,8 +248,13 @@ class Client {
   String get device => mailbox.device;
 
   /// Starts a conversation with the phone named [peerName]: takes one of its
-  /// key packages, adds it, sends the welcome, and offers the commit. Returns
-  /// the conversation.
+  /// key packages, adds it, offers the commit, and once the server has taken
+  /// it applies it and sends the welcome (RFC 9420 section 14: the welcome
+  /// "MUST NOT be delivered to a new joiner until it's clear that the
+  /// Commit has been accepted"). Returns the conversation. If the offer
+  /// fails, the conversation is dropped and the error thrown. If only the
+  /// welcome fails, the conversation stands and the welcome goes again at
+  /// its next catch-up (`welcome-failed`, then `welcome-sent`).
   Future<Conversation> open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
@@ -254,9 +266,39 @@ class Client {
     }
     final conversation = await keys.start();
     final change = await conversation.add([kp]);
-    _conversations[conversationKey(conversation.id)] = conversation;
-    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);
-    final accepted = await _offer(conversation, change, to: [peer]);
+    final k = conversationKey(conversation.id);
+    final bool accepted;
+    try {
+      accepted = await _offer(
+        conversation,
+        change,
+        epoch: await conversation.epoch() + BigInt.one,
+        to: [peer],
+      );
+      if (!accepted) {
+        // This phone never offered a commit for this new conversation
+        // before, so the one the server holds is not its own.
+        throw MailboxError('the server already holds a commit for $k');
+      }
+    } on Object {
+      // Nothing was sent to the peer, so nothing is left to finish.
+      _unoffered.remove(k);
+      await conversation.destroy();
+      rethrow;
+    }
+    _conversations[k] = conversation;
+    // Kept until it goes: a welcome lost on the link goes again at the
+    // conversation's next catch-up (in memory only; lost with a restart).
+    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+    try {
+      await _sendWelcome(k);
+    } on MailboxError catch (e) {
+      report({
+        'event': 'welcome-failed',
+        'conversation': k,
+        'error': e.message,
+      });
+    }
     report({
       'event': 'opened',
       'conversation': conversationKey(conversation.id),
@@ -535,9 +577,13 @@ class Client {
     }
   }
 
-  /// Rotates this phone's keys in [conversation] and offers the commit. If
-  /// another phone's commit for the same epoch got there first, this phone
-  /// is out of step and rejoins at once.
+  /// Rotates this phone's keys in [conversation] and offers the commit. The
+  /// change is held until the server takes it (see [Change]): until then
+  /// this phone stays in the epoch the others are in, reads what they send
+  /// and writes so they can read it. If the offer fails it is kept and
+  /// offered again at the next catch-up. If another phone's commit for the
+  /// same epoch got there first, this phone applies that one instead and
+  /// drops its own.
   ///
   /// Catches up first, so a change of this phone's own that has not
   /// reached the server goes before this one (else the server would hold
@@ -551,7 +597,11 @@ class Client {
       _locked(conversationKey(conversation.id), () async {
         await _catchUpNow(conversation);
         final change = await conversation.refreshKeys();
-        final accepted = await _offer(conversation, change);
+        final accepted = await _offer(
+          conversation,
+          change,
+          epoch: await conversation.epoch() + BigInt.one,
+        );
         report({
           'event': 'refreshed-keys',
           'conversation': conversationKey(conversation.id),
@@ -580,7 +630,16 @@ class Client {
   Future<int> _collectNow() async {
     try {
       var handled = 0;
-      for (final e in await mailbox.collect()) {
+      // Every page first, then in write order: a millisecond split across
+      // pages arrives by random id, and handling one page alone made the
+      // next page's early messages too old (seventh review: 20 of 120).
+      for (final e in await _readWaiting()) {
+        // Handled already by a catch-up's drain (see [_drain]): only the
+        // acknowledgement is left.
+        if (!_taken.add(e.id)) {
+          await mailbox.acknowledge(e.id);
+          continue;
+        }
         try {
           await _handle(e);
           handled++;
@@ -593,6 +652,7 @@ class Client {
           });
         } on MailboxError catch (err) {
           // The server went away mid-blob: leave it there for next time.
+          _taken.remove(e.id);
           report({
             'event': 'collect-interrupted',
             'id': e.id,
@@ -781,9 +841,11 @@ class Client {
   /// The lock holder running or queued last, per conversation (hex).
   final Map<String, Future<void>> _catchingUp = {};
 
-  /// Commits this phone made and applied whose offer has not reached the
-  /// server, per conversation (hex), kept to offer again. In memory only:
-  /// after a restart the catch-up finds the gap instead (commit-missing).
+  /// Changes this phone made, held, whose offer has had no answer from the
+  /// server, per conversation (hex), kept to offer again; [epoch] is the one
+  /// the commit leads to. In memory only: after a restart the held change
+  /// is still in the key store but its bytes are not, and the first
+  /// catch-up drops it unless the server took it (see [_catchUpNow]).
   final Map<String, ({Change change, BigInt epoch})> _unoffered = {};
 
   /// Conversations (hex) given a full catch-up, with its self-check, since
@@ -792,10 +854,15 @@ class Client {
 
   Future<int> _catchUpNow(Conversation c) async {
     final k = conversationKey(c.id);
+    if (_unwelcomed.containsKey(k)) {
+      await _sendWelcome(k);
+    }
     // A change of this phone's own whose offer failed goes again first, the
     // same bytes under the same epoch (a conditional create, so a copy that
-    // did land is not stored twice). Whether it or a rival holds the epoch
-    // now, the self-check below tells.
+    // did land is not stored twice). Taken or refused, the walk below
+    // finds which holds the epoch: this one (taken now, or earlier with the
+    // answer lost), which it applies, or a rival's, which applying drops
+    // this one.
     final unoffered = _unoffered[k];
     if (unoffered != null) {
       final accepted = await mailbox.sendCommit(
@@ -805,6 +872,7 @@ class Client {
         commit: unoffered.change.commit,
         groupInfo: unoffered.change.snapshot.groupInfo,
       );
+      // Taken or refused, the walk below applies it (see _applyOwn).
       _unoffered.remove(k);
       report({
         'event': 'commit-reoffered',
@@ -815,14 +883,15 @@ class Client {
     }
     // Self-check: the commit that produced this phone's current epoch
     // must carry the confirmation tag this phone holds. If not, this phone
-    // applied a commit the server never took (its own, rejected or never
-    // offered) and is out of step.
+    // applied a commit the server never took and is out of step. Its own
+    // changes are held until taken, so the one such commit is a rejoin's
+    // (the library applies an external join at once).
     final current = await c.epoch();
     if (current > BigInt.zero) {
       final mine = await mailbox.commitAfter(c.id, current - BigInt.one);
       if (mine == null) {
-        // The server holds no commit for this phone's epoch: its own
-        // change never reached it, and the offer is not in memory (a
+        // The server holds no commit for this phone's epoch: a rejoin's
+        // commit never reached it, and the offer is not in memory (a
         // restart). The others are behind it and can read nothing it
         // writes. Rejoin from the newest commit the server does hold.
         // Epoch 1 has none to rejoin from; there the others joined by
@@ -869,13 +938,32 @@ class Client {
       final epoch = await c.epoch();
       final next = await mailbox.commitAfter(c.id, epoch);
       if (next == null) {
+        if (!_checked.contains(k) && !_unoffered.containsKey(k)) {
+          // First catch-up since start: a change held before a restart,
+          // which the server does not hold, is dropped, so the next one
+          // can be made. Nobody has it: commits reach the others only
+          // through the server.
+          await c.discard();
+        }
         _checked.add(k);
         return applied;
       }
+      // What the others wrote in this epoch is read before the phone
+      // leaves it, or it is unreadable after (see [_drain]).
+      await _drain(c);
       try {
         await c.receive(next.bytes);
         applied++;
       } on KeysError catch (err) {
+        // This phone's own held change, read back: the library recognises
+        // its own commit but refuses to process it, asking for it to be
+        // merged instead (openmls 0.9.2 `OwnPendingCommit`, wrapper
+        // `engine.rs`). Apply it, if the tag beside the server's copy is
+        // the one it leads to. Does nothing if none is held.
+        if (await _applyOwn(c, next)) {
+          applied++;
+          continue;
+        }
         report({
           'event': 'out-of-step',
           'conversation': conversationKey(c.id),
@@ -916,6 +1004,7 @@ class Client {
     final accepted = await _offer(
       c,
       Change(commit: rejoined.commit, snapshot: await c.snapshot()),
+      epoch: await c.epoch(),
     );
     report({
       'event': 'rejoined',
@@ -926,7 +1015,8 @@ class Client {
     return 1;
   }
 
-  /// Offers [change], which this phone has already applied, to the server.
+  /// Offers [change], which leads to [epoch], to the server, and applies it
+  /// if the server takes it (a held change; a rejoin's is applied already).
   /// Kept until the server answers, so a failed offer goes again at the
   /// next catch-up (see [_catchUpNow]). Kept before anything that can
   /// fail on the link, the member lookup included: [to] defaults to the
@@ -934,10 +1024,10 @@ class Client {
   Future<bool> _offer(
     Conversation c,
     Change change, {
+    required BigInt epoch,
     List<String>? to,
   }) async {
     final k = conversationKey(c.id);
-    final epoch = await c.epoch();
     _unoffered[k] = (change: change, epoch: epoch);
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
@@ -947,7 +1037,258 @@ class Client {
       groupInfo: change.snapshot.groupInfo,
     );
     _unoffered.remove(k);
+    if (accepted) {
+      try {
+        await _drain(c);
+        await c.confirm();
+      } on MailboxError catch (e) {
+        // Taken, but what waits in this epoch could not be read first, so
+        // the change stays held: the next catch-up finds it on the server,
+        // reads what waits, and applies it (see [_applyOwn]).
+        report({
+          'event': 'apply-deferred',
+          'conversation': k,
+          'epoch': '$epoch',
+          'error': e.message,
+        });
+      }
+    }
     return accepted;
+  }
+
+  /// Everything waiting for this phone, every page read before any is
+  /// handled, in the order the server wrote it ([_inWriteOrder]).
+  Future<List<Envelope>> _readWaiting() async {
+    // Every page first, then the handling: what is skipped stays on the
+    // server and would fill the first page (found in review: 100 waiting in
+    // another conversation hid the one that mattered). Each page starts
+    // from the last one's time, not its position, so an acknowledgement
+    // this phone makes meanwhile (a collect, another conversation's drain,
+    // one that timed out here and lands late) cannot shift a page past a
+    // blob not yet read (third and fourth reviews). The end is the server's
+    // last page (no `next` link), not a short one: fhirant returns at most
+    // 500 whatever is asked (fifth review). A full page holding nothing new
+    // means more than a page share one millisecond: ask for twice as many,
+    // and past what the server returns, read that millisecond by position
+    // ([_crowded]).
+    final waiting = <Envelope>[];
+    final seen = <String>{};
+    final crowded = <String>[];
+    String? since;
+    var count = drainPage;
+    while (true) {
+      final page = await mailbox.collectPage(count: count, since: since);
+      final got = page.envelopes;
+      final fresh = [
+        for (final e in got)
+          if (seen.add(e.id)) e,
+      ];
+      waiting.addAll(fresh);
+      if (!page.more) {
+        break;
+      }
+      if (fresh.isEmpty) {
+        if (got.length == count) {
+          count *= 2;
+          continue;
+        }
+        crowded.add(since!);
+        since = _nextMillisecond(since);
+        count = drainPage;
+        continue;
+      }
+      since = got.last.stored;
+      if (since == null) {
+        throw const MailboxError(
+          'a collected blob has no stored time to page from',
+        );
+      }
+      count = drainPage;
+    }
+    // A crowded millisecond is read last: a write while the server's clock
+    // is behind lands in it, not after the drain's place (sixth review),
+    // and is read here as a write elsewhere is by the next page.
+    for (final at in crowded) {
+      await _readCrowded(at, seen, waiting);
+    }
+    return _inWriteOrder(waiting);
+  }
+
+  /// [envelopes] in the order the server wrote them: by stored time to the
+  /// microsecond. fhirant sorts by the millisecond it keeps, then by id, a
+  /// random UUID, so blobs written in one millisecond come in no order
+  /// (sixth review); a message more than 5 generations behind the newest
+  /// read is refused (openmls `sender_ratchet_max_out_of_order`). The
+  /// reported time keeps the store's stamp, each write 1 µs after the last
+  /// at least (fhir_db `versionStamps`), so it orders them. Stable: blobs
+  /// with no time, or the same, keep the server's order.
+  static List<Envelope> _inWriteOrder(List<Envelope> envelopes) {
+    final ranked =
+        [
+          for (var i = 0; i < envelopes.length; i++)
+            (
+              e: envelopes[i],
+              i: i,
+              t: envelopes[i].stored == null
+                  ? null
+                  : DateTime.parse(envelopes[i].stored!).microsecondsSinceEpoch,
+            ),
+        ]..sort((a, b) {
+          final at = a.t;
+          final bt = b.t;
+          if (at != null && bt != null && at != bt) {
+            return at.compareTo(bt);
+          }
+          return a.i.compareTo(b.i);
+        });
+    return [for (final r in ranked) r.e];
+  }
+
+  /// Reads every blob the server stored in [at]'s millisecond into
+  /// [waiting], for more than a server page holds (fhir_db stamps writes
+  /// 1 µs apart while the server's clock is behind its last stamp, so a
+  /// time cannot move on past them). Only by position: an acknowledgement
+  /// made meanwhile can shift one past a read, so it reads again until a
+  /// read finds nothing new; one landing during that last read is not
+  /// caught (D9). The caller puts [waiting] in write order.
+  Future<void> _readCrowded(
+    String at,
+    Set<String> seen,
+    List<Envelope> waiting,
+  ) async {
+    final ms = _millisecond(at);
+    var found = true;
+    while (found) {
+      found = false;
+      for (final e in await _crowded(at, ms)) {
+        if (seen.add(e.id)) {
+          waiting.add(e);
+          found = true;
+        }
+      }
+    }
+  }
+
+  /// One read, by position, of the blobs stored in millisecond [ms], from
+  /// [at] on, in the server's order.
+  Future<List<Envelope>> _crowded(String at, int ms) async {
+    final pass = <Envelope>[];
+    var offset = 0;
+    while (true) {
+      final page = await mailbox.collectPage(
+        count: drainPage,
+        since: at,
+        offset: offset,
+      );
+      for (final e in page.envelopes) {
+        final stored = e.stored;
+        if (stored == null || _millisecond(stored) != ms) {
+          return pass;
+        }
+        pass.add(e);
+      }
+      if (!page.more) {
+        return pass;
+      }
+      offset += page.envelopes.length;
+    }
+  }
+
+  static int _millisecond(String instant) =>
+      DateTime.parse(instant).millisecondsSinceEpoch;
+
+  /// The first instant after [instant]'s millisecond; the server keeps
+  /// milliseconds, so `ge` it leaves that whole millisecond out.
+  static String _nextMillisecond(String instant) =>
+      DateTime.fromMillisecondsSinceEpoch(
+        _millisecond(instant) + 1,
+        isUtc: true,
+      ).toIso8601String();
+
+  /// Hands on every message waiting on the server for this phone in [c]'s
+  /// current epoch, before the phone moves on to the next: once it has
+  /// moved they are unreadable (openmls keeps no past epoch's keys,
+  /// `max_past_epochs` 0) and the collect would delete them as
+  /// `undecryptable`, the sender told nothing (found in review 2026-12-13:
+  /// a send or a key refresh before the first collect after an outage
+  /// applied the phone's held change and lost what the others wrote during
+  /// it). Messages for other conversations or epochs are left for the
+  /// collect. One more read per epoch the phone moves through.
+  Future<void> _drain(Conversation c) async {
+    final epoch = await c.epoch();
+    if (epoch == BigInt.zero) {
+      // A conversation being started: nobody has written in it.
+      return;
+    }
+    for (final e in await _readWaiting()) {
+      if (e.label != Label.message && e.label != Label.call) {
+        continue;
+      }
+      try {
+        if (!_sameBytes(peekConversationId(e.bytes), c.id) ||
+            peekEpoch(e.bytes) != epoch) {
+          continue;
+        }
+      } on KeysError {
+        continue;
+      }
+      if (!_taken.add(e.id)) {
+        continue;
+      }
+      try {
+        await _handle(e);
+      } on KeysError catch (err) {
+        report({
+          'event': 'undecryptable',
+          'id': e.id,
+          'label': e.label.code,
+          'error': err.message,
+        });
+      }
+      await mailbox.acknowledge(e.id);
+    }
+  }
+
+  /// Ids of collected blobs handed to [_handle], by the collect or a drain,
+  /// so neither hands one on twice.
+  final Set<String> _taken = {};
+
+  /// Welcomes not yet taken by the server, per conversation (hex).
+  final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
+
+  Future<void> _sendWelcome(String k) async {
+    final w = _unwelcomed[k]!;
+    await mailbox.send(
+      to: w.peer,
+      label: Label.welcome,
+      bytes: w.welcome,
+      uploadKey: sha256.convert(w.welcome).toString(),
+    );
+    _unwelcomed.remove(k);
+    report({'event': 'welcome-sent', 'conversation': k, 'peer': w.peer});
+  }
+
+  /// Applies this phone's held change if [held], the server's commit for
+  /// the next epoch, is it: true if, once applied, this phone's tag is the
+  /// one in the GroupInfo beside [held]. False, with nothing changed, if no
+  /// change is held. If one is held and the tags differ the server's commit
+  /// is not this phone's, and the caller rejoins, which replaces the state.
+  Future<bool> _applyOwn(Conversation c, Envelope held) async {
+    if (held.extra.isEmpty) {
+      return false;
+    }
+    final Uint8List theirs;
+    try {
+      theirs = Snapshot(groupInfo: held.extra[0]).confirmationTag;
+    } on KeysError {
+      return false;
+    }
+    final before = await c.epoch();
+    await c.confirm();
+    if (await c.epoch() == before) {
+      return false;
+    }
+    return _sameBytes(await c.confirmationTag(), theirs);
   }
 
   /// A decrypted chat blob: MIMI content, its id worked out from the sender

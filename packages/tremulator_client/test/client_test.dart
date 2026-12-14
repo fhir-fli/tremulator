@@ -71,7 +71,8 @@ void main() {
     expect((await first).text, 'ring ring');
   });
 
-  test('a phone whose commit lost the race rejoins and talks again', () async {
+  test("a phone whose commit lost the race takes the winner's and talks "
+      'again', () async {
     final wire = Wire();
     final carolLog = <Map<String, Object?>>[];
     final carol = await phone(
@@ -89,9 +90,10 @@ void main() {
     // Both rotate keys at once. Carol's refresh catches up (nothing new),
     // makes her change, and her offer is held on the way; meanwhile
     // Alice's commit for the same epoch reaches the server first. Carol's
-    // is refused, so inside refreshKeys she rejoins from Alice's snapshot
-    // and offers her rejoin commit. (Two refreshes one after the other no
-    // longer race: each catches up first.)
+    // is refused, so inside refreshKeys she applies Alice's, which drops
+    // her own: her change was held, so there is nothing to rejoin from.
+    // (Two refreshes one after the other do not race: each catches up
+    // first.)
     final release = wire.hangPosts();
     final carolRefresh = carol.refreshKeys(b);
     while (wire.held == 0) {
@@ -102,11 +104,10 @@ void main() {
     await carolRefresh;
     final offers = carolLog.where((e) => e['event'] == 'refreshed-keys');
     expect(offers.single['commit-accepted'], isFalse);
-    expect(carolLog.where((e) => e['event'] == 'out-of-step').length, 1);
-    final rejoined = carolLog.where((e) => e['event'] == 'rejoined').single;
-    expect(rejoined['commit-accepted'], isTrue);
+    expect(carolLog.where((e) => e['event'] == 'out-of-step'), isEmpty);
+    expect(carolLog.where((e) => e['event'] == 'rejoined'), isEmpty);
+    expect(await b.confirmationTag(), await a.confirmationTag());
 
-    // Alice collects Carol's rejoin commit and they are in step again.
     await alice.collect();
     final a2 = alice.keys.conversation(a.id);
     final b2 = carol.keys.conversation(a.id);
@@ -126,18 +127,31 @@ void main() {
   });
 
   test('a wake-up during a collect is not lost', () async {
-    final c = await alice.open('bob-phone');
-    await bob.collect();
+    final wire = Wire();
+    final carol = await phone(
+      'carol-phone',
+      server.base,
+      mailbox: Mailbox(base: server.base, client: wire),
+    );
+    addTearDown(carol.close);
+    final c = await alice.open('carol-phone');
+    await carol.collect();
     final got = <String>[];
-    bob.incoming.listen((m) => got.add(m.text));
+    carol.incoming.listen((m) => got.add(m.text));
     await alice.send(c, 'first');
-    // Start a collect, and while it runs a second message arrives with a
-    // second wake-up. The second collect call must make the first go round
-    // again rather than be dropped.
-    final running = bob.collect();
+    // Start a collect and hold it in its catch-up, after it has handed on
+    // the first message; meanwhile a second message arrives with a second
+    // wake-up. The second collect call must make the first go round again
+    // rather than be dropped.
+    final release = wire.holdNextCommitRead();
+    final running = carol.collect();
+    while (wire.commitReadsHeld == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     await alice.send(c, 'second');
-    final dropped = await bob.collect();
+    final dropped = await carol.collect();
     expect(dropped, 0, reason: 'the call during a collect returns at once');
+    release();
     await running;
     expect(got, ['first', 'second']);
   });

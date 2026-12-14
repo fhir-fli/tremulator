@@ -296,22 +296,115 @@ message is our choice; neither draft says how a report travels.
   in-flight commit as missing and rejoin needlessly, are untested. A
   phone at epoch 1 has nothing to rejoin from; there the others joined by
   welcome at epoch 1, so they are in step anyway.
-- **Found 2026-12-13 by the third review, older than these fixes, open:**
-  while a phone's own commit is held back (its offer failed, the link is
-  down), the other members keep writing in the epoch the server holds,
-  which this phone has already left. When its link returns, its collect
-  reads those messages before re-offering, cannot decrypt them, logs
-  `undecryptable` and deletes them. Reproduced in a test: Bob's message
-  sent during Dana's outage never reaches her, and Bob is told nothing.
-  The window is the whole outage, not a moment. The library applies
-  every change the moment it is made (openmls 3.3.0
-  `rust/src/api/engine.rs`: `self_update`, `add_members`,
-  `flexible_commit` and `commit_to_pending_proposals` all call
-  `merge_pending_commit` before returning), so a change cannot be held
-  until the server takes it. Closing this needs either keeping a past
-  epoch's keys for a while (openmls `max_past_epochs`, 0 now) or a
-  library change that holds a commit until the server accepts it; the
-  first is a security trade-off, Grey's to decide.
+- **Found 2026-12-13 by the third review, older than these fixes; fixed
+  the same day (held changes):** while a phone's own commit was held back
+  (its offer failed, the link down), the others kept writing in the epoch
+  the server holds, which this phone had already left; when its link
+  returned it could not decrypt those messages, logged `undecryptable`
+  and deleted them, and the sender was told nothing. Measured before the
+  fix: both tests below fail on main 17f649f4 (Dana reads nothing of what
+  Bob sent during her outage). The cause was ours, not the library's: we
+  made changes with the wrapper calls that apply them at once
+  (`self_update`, `add_members`), against RFC 9420 section 14, read
+  verbatim 2026-12-13: "The generation of Commit messages MUST NOT modify
+  a client's state, since the client doesn't know at that time whether
+  the changes implied by the Commit message will conflict with another
+  Commit or not. Similarly, the Welcome message corresponding to a Commit
+  MUST NOT be delivered to a new joiner until it's clear that the Commit
+  has been accepted." openmls_dart 3.3.0, the version we lock, already
+  offers the held form (`flexibleCommit` with
+  `FlexibleCommitOptions.keepPending`); this entry said earlier that only
+  a library change or past-epoch keys could close it, which was wrong.
+  Now every change (`Conversation.add`, `remove`, `refreshKeys`) is held:
+  the phone stays in its epoch, reads and writes there, and applies the
+  change (`Conversation.confirm`) only when the server takes it. Refused,
+  the catch-up applies whichever commit the server holds: a rival's
+  (which drops the held one, openmls `merge_staged_commit`), or its own
+  whose answer was lost (the library will not process its own commit, so
+  the client applies the held one and checks its tag against the
+  GroupInfo beside the server's copy). No past-epoch keys are kept, so
+  nothing changes for a stolen phone. Holding the change alone fixed only
+  one order (review 2026-12-13): if the phone's first act after the link
+  returned was a send or a refresh, its catch-up applied the change before
+  any collect, and what the others wrote during the outage was again
+  unreadable and deleted; the same happened with no outage when a phone
+  refreshed before collecting a waiting message (both measured: lost on
+  17f649f4 and on the first version of this fix). Now, before the phone
+  leaves an epoch (its own change taken, or another's commit applied), it
+  reads every message waiting for it in that epoch (`Client._drain`): one
+  more read per epoch moved through, more if more than a page (200) waits;
+  every page is read before any is handled, since what is skipped (other
+  conversations, other epochs) stays on the server (second review: past
+  100 waiting the rest were lost). Each page starts from the last one's
+  stored time (`_lastUpdated=ge`), not from a position: read by
+  position, an acknowledgement this phone made meanwhile (a collect,
+  another conversation's drain, or one that timed out here and landed
+  late) shifted the next page past an unread blob (third review: two
+  lost; counting acknowledgements did not close it, fourth review: one
+  that timed out is invisible to the count). The end is the server's last page
+  (no `next` link), not a short page: fhirant returns at most 500 however
+  many are asked for, and ending on a short page lost the rest (fifth
+  review: 10 of 510). A full page with nothing new means more than a page
+  share one millisecond; the next read asks for twice as many. Past what
+  the server returns (more than 500 in one millisecond, which fhir_db
+  makes when the server's clock is behind its last stamp: it stamps each
+  write 1 µs after the last), that millisecond is read by position after
+  the last page (a write while the clock is behind lands in it, not after
+  the drain's place; sixth review), again until a read finds nothing new. Not caught: an acknowledgement landing during that
+  last read, which needs both at once. Within one millisecond fhirant
+  lists blobs by id, a random UUID, and a message more than 5 generations
+  behind the newest read is refused (openmls
+  `sender_ratchet_max_out_of_order`), so the drain and every collect
+  read every page first and handle them in stored-time order to the
+  microsecond, which fhir_db stamps at least 1 µs apart (`versionStamps`,
+  read, not measured: in the 510-blob test each write took its own
+  millisecond; measured there, fhirant reports microseconds and the
+  stamps rise in write order). Sixth review: 5 of 5 runs lost messages
+  read in the server's order; seventh: a collect that sorted one page of
+  100 at a time handed 100 of 120, and the next collect refused most of
+  the rest as too old (20 in one run, 18 in another). A collect now
+  hands nothing on until every page is read: one failed read of a large
+  backlog (more than one page, 200) means the whole collect is tried
+  again after `collectRetry`, nothing lost (eighth review: 0 handed, then
+  120 of 120 on the retry); how often that costs time on a real link is
+  unmeasured.
+  A drain at epoch 0 (a start) reads nothing. If that read
+  fails after the server took
+  the phone's change, the change stays held and the next catch-up applies
+  it (`apply-deferred`); the caller is not told it failed. Starting a conversation now offers
+  the commit first and sends the welcome only after the server took it;
+  if the offer fails the start fails and nothing is left. If only the
+  welcome fails, the conversation stands and the welcome goes again at
+  its next catch-up (`welcome-failed`, `welcome-sent`); in memory only, so
+  a restart before then leaves a conversation the peer never joins. If the
+  first copy did arrive (only its answer was lost) and the peer collected
+  it, the second is stored again and the peer logs it `undecryptable` (its
+  key package is spent), as for a resent message; the conversation is not
+  affected.
+  After a restart
+  the held change is still in the key store (tried: closed and reopened,
+  2026-12-13, and `packages/tremulator_keys/test/key_store_test.dart`)
+  but its bytes are not, so the first catch-up drops it
+  (`Conversation.discard`) unless the server holds it, in which case it
+  is applied. A rejoin cannot be held (the wrapper's external join
+  applies at once), so the rejoin keep, re-offer and `commit-missing`
+  above stay for rejoins only; a rival commit no longer makes a phone
+  rejoin. If reading a rival's commit fails for any other reason while a
+  change is held, the phone applies its own, finds the tag differs, and
+  rejoins: the same end as before, by a longer road. Tests:
+  `packages/tremulator_client/test/epoch_test.dart` ("the other's
+  messages sent while the change is held…" in each order, "…after their
+  own change…", the restart tests, the start and welcome tests) and
+  `packages/tremulator_keys/test/conversation_test.dart`. The removal
+  script now has 34 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  one test file at a time); full run of 2026-12-14: 33 fail at least one test, none ran past the limit. A run past the
+  script's 600 s limit counts as failing (once, on 2026-12-13, the drain's
+  paging removed hung the suite; run alone it failed its test in the
+  normal time). The one that does not fail: a refresh that holds the lock
+  only for its catch-up, not from making the change to offering it. With
+  held changes a send waits on the same offer anyway (it re-offers a
+  change still unanswered), so what that lock still covers is the moment
+  between making the change and recording it; kept, untested.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.

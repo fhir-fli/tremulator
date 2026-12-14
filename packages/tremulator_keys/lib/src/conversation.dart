@@ -25,18 +25,29 @@ class Member {
   final Uint8List publicKey;
 }
 
-/// A change to a conversation, already applied locally, to be sent on.
+/// A change to a conversation, made but not yet applied: this phone stays
+/// in its current epoch until [Conversation.confirm].
 ///
-/// The library applies every change to this phone's state the moment it is
-/// made (openmls_dart 3.2.1, `rust/src/api/engine.rs`, read 2026-10-06:
-/// `add_members`, `remove_members`, `self_update` and `flexible_commit` all
-/// call `merge_pending_commit` before returning). So a change cannot be held
-/// back until the server accepts it. If the server rejects [commit] because
-/// another member's change for the same epoch got there first, this phone is
-/// out of step and must [KeyStore.rejoin] from the newest [Snapshot] another
-/// member published. RFC 9750 section 5.2, read verbatim from rfc9750.txt
-/// (rfc-editor.org, 2026-10-06): "the group must agree on a single MLS
-/// Commit message that ends each epoch and begins the next one."
+/// RFC 9420 section 14, read verbatim from rfc9420.txt (rfc-editor.org,
+/// 2026-12-13): "The generation of Commit messages MUST NOT modify a
+/// client's state, since the client doesn't know at that time whether the
+/// changes implied by the Commit message will conflict with another Commit
+/// or not. Similarly, the Welcome message corresponding to a Commit MUST
+/// NOT be delivered to a new joiner until it's clear that the Commit has
+/// been accepted." So offer [commit] to the server; once it takes it, call
+/// [Conversation.confirm], and only then send [welcome]. If another
+/// member's change for the same epoch got there first, applying theirs
+/// with [Conversation.receive] drops this one (openmls 0.9.2
+/// `merge_staged_commit` clears the pending commit). While it waits, this
+/// phone still reads and writes in its current epoch, the one the others
+/// are in. The library keeps it across a restart (openmls 0.9.2
+/// `stage_commit` writes the group state; tried 2026-12-13); the bytes
+/// here it does not keep.
+///
+/// Made with openmls_dart 3.3.0 `flexibleCommit` and
+/// `FlexibleCommitOptions.keepPending` (`rust/src/api/engine.rs`, read
+/// 2026-12-13); its `addMembers`, `removeMembers` and `selfUpdate` apply
+/// the change at once and are not used.
 class Change {
   /// Bundles what a change produced.
   const Change({required this.commit, required this.snapshot, this.welcome});
@@ -47,7 +58,8 @@ class Change {
   /// Send to the member being added, if the change added one.
   final Uint8List? welcome;
 
-  /// Publish beside the commit so an out-of-step member can rejoin.
+  /// The epoch the commit leads to, published beside it so an out-of-step
+  /// member can rejoin.
   final Snapshot snapshot;
 }
 
@@ -181,38 +193,58 @@ class Conversation {
 
   /// Adds the phones whose [keyPackages] these are (each an MLSMessage, as
   /// [KeyStore.makeKeyPackage] makes them). Returns the commit for everyone
-  /// and one welcome for the newcomers.
-  Future<Change> add(List<Uint8List> keyPackages) => guarded(() async {
-    final r = await _engine.addMembers(
+  /// and one welcome for the newcomers, held until [confirm] (see [Change]).
+  Future<Change> add(List<Uint8List> keyPackages) => _held(
+    addKeyPackages: [for (final k in keyPackages) unwrapKeyPackage(k)],
+  );
+
+  /// Removes the members at [indices] (from [members]), held until
+  /// [confirm] (see [Change]).
+  Future<Change> remove(List<int> indices) =>
+      _held(removeIndices: Uint32List.fromList(indices));
+
+  /// Rotates this phone's keys, held until [confirm] (see [Change]). Once
+  /// confirmed everyone derives a new epoch key, so a copy of the old state
+  /// cannot read what follows.
+  Future<Change> refreshKeys() => _held(forceSelfUpdate: true);
+
+  /// Applies the change made last, once the server has taken it. Does
+  /// nothing if none is held.
+  Future<void> confirm() =>
+      guarded(() => _engine.mergePendingCommit(groupIdBytes: id));
+
+  /// Drops the change made last, which the server never took. Does nothing
+  /// if none is held.
+  Future<void> discard() =>
+      guarded(() => _engine.clearPendingCommit(groupIdBytes: id));
+
+  Future<Change> _held({
+    List<Uint8List> addKeyPackages = const [],
+    Uint32List? removeIndices,
+    bool forceSelfUpdate = false,
+  }) => guarded(() async {
+    final r = await _engine.flexibleCommit(
       groupIdBytes: id,
       signerBytes: _identity.secret,
-      keyPackagesBytes: [for (final k in keyPackages) unwrapKeyPackage(k)],
+      options: FlexibleCommitOptions(
+        addKeyPackages: addKeyPackages,
+        removeIndices: removeIndices ?? Uint32List(0),
+        forceSelfUpdate: forceSelfUpdate,
+        consumePendingProposals: false,
+        createGroupInfo: true,
+        useRatchetTreeExtension: true,
+        keepPending: true,
+      ),
     );
+    final groupInfo = r.groupInfo;
+    if (groupInfo == null) {
+      throw const KeysError('the library made a change without a GroupInfo');
+    }
     return Change(
       commit: r.commit,
       welcome: r.welcome,
-      snapshot: await snapshot(),
+      snapshot: Snapshot(groupInfo: groupInfo),
     );
-  });
-
-  /// Removes the members at [indices] (from [members]).
-  Future<Change> remove(List<int> indices) => guarded(() async {
-    final r = await _engine.removeMembers(
-      groupIdBytes: id,
-      signerBytes: _identity.secret,
-      memberIndices: indices,
-    );
-    return Change(commit: r.commit, snapshot: await snapshot());
-  });
-
-  /// Rotates this phone's keys. Everyone derives a new epoch key, so a copy
-  /// of the old state cannot read what follows.
-  Future<Change> refreshKeys() => guarded(() async {
-    final r = await _engine.selfUpdate(
-      groupIdBytes: id,
-      signerBytes: _identity.secret,
-    );
-    return Change(commit: r.commit, snapshot: await snapshot());
   });
 
   /// The current [Snapshot], signed by this phone.

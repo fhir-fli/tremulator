@@ -157,10 +157,24 @@ class SwappingMailbox extends Mailbox {
   Envelope? lastCall;
 
   @override
-  Future<List<Envelope>> collect({int count = 100}) async => [
-    for (final e in await super.collect(count: count))
-      if (e.label != Label.call) e else _call(e),
-  ];
+  Future<({List<Envelope> envelopes, bool more})> collectPage({
+    int count = 100,
+    String? since,
+    int offset = 0,
+  }) async {
+    final page = await super.collectPage(
+      count: count,
+      since: since,
+      offset: offset,
+    );
+    return (
+      envelopes: [
+        for (final e in page.envelopes)
+          if (e.label != Label.call) e else _call(e),
+      ],
+      more: page.more,
+    );
+  }
 
   Envelope _call(Envelope e) {
     lastCall = e;

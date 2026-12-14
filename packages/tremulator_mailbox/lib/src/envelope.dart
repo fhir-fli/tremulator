@@ -12,6 +12,7 @@ class Envelope {
     this.from,
     this.extra = const [],
     this.sent,
+    this.stored,
   });
 
   /// The server's id for it; pass to `acknowledge` once stored.
@@ -32,4 +33,8 @@ class Envelope {
 
   /// When the sender said it was sent, as the server stored it.
   final String? sent;
+
+  /// When the server last wrote it (`meta.lastUpdated`): what a paged read
+  /// moves on from (`Mailbox.collect` `since`).
+  final String? stored;
 }

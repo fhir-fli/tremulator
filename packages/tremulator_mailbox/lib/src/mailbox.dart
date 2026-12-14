@@ -268,20 +268,55 @@ class Mailbox {
     return c is Communication ? _envelope(c) : null;
   }
 
-  /// Everything addressed to this phone that is not a commit, oldest first.
-  /// Call [acknowledge] on each once it is safely stored.
-  Future<List<Envelope>> collect({int count = 100}) async {
+  /// Everything addressed to this phone that is not a commit, at most
+  /// [count] of them, by stored millisecond (fhirant lists blobs within one
+  /// millisecond by id, so not oldest first there: order by
+  /// [Envelope.stored]). Call [acknowledge] on each once it is safely
+  /// stored. One page of [collectPage].
+  Future<List<Envelope>> collect({int count = 100}) async =>
+      (await collectPage(count: count)).envelopes;
+
+  /// One page of what [collect] returns: at most [count] (the server may
+  /// return fewer; fhirant at most 500), with [since] only blobs the server
+  /// wrote at or after that instant (`_lastUpdated=ge`), skipping [offset]
+  /// of them; [more] is whether the server's answer had a `next` link (R4B
+  /// http.html 3.1.0.14, Paging), which a short page does not settle. That
+  /// section has a client follow the server's links; this one builds its
+  /// own (`since`, `_offset`), which fhirant's `next` (offset plus count,
+  /// same query) matches.
+  ///
+  /// A reader wanting more than one page passes the last one's
+  /// [Envelope.stored] as [since], and drops the ids it already has: the
+  /// next page starts from a time, not a position, so a blob deleted
+  /// meanwhile cannot shift it past one not yet read (third review of the
+  /// drain: paging by `_offset`, two were lost). fhirant reports
+  /// microseconds and keeps milliseconds; measured 2026-12-13, its `ge`
+  /// with the reported value still returns the blob it came from. [offset]
+  /// is for more blobs in one millisecond than a page holds, where a time
+  /// cannot move on.
+  Future<({List<Envelope> envelopes, bool more})> collectPage({
+    int count = 100,
+    String? since,
+    int offset = 0,
+  }) async {
     final bundle = await _search('Communication', {
       'recipient': 'Device/$device',
       'status': 'in-progress',
       'category': _collectable,
       '_sort': '_lastUpdated',
       '_count': '$count',
+      if (since != null) '_lastUpdated': 'ge$since',
+      if (offset > 0) '_offset': '$offset',
     });
-    return [
-      for (final e in bundle.entry ?? const <BundleEntry>[])
-        if (e.resource case final Communication c) _envelope(c),
-    ];
+    return (
+      envelopes: [
+        for (final e in bundle.entry ?? const <BundleEntry>[])
+          if (e.resource case final Communication c) _envelope(c),
+      ],
+      more: (bundle.link ?? const <BundleLink>[]).any(
+        (l) => l.relation.valueString == 'next',
+      ),
+    );
   }
 
   /// Deletes a collected blob so the server keeps nothing (D8).
@@ -403,6 +438,7 @@ class Mailbox {
       extra: payloads.length > 1 ? payloads.sublist(1) : const <Uint8List>[],
       from: c.sender?.reference?.valueString?.replaceFirst('Device/', ''),
       sent: c.sent?.valueString,
+      stored: c.meta?.lastUpdated?.valueString,
     );
   }
 
