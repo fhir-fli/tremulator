@@ -537,6 +537,9 @@ void main() {
         base: server.base,
         client: ellaWire,
         cap: 4,
+        // Other 0-2 first, so deleting two of them shifts held 1 past the
+        // read by position.
+        listInWriteOrder: true,
       );
       final ella = await Client.start(
         keys: await keyStore('ella-phone'),
@@ -565,7 +568,7 @@ void main() {
       // A collect beside the drain acknowledges the two oldest, already
       // read, just as the drain starts reading by position.
       mb.beforeOffsetRead = () async {
-        for (final e in await mb.collect(count: 2)) {
+        for (final e in await mb.oldest(2)) {
           await mb.acknowledge(e.id);
         }
       };
@@ -579,6 +582,90 @@ void main() {
         [for (var i = 0; i < 8; i++) 'held $i'],
       );
     }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('a message written into a crowded millisecond while the drain reads '
+        'on is read', () async {
+      final ellaWire = Wire();
+      final mb = SameInstantMailbox(
+        base: server.base,
+        client: ellaWire,
+        cap: 4,
+      );
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 3,
+      );
+      addTearDown(ella.close);
+      final fayWire = Wire();
+      final fay = await Client.start(
+        keys: await keyStore('fay-phone'),
+        mailbox: Mailbox(base: server.base, client: fayWire),
+        collectRetry: const Duration(hours: 1),
+      );
+      addTearDown(fay.close);
+      final c = await ella.open('fay-phone');
+      await fay.collect();
+      final faysView = fay.keys.conversation(c.id);
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 6; i++) {
+        await fay.send(faysView, 'held $i');
+      }
+      // Fay writes before Ella's change is taken; her message reaches the
+      // server only while Ella's drain is reading on.
+      final release = fayWire.hangPosts();
+      final late = fay.send(faysView, 'late');
+      while (fayWire.held == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      ellaWire.failPosts = false;
+      mb.beforeNextMillisecondRead = () async {
+        release();
+        await late;
+      };
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.send(c, 'first thing');
+      expect(mb.beforeNextMillisecondRead, isNull);
+      expect(
+        [for (final m in got) m.text],
+        [
+          for (var i = 0; i < 6; i++) 'held $i',
+          'late',
+        ],
+      );
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('messages written in one millisecond are collected in the order '
+        'they were written, not the order the server lists them', () async {
+      final ellaLog = <Map<String, Object?>>[];
+      final mb = SameInstantMailbox(base: server.base);
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        report: ellaLog.add,
+        collectRetry: const Duration(hours: 1),
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      // 16 so that the server's order, by random id, is all but certain to
+      // put one more than 5 behind a later one.
+      for (var i = 0; i < 16; i++) {
+        await bob.send(bobsView, 'm $i');
+      }
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      await ella.collect();
+      expect(
+        [for (final m in got) m.text],
+        [for (var i = 0; i < 16; i++) 'm $i'],
+      );
+      expect(events(ellaLog, 'undecryptable'), isEmpty);
+    });
 
     test("an acknowledgement between a drain's pages does not make it skip "
         'a message', () async {
@@ -1063,17 +1150,39 @@ class GapMailbox extends Mailbox {
 }
 
 /// A mailbox on which every blob reads as stored in one millisecond, the
-/// first one's, and that returns at most [cap] a page, as fhirant caps
-/// `_count` (500): what a server whose clock went back stores (fhir_db
-/// stamps each write 1 µs after its last).
+/// first one's, each a few microseconds after the one written before it
+/// (what fhir_db's `versionStamps` writes while the server's clock is
+/// behind its last stamp), in fhirant's order for that: by id, a random
+/// UUID; and that returns at most [cap] a page, as fhirant caps `_count`
+/// (500), with `more` when more are left.
 class SameInstantMailbox extends Mailbox {
-  SameInstantMailbox({required super.base, super.client, this.cap = 1000});
+  SameInstantMailbox({
+    required super.base,
+    super.client,
+    this.cap = 1000,
+    this.listInWriteOrder = false,
+  });
 
   final int cap;
-  String? _first;
+
+  /// List in the order written instead of by id: one of the orders a
+  /// random id can give, fixed so a test knows which blob is where.
+  final bool listInWriteOrder;
+  int? _base;
+  int? _firstReal;
 
   /// Run once, just before the first read by position (`_offset`).
   Future<void> Function()? beforeOffsetRead;
+
+  /// Run once, when a read first asks for what comes after the millisecond.
+  Future<void> Function()? beforeNextMillisecondRead;
+
+  /// The [n] oldest, in the order they were written.
+  Future<List<Envelope>> oldest(int n) async =>
+      (await super.collectPage(count: n)).envelopes;
+
+  static int _micros(String instant) =>
+      DateTime.parse(instant).microsecondsSinceEpoch;
 
   @override
   Future<({List<Envelope> envelopes, bool more})> collectPage({
@@ -1081,10 +1190,10 @@ class SameInstantMailbox extends Mailbox {
     String? since,
     int offset = 0,
   }) async {
-    if (since != null &&
-        _first != null &&
-        DateTime.parse(since).millisecondsSinceEpoch >
-            DateTime.parse(_first!).millisecondsSinceEpoch) {
+    if (since != null && _base != null && _micros(since) ~/ 1000 > _base!) {
+      final b = beforeNextMillisecondRead;
+      beforeNextMillisecondRead = null;
+      await b?.call();
       return (envelopes: const <Envelope>[], more: false);
     }
     if (offset > 0 && beforeOffsetRead != null) {
@@ -1092,25 +1201,38 @@ class SameInstantMailbox extends Mailbox {
       beforeOffsetRead = null;
       await b();
     }
-    final got = await super.collectPage(
-      count: count < cap ? count : cap,
-      offset: offset,
-    );
-    _first ??= got.envelopes.firstOrNull?.stored;
+    final all = (await super.collectPage(count: 500)).envelopes;
+    if (all.isEmpty) {
+      return (envelopes: const <Envelope>[], more: false);
+    }
+    _firstReal ??= _micros(all.first.stored!);
+    _base ??= _firstReal! ~/ 1000;
+    final faked = [
+      for (final e in all)
+        Envelope(
+          id: e.id,
+          label: e.label,
+          bytes: e.bytes,
+          extra: e.extra,
+          from: e.from,
+          sent: e.sent,
+          stored: DateTime.fromMicrosecondsSinceEpoch(
+            _base! * 1000 +
+                ((_micros(e.stored!) - _firstReal!) ~/ 1000).clamp(0, 999),
+            isUtc: true,
+          ).toIso8601String(),
+        ),
+    ];
+    if (!listInWriteOrder) {
+      faked.sort((a, b) => a.id.compareTo(b.id));
+    }
+    final take = count < cap ? count : cap;
+    final end = offset + take < faked.length ? offset + take : faked.length;
     return (
-      envelopes: [
-        for (final e in got.envelopes)
-          Envelope(
-            id: e.id,
-            label: e.label,
-            bytes: e.bytes,
-            extra: e.extra,
-            from: e.from,
-            sent: e.sent,
-            stored: _first,
-          ),
-      ],
-      more: got.more,
+      envelopes: offset < faked.length
+          ? faked.sublist(offset, end)
+          : const <Envelope>[],
+      more: end < faked.length,
     );
   }
 }

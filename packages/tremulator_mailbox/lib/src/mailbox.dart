@@ -278,7 +278,10 @@ class Mailbox {
   /// return fewer; fhirant at most 500), with [since] only blobs the server
   /// wrote at or after that instant (`_lastUpdated=ge`), skipping [offset]
   /// of them; [more] is whether the server's answer had a `next` link (R4B
-  /// search 3.1.1.6, paging), which a short page does not settle.
+  /// http.html 3.1.0.14, Paging), which a short page does not settle. That
+  /// section has a client follow the server's links; this one builds its
+  /// own (`since`, `_offset`), which fhirant's `next` (offset plus count,
+  /// same query) matches.
   ///
   /// A reader wanting more than one page passes the last one's
   /// [Envelope.stored] as [since], and drops the ids it already has: the

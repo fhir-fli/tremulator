@@ -630,7 +630,7 @@ class Client {
   Future<int> _collectNow() async {
     try {
       var handled = 0;
-      for (final e in await mailbox.collect()) {
+      for (final e in _inWriteOrder(await mailbox.collect())) {
         // Handled already by a catch-up's drain (see [_drain]): only the
         // acknowledgement is left.
         if (!_taken.add(e.id)) {
@@ -1053,38 +1053,59 @@ class Client {
     return accepted;
   }
 
-  /// Reads every blob the server stored in [at]'s millisecond, for more
-  /// than a server page holds (fhir_db stamps writes 1 µs apart while the
-  /// server's clock is behind its last stamp, so a time cannot move on
-  /// past them). Only by position: an acknowledgement made meanwhile can
-  /// shift one past a read, so it reads again until a read finds nothing
-  /// new (a blob read only in a later pass, appended, came out of order and
-  /// was refused as too old, so [waiting] takes that millisecond in the
-  /// last read's order); one landing during that last read is not caught
-  /// (D9).
+  /// [envelopes] in the order the server wrote them: by stored time to the
+  /// microsecond. fhirant sorts by the millisecond it keeps, then by id, a
+  /// random UUID, so blobs written in one millisecond come in no order
+  /// (sixth review); a message more than 5 generations behind the newest
+  /// read is refused (openmls `sender_ratchet_max_out_of_order`). The
+  /// reported time keeps the store's stamp, each write 1 µs after the last
+  /// at least (fhir_db `versionStamps`), so it orders them. Stable: blobs
+  /// with no time, or the same, keep the server's order.
+  static List<Envelope> _inWriteOrder(List<Envelope> envelopes) {
+    final ranked =
+        [
+          for (var i = 0; i < envelopes.length; i++)
+            (
+              e: envelopes[i],
+              i: i,
+              t: envelopes[i].stored == null
+                  ? null
+                  : DateTime.parse(envelopes[i].stored!).microsecondsSinceEpoch,
+            ),
+        ]..sort((a, b) {
+          final at = a.t;
+          final bt = b.t;
+          if (at != null && bt != null && at != bt) {
+            return at.compareTo(bt);
+          }
+          return a.i.compareTo(b.i);
+        });
+    return [for (final r in ranked) r.e];
+  }
+
+  /// Reads every blob the server stored in [at]'s millisecond into
+  /// [waiting], for more than a server page holds (fhir_db stamps writes
+  /// 1 µs apart while the server's clock is behind its last stamp, so a
+  /// time cannot move on past them). Only by position: an acknowledgement
+  /// made meanwhile can shift one past a read, so it reads again until a
+  /// read finds nothing new; one landing during that last read is not
+  /// caught (D9). The caller puts [waiting] in write order.
   Future<void> _readCrowded(
     String at,
     Set<String> seen,
     List<Envelope> waiting,
   ) async {
     final ms = _millisecond(at);
-    List<Envelope> pass;
     var found = true;
-    do {
-      pass = await _crowded(at, ms);
+    while (found) {
       found = false;
-      for (final e in pass) {
+      for (final e in await _crowded(at, ms)) {
         if (seen.add(e.id)) {
+          waiting.add(e);
           found = true;
         }
       }
-    } while (found);
-    waiting
-      ..removeWhere((e) {
-        final stored = e.stored;
-        return stored != null && _millisecond(stored) == ms;
-      })
-      ..addAll(pass);
+    }
   }
 
   /// One read, by position, of the blobs stored in millisecond [ms], from
@@ -1152,6 +1173,7 @@ class Client {
     // ([_crowded]).
     final waiting = <Envelope>[];
     final seen = <String>{};
+    final crowded = <String>[];
     String? since;
     var count = drainPage;
     while (true) {
@@ -1170,7 +1192,7 @@ class Client {
           count *= 2;
           continue;
         }
-        await _readCrowded(since!, seen, waiting);
+        crowded.add(since!);
         since = _nextMillisecond(since);
         count = drainPage;
         continue;
@@ -1183,7 +1205,13 @@ class Client {
       }
       count = drainPage;
     }
-    for (final e in waiting) {
+    // A crowded millisecond is read last: a write while the server's clock
+    // is behind lands in it, not after the drain's place (sixth review),
+    // and is read here as a write elsewhere is by the next page.
+    for (final at in crowded) {
+      await _readCrowded(at, seen, waiting);
+    }
+    for (final e in _inWriteOrder(waiting)) {
       if (e.label != Label.message && e.label != Label.call) {
         continue;
       }

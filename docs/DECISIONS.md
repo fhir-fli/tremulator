@@ -348,10 +348,17 @@ message is our choice; neither draft says how a report travels.
   share one millisecond; the next read asks for twice as many. Past what
   the server returns (more than 500 in one millisecond, which fhir_db
   makes when the server's clock is behind its last stamp: it stamps each
-  write 1 µs after the last), that millisecond is read by position, again
-  until a read finds nothing new, and taken in the last read's order (a
-  blob appended out of order was refused as too old). Not caught: an
-  acknowledgement landing during that last read, which needs both at once.
+  write 1 µs after the last), that millisecond is read by position after
+  the last page (a write while the clock is behind lands in it, not after
+  the drain's place; sixth review), again until a read finds nothing new. Not caught: an acknowledgement landing during that
+  last read, which needs both at once. Within one millisecond fhirant
+  lists blobs by id, a random UUID, and a message more than 5 generations
+  behind the newest read is refused (openmls
+  `sender_ratchet_max_out_of_order`), so the drain and every collect
+  handle a page in stored-time order to the microsecond, which fhir_db
+  stamps at least 1 µs apart (sixth review: 5 of 5 runs lost messages
+  read in the server's order; measured on fhirant, 510 stamps distinct
+  and rising in write order).
   A drain at epoch 0 (a start) reads nothing. If that read
   fails after the server took
   the phone's change, the change stays held and the next catch-up applies
@@ -380,13 +387,11 @@ message is our choice; neither draft says how a report travels.
   messages sent while the change is held…" in each order, "…after their
   own change…", the restart tests, the start and welcome tests) and
   `packages/tremulator_keys/test/conversation_test.dart`. The removal
-  script now has 28 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
-  one test file at a time, run 2026-12-13); 27 fail at least one test (the two newest, the
-  acknowledgement re-read and the epoch-0 skip, run alone the same day).
-  (In that run one removal, the drain's paging, made the whole suite run
-  past the script's 600 s limit once; run again alone it failed its test
-  in the normal time. The script now counts a run past the limit as
-  failing.) The one that does not fail: a refresh that holds the lock
+  script now has 34 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  one test file at a time); full run of 2026-12-14: FULLRUN. A run past the
+  script's 600 s limit counts as failing (once, on 2026-12-13, the drain's
+  paging removed hung the suite; run alone it failed its test in the
+  normal time). The one that does not fail: a refresh that holds the lock
   only for its catch-up, not from making the change to offering it. With
   held changes a send waits on the same offer anyway (it re-offers a
   change still unanswered), so what that lock still covers is the moment

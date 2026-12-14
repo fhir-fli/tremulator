@@ -27,7 +27,8 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "notakenskip", "notakenremove", "nodrainpages",
              "nodeferapply", "nodrainzero", "nopagedoubling", "nopagerefresh",
              "shortpageend", "nocrowded", "nocrowdedrepeat",
-             "nocrowdedorder"]
+             "nowriteorder",
+             "nocollectorder"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -121,21 +122,18 @@ if m=='shortpageend': rep('''      if (!page.more) {
         break;
       }
       if (fresh.isEmpty) {''')
-if m=='nocrowded': rep('''        await _readCrowded(since!, seen, waiting);
-''','''        since!;
-''')
-if m=='nocrowdedrepeat': rep('''    } while (found);''','''    } while (false);''')
-if m=='nocrowdedorder':
-    rep('''        if (seen.add(e.id)) {
-          found = true;''','''        if (seen.add(e.id)) {
-          waiting.add(e);
-          found = true;''')
-    rep('''    waiting
-      ..removeWhere((e) {
-        final stored = e.stored;
-        return stored != null && _millisecond(stored) == ms;
-      })
-      ..addAll(pass);''','')
+if m=='nocrowdedrepeat': rep('''          found = true;
+        }
+      }
+    }''','''          found = false;
+        }
+      }
+    }''')
+if m=='nocrowded': rep('''    for (final at in crowded) {
+      await _readCrowded(at, seen, waiting);
+    }''','')
+if m=='nowriteorder': rep('for (final e in _inWriteOrder(waiting))','for (final e in waiting)')
+if m=='nocollectorder': rep('_inWriteOrder(await mailbox.collect())','await mailbox.collect()')
 if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();

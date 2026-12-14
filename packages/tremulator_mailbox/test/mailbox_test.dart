@@ -98,6 +98,43 @@ void main() {
     expect(all.more, isFalse);
   });
 
+  test('the server returns at most 500 a page and says when more are left; '
+      'stored times rise in the order blobs were written', () async {
+    for (var i = 0; i < 510; i++) {
+      await alice.send(
+        to: bob.device,
+        label: Label.message,
+        bytes: mls(2, 'm$i'),
+      );
+    }
+    final first = await bob.collectPage(count: 800);
+    expect(first.envelopes, hasLength(500), reason: 'fhirant kMaxPageSize');
+    expect(first.more, isTrue, reason: 'ten more wait');
+    final rest = await bob.collectPage(
+      count: 800,
+      since: first.envelopes.last.stored,
+    );
+    final ids = {for (final e in first.envelopes) e.id};
+    final all = [
+      ...first.envelopes,
+      for (final e in rest.envelopes)
+        if (!ids.contains(e.id)) e,
+    ];
+    expect(rest.more, isFalse);
+    expect(all, hasLength(510));
+    final times = [
+      for (final e in all) DateTime.parse(e.stored!).microsecondsSinceEpoch,
+    ];
+    final order = [for (final e in all) int.parse(body(e.bytes).substring(1))];
+    final byTime = [for (var i = 0; i < all.length; i++) i]
+      ..sort((a, b) => times[a].compareTo(times[b]));
+    expect(
+      [for (final i in byTime) order[i]],
+      [for (var i = 0; i < 510; i++) i],
+    );
+    expect(times.toSet(), hasLength(510), reason: 'no two stamps alike');
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('a send repeated with its upload key leaves one copy', () async {
     final first = await alice.send(
       to: bob.device,
