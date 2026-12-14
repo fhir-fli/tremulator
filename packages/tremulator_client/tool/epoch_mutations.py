@@ -25,7 +25,7 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "applyownnotag", "nodiscard", "openwelcomefirst",
              "nodrainwalk", "nodrainoffer", "nowelcomeretry",
              "notakenskip", "notakenremove", "nodrainpages",
-             "nodeferapply"]
+             "nodeferapply", "nodrainzero", "noackrecheck"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -117,6 +117,10 @@ if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();
       } on StateError catch (e) {''')
+if m=='nodrainzero': rep('''    if (epoch == BigInt.zero) {
+      // A conversation being started''','''    if (false) {
+      // A conversation being started''')
+if m=='noackrecheck': rep('''      if (pages == 1 || (calm && mailbox.acknowledgementsStarted == started)) {''','''      if (true) {''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

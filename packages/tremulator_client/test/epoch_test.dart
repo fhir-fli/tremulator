@@ -446,16 +446,64 @@ void main() {
       expect(events(danaLog, 'undecryptable'), isEmpty);
     });
 
-    test('a start whose read before applying fails still starts', () async {
+    test('a start does not read the mailbox before applying its change: '
+        'nobody has written in a conversation not yet started', () async {
       wire.failCollectReads = 1;
       final c = await dana.open('bob-phone');
+      expect(wire.failCollectReads, 1, reason: 'no collect read was made');
+      expect(events(danaLog, 'apply-deferred'), isEmpty);
+      expect(await c.epoch(), BigInt.one);
+      wire.failCollectReads = 0;
       await bob.collect();
       expect(events(bobLog, 'joined'), hasLength(1));
-      await dana.send(c, 'hello');
-      final got = <Incoming>[];
-      bob.incoming.listen(got.add);
+    });
+
+    test("an acknowledgement between a drain's pages does not make it skip "
+        'a message', () async {
+      final log = <Map<String, Object?>>[];
+      final ellaWire = Wire();
+      final mb = GapMailbox(base: server.base, client: ellaWire);
+      final ella = await Client.start(
+        keys: await keyStore('ella-phone'),
+        mailbox: mb,
+        report: log.add,
+        collectRetry: const Duration(hours: 1),
+        drainPage: 5,
+      );
+      addTearDown(ella.close);
+      final c = await ella.open('bob-phone');
       await bob.collect();
-      expect([for (final m in got) m.text], ['hello']);
+      final bobsView = bob.keys.conversation(c.id);
+      final other = await bob.open('ella-phone');
+      await ella.collect();
+      ellaWire.failPosts = true;
+      await expectLater(ella.refreshKeys(c), throwsA(isA<MailboxError>()));
+      for (var i = 0; i < 3; i++) {
+        await bob.send(other, 'other $i');
+      }
+      for (var i = 0; i < 6; i++) {
+        await bob.send(bobsView, 'held $i');
+      }
+      ellaWire.failPosts = false;
+      final got = <Incoming>[];
+      ella.incoming.listen(got.add);
+      // What a collect running beside the send does between the drain's
+      // pages: it acknowledges the oldest two.
+      mb.between = (first) async {
+        for (final e in first.take(2)) {
+          await mb.acknowledge(e.id);
+        }
+      };
+      await ella.send(c, 'first thing');
+      await ella.collect();
+      expect(
+        [
+          for (final m in got)
+            if (m.text.startsWith('held')) m.text,
+        ],
+        [for (var i = 0; i < 6; i++) 'held $i'],
+      );
+      expect(events(log, 'undecryptable'), isEmpty);
     });
 
     test(
@@ -860,4 +908,26 @@ void main() {
       expect(events(bobLog, 'undecryptable'), isEmpty);
     });
   });
+}
+
+/// A mailbox that runs [between] once, just before the second page of a
+/// paged read (found in review 2026-12-13: acknowledgements there shifted
+/// the drain's next page).
+class GapMailbox extends Mailbox {
+  GapMailbox({required super.base, super.client});
+
+  final List<List<Envelope>> pages = [];
+  Future<void> Function(List<Envelope> firstPage)? between;
+
+  @override
+  Future<List<Envelope>> collect({int count = 100, int offset = 0}) async {
+    if (offset > 0 && between != null && pages.isNotEmpty) {
+      final b = between!;
+      between = null;
+      await b(pages.last);
+    }
+    final got = await super.collect(count: count, offset: offset);
+    pages.add(got);
+    return got;
+  }
 }

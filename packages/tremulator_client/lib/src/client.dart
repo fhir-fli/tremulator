@@ -1072,14 +1072,29 @@ class Client {
     // server and would fill the first page (found in review: 100 waiting in
     // another conversation hid the one that mattered), and acknowledging
     // between pages would shift the offsets.
-    final waiting = <Envelope>[];
+    // A page is read by position, so an acknowledgement this phone makes
+    // meanwhile (a collect, or another conversation's drain) shifts the
+    // next page past a blob not yet read (found in review: held 2 and 3
+    // skipped, then unreadable). Read again from the start until no
+    // acknowledgement ran during the reading.
+    List<Envelope> waiting;
     while (true) {
-      final got = await mailbox.collect(
-        count: drainPage,
-        offset: waiting.length,
-      );
-      waiting.addAll(got);
-      if (got.length < drainPage) {
+      final started = mailbox.acknowledgementsStarted;
+      final calm = started == mailbox.acknowledgementsDone;
+      waiting = [];
+      var pages = 0;
+      while (true) {
+        final got = await mailbox.collect(
+          count: drainPage,
+          offset: waiting.length,
+        );
+        pages++;
+        waiting.addAll(got);
+        if (got.length < drainPage) {
+          break;
+        }
+      }
+      if (pages == 1 || (calm && mailbox.acknowledgementsStarted == started)) {
         break;
       }
     }

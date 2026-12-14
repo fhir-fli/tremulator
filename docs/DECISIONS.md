@@ -335,7 +335,12 @@ message is our choice; neither draft says how a report travels.
   more read per epoch moved through, more if more than a page (200) waits;
   every page is read before any is handled, since what is skipped (other
   conversations, other epochs) stays on the server (second review: past
-  100 waiting the rest were lost). If that read fails after the server took
+  100 waiting the rest were lost). Pages are read by position, so an
+  acknowledgement this phone makes meanwhile (a collect, another
+  conversation's drain) would shift the next page past an unread blob
+  (third review: two lost); the drain counts acknowledgements begun and
+  ended, and reads again from the start when one ran during a read of
+  more than one page. A drain at epoch 0 (a start) reads nothing. If that read fails after the server took
   the phone's change, the change stays held and the next catch-up applies
   it (`apply-deferred`); the caller is not told it failed. Starting a conversation now offers
   the commit first and sends the welcome only after the server took it;
@@ -362,8 +367,9 @@ message is our choice; neither draft says how a report travels.
   messages sent while the change is held…" in each order, "…after their
   own change…", the restart tests, the start and welcome tests) and
   `packages/tremulator_keys/test/conversation_test.dart`. The removal
-  script now has 26 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
-  one test file at a time, run 2026-12-13); 25 fail at least one test.
+  script now has 28 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  one test file at a time, run 2026-12-13); 27 fail at least one test (the two newest, the
+  acknowledgement re-read and the epoch-0 skip, run alone the same day).
   (In that run one removal, the drain's paging, made the whole suite run
   past the script's 600 s limit once; run again alone it failed its test
   in the normal time. The script now counts a run past the limit as

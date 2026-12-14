@@ -288,6 +288,25 @@ class Mailbox {
 
   /// Deletes a collected blob so the server keeps nothing (D8).
   Future<void> acknowledge(String id) async {
+    acknowledgementsStarted++;
+    try {
+      await _acknowledge(id);
+    } finally {
+      acknowledgementsDone++;
+    }
+  }
+
+  /// Acknowledgements this mailbox has begun, and those that have ended
+  /// (answered or failed). A reader paging by position compares them before
+  /// and after: one that ran between its pages deleted a blob it may
+  /// already have passed, and shifted the next page past one it has not
+  /// read.
+  int acknowledgementsStarted = 0;
+
+  /// See [acknowledgementsStarted].
+  int acknowledgementsDone = 0;
+
+  Future<void> _acknowledge(String id) async {
     final r = await _send(
       FhirDeleteRequest(
         base: base,
