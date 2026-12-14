@@ -53,10 +53,26 @@ class Wire extends http.BaseClient {
   /// Offers of a commit fail as a dead link's would; the rest goes.
   bool failCommitPosts = false;
 
+  /// POSTs other than commit offers (messages, welcomes) fail as a dead
+  /// link's would; commit offers go.
+  bool failOtherPosts = false;
+
   /// Lets this many commit offers through, then fails every one after.
   int? commitPostsBeforeFailing;
 
   Completer<void>? _commitReadHold;
+
+  Completer<void>? _collectAnswerHold;
+
+  /// Collect reads whose answer is held by [holdNextCollectAnswer].
+  int collectAnswersHeld = 0;
+
+  /// Lets the next collect read reach the server, and holds its answer
+  /// (the list as it stood then) until the returned function is called.
+  void Function() holdNextCollectAnswer() {
+    final hold = _collectAnswerHold = Completer<void>();
+    return hold.complete;
+  }
 
   /// Commit reads held by [holdNextCommitRead].
   int commitReadsHeld = 0;
@@ -121,6 +137,9 @@ class Wire extends http.BaseClient {
     if (commitPost && failCommitPosts) {
       throw http.ClientException('link down', request.url);
     }
+    if (request.method == 'POST' && !commitPost && failOtherPosts) {
+      throw http.ClientException('link down', request.url);
+    }
     if (request.method == 'POST' && failPosts) {
       throw http.ClientException('link down', request.url);
     }
@@ -142,6 +161,24 @@ class Wire extends http.BaseClient {
         Stream.value(utf8.encode('<html>Sign in to the hotel wifi</html>')),
         201,
         headers: {'content-type': 'text/html'},
+      );
+    }
+    final collectRead =
+        request.method == 'GET' &&
+        request.url.queryParameters.containsKey('recipient') &&
+        request.url.queryParameters['status'] == 'in-progress';
+    if (collectRead && _collectAnswerHold != null) {
+      final hold = _collectAnswerHold!;
+      _collectAnswerHold = null;
+      final r = await _inner.send(request);
+      final body = await r.stream.toBytes();
+      collectAnswersHeld++;
+      await hold.future;
+      return http.StreamedResponse(
+        Stream.value(body),
+        r.statusCode,
+        headers: r.headers,
+        request: request,
       );
     }
     final r = await _inner.send(request);

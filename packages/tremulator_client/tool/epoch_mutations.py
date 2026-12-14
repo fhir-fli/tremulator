@@ -19,7 +19,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "lookupfirst", "nounofferedcheck", "noreoffer", "nomissing",
              "notag", "nochecked", "nonewercheck", "noreseal",
              "noconfirmoffer", "noapplyown",
-             "applyownnotag", "nodiscard", "openwelcomefirst"]
+             "applyownnotag", "nodiscard", "openwelcomefirst",
+             "nodrainwalk", "nodrainoffer", "nowelcomeretry",
+             "notakenskip"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -67,11 +69,11 @@ if m=='notag': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmati
 if m=='nochecked': rep('      if (!_checked.contains(k) ||','      if (')
 if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
-if m=='noconfirmoffer': rep('''    _unoffered.remove(k);
-    if (accepted) {
+if m=='noconfirmoffer': rep('''      await _drain(c);
       await c.confirm();
     }
-    return accepted;''','''    _unoffered.remove(k);
+    return accepted;''','''      await _drain(c);
+    }
     return accepted;''')
 if m=='noapplyown': rep('        if (await _applyOwn(c, next)) {','        if (false) {')
 if m=='applyownnotag': rep('    return _sameBytes(await c.confirmationTag(), theirs);','    return theirs.isNotEmpty;')
@@ -81,8 +83,27 @@ if m=='openwelcomefirst':
     final change = await conversation.add([kp]);''','''    final conversation = await keys.start();
     final change = await conversation.add([kp]);
     await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''')
-    rep('''    _conversations[k] = conversation;
-    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''','''    _conversations[k] = conversation;''')
+    rep('''    try {
+      await _sendWelcome(k);
+    } on MailboxError''','''    try {
+      _unwelcomed.remove(k);
+    } on MailboxError''')
+if m=='nodrainwalk': rep('''      await _drain(c);
+      try {
+        await c.receive(next.bytes);''','''      try {
+        await c.receive(next.bytes);''')
+if m=='nodrainoffer': rep('''    if (accepted) {
+      await _drain(c);
+      await c.confirm();''','''    if (accepted) {
+      await c.confirm();''')
+if m=='nowelcomeretry': rep('''    if (_unwelcomed.containsKey(k)) {
+      await _sendWelcome(k);
+    }
+''','')
+if m=='notakenskip': rep('''        if (!_taken.add(e.id)) {
+          await mailbox.acknowledge(e.id);
+          continue;
+        }''','''        _taken.add(e.id);''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 
@@ -110,7 +131,10 @@ def main():
                 mutated = mutate(m, good)
                 assert mutated != good, m
                 path.write_text(mutated)
-                r = subprocess.run(["dart", "test"], capture_output=True,
+                # One test file at a time: under the load of parallel files a
+                # timing-dependent test once decided a line (review 2026-12-13).
+                r = subprocess.run(["dart", "test", "-j", "1"],
+                                   capture_output=True,
                                    text=True, timeout=600)
                 (out / f"{m}.out").write_text(r.stdout + r.stderr)
                 failing = sorted({l.split(": ", 1)[-1].replace(" [E]", "")

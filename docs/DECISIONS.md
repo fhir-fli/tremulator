@@ -323,26 +323,45 @@ message is our choice; neither draft says how a report travels.
   whose answer was lost (the library will not process its own commit, so
   the client applies the held one and checks its tag against the
   GroupInfo beside the server's copy). No past-epoch keys are kept, so
-  nothing changes for a stolen phone. Starting a conversation now offers
+  nothing changes for a stolen phone. Holding the change alone fixed only
+  one order (review 2026-12-13): if the phone's first act after the link
+  returned was a send or a refresh, its catch-up applied the change before
+  any collect, and what the others wrote during the outage was again
+  unreadable and deleted; the same happened with no outage when a phone
+  refreshed before collecting a waiting message (both measured: lost on
+  17f649f4 and on the first version of this fix). Now, before the phone
+  leaves an epoch (its own change taken, or another's commit applied), it
+  reads every message waiting for it in that epoch (`Client._drain`): one
+  more read per epoch moved through. Starting a conversation now offers
   the commit first and sends the welcome only after the server took it;
-  if the offer fails the start fails and nothing is left. After a restart
+  if the offer fails the start fails and nothing is left. If only the
+  welcome fails, the conversation stands and the welcome goes again at
+  its next catch-up (`welcome-failed`, `welcome-sent`); in memory only, so
+  a restart before then leaves a conversation the peer never joins.
+  After a restart
   the held change is still in the key store (tried: closed and reopened,
-  2026-12-13) but its bytes are not, so the first catch-up drops it
+  2026-12-13, and `packages/tremulator_keys/test/key_store_test.dart`)
+  but its bytes are not, so the first catch-up drops it
   (`Conversation.discard`) unless the server holds it, in which case it
   is applied. A rejoin cannot be held (the wrapper's external join
   applies at once), so the rejoin keep, re-offer and `commit-missing`
   above stay for rejoins only; a rival commit no longer makes a phone
-  rejoin. Tests: `packages/tremulator_client/test/epoch_test.dart`
-  ("the other's messages sent while the change is held…", "…after their
-  own change…", the two restart tests, the two start tests) and
+  rejoin. If reading a rival's commit fails for any other reason while a
+  change is held, the phone applies its own, finds the tag differs, and
+  rejoins: the same end as before, by a longer road. Tests:
+  `packages/tremulator_client/test/epoch_test.dart` ("the other's
+  messages sent while the change is held…" in each order, "…after their
+  own change…", the restart tests, the start and welcome tests) and
   `packages/tremulator_keys/test/conversation_test.dart`. The removal
-  script now has 19 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
-  run 2026-12-13); 18 fail at least one test. The one that does not:
-  a refresh that holds the lock only for its catch-up, not from making the
-  change to offering it. With held changes a send waits on the same offer
-  anyway (it re-offers a change still unanswered), so what that lock still
-  covers is the moment between making the change and recording it; kept,
-  untested.
+  script now has 23 parts (`packages/tremulator_client/tool/epoch_mutations.py`,
+  one test file at a time, run 2026-12-13); 21 failed at least one test
+  in that run, and the 22nd (a collect handing on again a message a
+  drain had already read) has failed its new test since. The one that
+  does not: a refresh that holds the lock only for its catch-up, not from
+  making the change to offering it. With held changes a send waits on the
+  same offer anyway (it re-offers a change still unanswered), so what that
+  lock still covers is the moment between making the change and recording
+  it; kept, untested.
 - Open: the tick queue and the ids already seen are in memory, so a phone
   restarted mid-outage forgets unsent ticks; the app's own store is Gate
   3's. Not tested yet: a group of three or more.

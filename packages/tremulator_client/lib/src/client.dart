@@ -244,8 +244,10 @@ class Client {
   /// key packages, adds it, offers the commit, and once the server has taken
   /// it applies it and sends the welcome (RFC 9420 section 14: the welcome
   /// "MUST NOT be delivered to a new joiner until it's clear that the
-  /// Commit has been accepted"). Returns the conversation. All or nothing:
-  /// if the offer fails, the conversation is dropped and the error thrown.
+  /// Commit has been accepted"). Returns the conversation. If the offer
+  /// fails, the conversation is dropped and the error thrown. If only the
+  /// welcome fails, the conversation stands and the welcome goes again at
+  /// its next catch-up (`welcome-failed`, then `welcome-sent`).
   Future<Conversation> open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
@@ -278,7 +280,18 @@ class Client {
       rethrow;
     }
     _conversations[k] = conversation;
-    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);
+    // Kept until it goes: a welcome lost on the link goes again at the
+    // conversation's next catch-up (in memory only; lost with a restart).
+    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+    try {
+      await _sendWelcome(k);
+    } on MailboxError catch (e) {
+      report({
+        'event': 'welcome-failed',
+        'conversation': k,
+        'error': e.message,
+      });
+    }
     report({
       'event': 'opened',
       'conversation': conversationKey(conversation.id),
@@ -611,6 +624,12 @@ class Client {
     try {
       var handled = 0;
       for (final e in await mailbox.collect()) {
+        // Handled already by a catch-up's drain (see [_drain]): only the
+        // acknowledgement is left.
+        if (!_taken.add(e.id)) {
+          await mailbox.acknowledge(e.id);
+          continue;
+        }
         try {
           await _handle(e);
           handled++;
@@ -623,6 +642,7 @@ class Client {
           });
         } on MailboxError catch (err) {
           // The server went away mid-blob: leave it there for next time.
+          _taken.remove(e.id);
           report({
             'event': 'collect-interrupted',
             'id': e.id,
@@ -824,6 +844,9 @@ class Client {
 
   Future<int> _catchUpNow(Conversation c) async {
     final k = conversationKey(c.id);
+    if (_unwelcomed.containsKey(k)) {
+      await _sendWelcome(k);
+    }
     // A change of this phone's own whose offer failed goes again first, the
     // same bytes under the same epoch (a conditional create, so a copy that
     // did land is not stored twice). Taken or refused, the walk below
@@ -915,13 +938,18 @@ class Client {
         _checked.add(k);
         return applied;
       }
+      // What the others wrote in this epoch is read before the phone
+      // leaves it, or it is unreadable after (see [_drain]).
+      await _drain(c);
       try {
         await c.receive(next.bytes);
         applied++;
       } on KeysError catch (err) {
-        // This phone's own held change, read back (the library will not
-        // process its own commit): apply it, if the tag beside the server's
-        // copy is the one it leads to. Does nothing if none is held.
+        // This phone's own held change, read back: the library recognises
+        // its own commit but refuses to process it, asking for it to be
+        // merged instead (openmls 0.9.2 `OwnPendingCommit`, wrapper
+        // `engine.rs`). Apply it, if the tag beside the server's copy is
+        // the one it leads to. Does nothing if none is held.
         if (await _applyOwn(c, next)) {
           applied++;
           continue;
@@ -1000,9 +1028,69 @@ class Client {
     );
     _unoffered.remove(k);
     if (accepted) {
+      await _drain(c);
       await c.confirm();
     }
     return accepted;
+  }
+
+  /// Hands on every message waiting on the server for this phone in [c]'s
+  /// current epoch, before the phone moves on to the next: once it has
+  /// moved they are unreadable (openmls keeps no past epoch's keys,
+  /// `max_past_epochs` 0) and the collect would delete them as
+  /// `undecryptable`, the sender told nothing (found in review 2026-12-13:
+  /// a send or a key refresh before the first collect after an outage
+  /// applied the phone's held change and lost what the others wrote during
+  /// it). Messages for other conversations or epochs are left for the
+  /// collect. One more read per epoch the phone moves through.
+  Future<void> _drain(Conversation c) async {
+    final epoch = await c.epoch();
+    for (final e in await mailbox.collect()) {
+      if (e.label != Label.message && e.label != Label.call) {
+        continue;
+      }
+      try {
+        if (!_sameBytes(peekConversationId(e.bytes), c.id) ||
+            peekEpoch(e.bytes) != epoch) {
+          continue;
+        }
+      } on KeysError {
+        continue;
+      }
+      if (!_taken.add(e.id)) {
+        continue;
+      }
+      try {
+        await _handle(e);
+      } on KeysError catch (err) {
+        report({
+          'event': 'undecryptable',
+          'id': e.id,
+          'label': e.label.code,
+          'error': err.message,
+        });
+      }
+      await mailbox.acknowledge(e.id);
+    }
+  }
+
+  /// Ids of collected blobs handed to [_handle], by the collect or a drain,
+  /// so neither hands one on twice.
+  final Set<String> _taken = {};
+
+  /// Welcomes not yet taken by the server, per conversation (hex).
+  final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
+
+  Future<void> _sendWelcome(String k) async {
+    final w = _unwelcomed[k]!;
+    await mailbox.send(
+      to: w.peer,
+      label: Label.welcome,
+      bytes: w.welcome,
+      uploadKey: sha256.convert(w.welcome).toString(),
+    );
+    _unwelcomed.remove(k);
+    report({'event': 'welcome-sent', 'conversation': k, 'peer': w.peer});
   }
 
   /// Applies this phone's held change if [held], the server's commit for

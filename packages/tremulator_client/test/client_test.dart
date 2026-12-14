@@ -127,18 +127,31 @@ void main() {
   });
 
   test('a wake-up during a collect is not lost', () async {
-    final c = await alice.open('bob-phone');
-    await bob.collect();
+    final wire = Wire();
+    final carol = await phone(
+      'carol-phone',
+      server.base,
+      mailbox: Mailbox(base: server.base, client: wire),
+    );
+    addTearDown(carol.close);
+    final c = await alice.open('carol-phone');
+    await carol.collect();
     final got = <String>[];
-    bob.incoming.listen((m) => got.add(m.text));
+    carol.incoming.listen((m) => got.add(m.text));
     await alice.send(c, 'first');
-    // Start a collect, and while it runs a second message arrives with a
-    // second wake-up. The second collect call must make the first go round
-    // again rather than be dropped.
-    final running = bob.collect();
+    // Start a collect and hold it in its catch-up, after it has handed on
+    // the first message; meanwhile a second message arrives with a second
+    // wake-up. The second collect call must make the first go round again
+    // rather than be dropped.
+    final release = wire.holdNextCommitRead();
+    final running = carol.collect();
+    while (wire.commitReadsHeld == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     await alice.send(c, 'second');
-    final dropped = await bob.collect();
+    final dropped = await carol.collect();
     expect(dropped, 0, reason: 'the call during a collect returns at once');
+    release();
     await running;
     expect(got, ['first', 'second']);
   });

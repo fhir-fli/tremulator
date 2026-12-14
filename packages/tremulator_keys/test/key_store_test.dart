@@ -66,4 +66,38 @@ void main() {
       );
     },
   );
+
+  test('a held change survives close and reopen, and is still held', () async {
+    final dir = Directory('${Directory.current.path}/build/keys_test')
+      ..createSync(recursive: true);
+    final path = '${dir.path}/held.db';
+    if (File(path).existsSync()) {
+      File(path).deleteSync();
+    }
+    final key = randomKey();
+    final id = await Identity.create('alice-phone');
+    var store = await KeyStore.open(
+      dbPath: path,
+      storageKey: key,
+      identity: id,
+    );
+    final bob = await phone('bob-phone');
+    final (a, b) = await pair(store, bob);
+    final before = await a.epoch();
+    final change = await a.refreshKeys();
+    await store.close();
+
+    store = await KeyStore.open(dbPath: path, storageKey: key, identity: id);
+    final again = store.conversation(a.id);
+    expect(await again.epoch(), before);
+    // Still held: a second change is refused, and the others' messages in
+    // the current epoch are read.
+    expect(again.refreshKeys, throwsA(isA<KeysError>()));
+    expect(text(await again.receive(await b.encrypt(bytes('held')))), 'held');
+    await again.confirm();
+    expect(await again.epoch(), before + BigInt.one);
+    await b.receive(change.commit);
+    expect(text(await b.receive(await again.encrypt(bytes('after')))), 'after');
+    await store.close();
+  });
 }

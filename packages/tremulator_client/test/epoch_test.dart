@@ -151,6 +151,22 @@ void main() {
     expect([for (final m in aliceGot) m.text], ['from bob']);
   });
 
+  test(
+    "a message the other wrote before this phone's refresh, not yet "
+    'collected, is read: the phone reads its old epoch before leaving it',
+    () async {
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await bob.send(bob.keys.conversation(c.id), 'waiting for alice');
+      final got = <Incoming>[];
+      alice.incoming.listen(got.add);
+      await alice.refreshKeys(c);
+      await alice.collect();
+      expect([for (final m in got) m.text], ['waiting for alice']);
+      expect(events(aliceLog, 'undecryptable'), isEmpty);
+    },
+  );
+
   group('a phone whose own key change did not reach the server', () {
     late Client dana;
     late Wire wire;
@@ -315,6 +331,101 @@ void main() {
       expect([for (final m in bobGot) m.text], ['and back']);
       expect(await bobsView.epoch(), await c.epoch());
     });
+
+    for (final first in ['send', 'refresh']) {
+      test(
+        "the other's messages sent while the change is held are read when "
+        "the link returns, though the phone's first act is a $first",
+        () async {
+          final c = await dana.open('bob-phone');
+          await bob.collect();
+          final bobsView = bob.keys.conversation(c.id);
+          wire.failPosts = true;
+          await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+          await bob.send(bobsView, 'while held');
+          await bob.send(bobsView, 'also while held');
+          wire.failPosts = false;
+          final got = <Incoming>[];
+          dana.incoming.listen(got.add);
+          if (first == 'send') {
+            await dana.send(c, 'first thing');
+          } else {
+            await dana.refreshKeys(c);
+          }
+          await dana.collect();
+          expect(
+            [for (final m in got) m.text],
+            [
+              'while held',
+              'also while held',
+            ],
+          );
+          expect(events(danaLog, 'undecryptable'), isEmpty);
+          expect(await c.epoch(), greaterThan(BigInt.one));
+        },
+      );
+    }
+
+    test("the other's messages sent before their own change are read though "
+        "this phone's first act is a send", () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      await bob.send(bobsView, 'before my change');
+      await bob.refreshKeys(bobsView);
+      final got = <Incoming>[];
+      dana.incoming.listen(got.add);
+      await dana.send(c, 'first thing');
+      await dana.collect();
+      expect([for (final m in got) m.text], ['before my change']);
+      expect(events(danaLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a message a send has already read before the phone moved on is '
+        'not read again by a collect that listed it earlier', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      wire.failPosts = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      await bob.send(bobsView, 'while held');
+      wire.failPosts = false;
+      final got = <Incoming>[];
+      dana.incoming.listen(got.add);
+      // The collect lists the message, then waits; meanwhile a send reads
+      // it, applies Dana's change and moves her on.
+      final release = wire.holdNextCollectAnswer();
+      final collecting = dana.collect();
+      while (wire.collectAnswersHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await dana.send(c, 'first thing');
+      release();
+      await collecting;
+      expect([for (final m in got) m.text], ['while held']);
+      expect(events(danaLog, 'undecryptable'), isEmpty);
+    });
+
+    test(
+      'a welcome lost on the link goes again at the next catch-up',
+      () async {
+        wire.failOtherPosts = true;
+        final c = await dana.open('bob-phone');
+        expect(events(danaLog, 'welcome-failed'), hasLength(1));
+        wire.failOtherPosts = false;
+        await bob.collect();
+        expect(events(bobLog, 'joined'), isEmpty);
+        await dana.collect();
+        expect(events(danaLog, 'welcome-sent'), hasLength(1));
+        await bob.collect();
+        expect(events(bobLog, 'joined'), hasLength(1));
+        await dana.send(c, 'hello');
+        final got = <Incoming>[];
+        bob.incoming.listen(got.add);
+        await bob.collect();
+        expect([for (final m in got) m.text], ['hello']);
+      },
+    );
 
     test("the other's messages sent after their own change, while this "
         "phone's is held, are read too", () async {
