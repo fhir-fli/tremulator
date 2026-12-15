@@ -1,0 +1,17 @@
+# Runs whose recordings prune_recordings.py never deletes, whatever their age.
+# One shell glob per line, matched against the run folder name under
+# lab/gate2/results/. Say why on the line above. Remove a line when its open
+# item is closed. Recordings of the last 7 days are always kept as well.
+
+# Fresh review of the E5b-E5g write-ups is still queued; reviews re-measure
+# from the recordings.
+e5b*
+e5c*
+e5d*
+e5e*
+e5f*
+e5g*
+# e5def1: cause of the freeze after the video start is unmeasured.
+e5def*
+# RESULTS-video-stall.md is in the review queue (vs1-24).
+vs[0-9]*
