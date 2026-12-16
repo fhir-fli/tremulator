@@ -956,6 +956,13 @@ How it is built:
   that only reads still changes after 7 days. The change goes through the
   same held-commit path as `refreshKeys` (D9), so one made during an outage
   is held and offered again.
+- A change of this phone's own is not offered while a message it sealed
+  is still on its way to the server: a member who read the commit first
+  would be in the next epoch and unable to read the message (found in
+  review 2026-12-16). Before this only a key change asked for by hand could
+  hit it; the limits made it routine.
+- A message that reached the server but could not be counted is reported
+  (`count-failed`), not failed, so it is not sent twice.
 - The ages are stored in a second small database beside the MLS one,
   encrypted by SQLite3MultipleCiphers (sqlite3 package, `source: sqlite3mc`)
   with the storage key as passphrase. The encryption runs in that C library,
@@ -977,15 +984,24 @@ message's own epoch. A test failed on main's code and passes now.
 
 Proof: tremulator_keys test/key_age_test.dart and tremulator_client
 test/key_change_test.dart, plus one test in epoch_test.dart and one in
-lab_cli_test.dart. tool/key_age_mutations.py (keys) and
-tool/epoch_mutations.py (client) remove each part in turn; each removal must
-fail a test.
+lab_cli_test.dart. The age store's refusal is tested against the system's
+plain SQLite, loaded by a separate small app. tool/key_age_mutations.py
+(keys) and tool/epoch_mutations.py (client) remove the parts they list in
+turn, and each removal must fail a test; parts not in those lists are not
+proven this way.
 
 Not covered:
-- A phone that neither sends nor collects never checks. It is also not
-  receiving, so nothing new is exposed through it, but its old key stays in
-  the group. RCC.16 section 9.5.4 has the other members replace a leaf not
-  updated in over 30 days; we do not.
+- A phone that neither sends nor collects never checks, and its old key
+  stays in the group. That exposes new messages, not only its own: the
+  others keep encrypting the group's new secrets to it, so a copy of its
+  keys reads everything sent until it changes (RFC 9420 section 16.6:
+  updating "prevents group secrets from continuing to be encrypted to
+  public keys whose private keys had previously been compromised"). RFC
+  9420 section 3.2: "members that don't update SHOULD eventually be
+  removed from the group". RCC.16 section 9.5.4 has the other members
+  replace a leaf not updated in over 30 days. We do neither yet.
+- Call setup is sent outside the message path (`sendCall`), so a key
+  change of this phone's own can still overtake a call offer on its way.
 - Dart cannot wipe the passphrase string from memory.
 - We make no last resort key packages, so RCC.16's 1-day first change after
   one does not arise.

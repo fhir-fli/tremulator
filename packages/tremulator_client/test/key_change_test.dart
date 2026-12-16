@@ -98,6 +98,10 @@ void main() {
     // Bob's key counts from when his key package was made: at his start.
     final since = (await bobsView.keyAge()).since;
     expect(since, DateTime.utc(2026, 12, 15, 9));
+    // Alice's key is changed a day in, so only Bob's falls due at seven.
+    clock = since.add(const Duration(days: 1));
+    await alice.refreshKeys(c);
+    expect(await collected(bob), isEmpty);
 
     clock = since.add(const Duration(days: 7) - const Duration(seconds: 1));
     await alice.send(c, 'nearly a week');
@@ -109,6 +113,8 @@ void main() {
     expect(await collected(bob), ['a week']);
     expect(events(bobLog, 'refreshed-keys').single['reason'], 'age');
     expect((await bobsView.keyAge()).since, clock);
+    // Only the change made by hand: not due for Alice.
+    expect(events(aliceLog, 'refreshed-keys').single['reason'], isNull);
 
     await bob.send(bobsView, 'after the change');
     expect(await collected(alice), ['after the change']);
@@ -252,6 +258,66 @@ void main() {
       expect(events(bobLog, 'undecryptable'), isEmpty);
       expect(events(danaLog, 'undecryptable'), isEmpty);
       expect(await bobsView.epoch(), await c.epoch());
+    });
+
+    test('a change that falls due while a message is still going out waits '
+        'until the server has taken it', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final bobsView = bob.keys.conversation(c.id);
+      final since = (await c.keyAge()).since;
+      // Bob's key is changed a day in, so only Dana's falls due at seven.
+      clock = since.add(const Duration(days: 1));
+      await bob.refreshKeys(bobsView);
+      expect(await collected(dana), isEmpty);
+      final epoch = await c.epoch();
+
+      // The message is sealed and on its way; the server has not taken it.
+      final release = wire.holdNextOtherPost();
+      final sending = dana.send(c, 'on its way');
+      while (wire.otherPostsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      // Seven days on, a collect finds the change due. Bob reads whatever
+      // the server holds meanwhile: a commit there would move him on to
+      // an epoch the held message is not in.
+      clock = since.add(const Duration(days: 7));
+      await dana.collect();
+      await Future.any([
+        dana.keyChangesSettled,
+        Future<void>.delayed(const Duration(seconds: 2)),
+      ]);
+      expect(await collected(bob), isEmpty);
+
+      release();
+      await sending;
+      await dana.keyChangesSettled;
+      expect(events(danaLog, 'refreshed-keys').single['reason'], 'age');
+      expect(await c.epoch(), epoch + BigInt.one);
+
+      expect(await collected(bob), ['on its way']);
+      expect(events(bobLog, 'refreshed-keys'), hasLength(1));
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+      expect(await bobsView.epoch(), await c.epoch());
+    });
+
+    test('a message that went is not reported as failed when it cannot be '
+        'counted', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      final release = wire.holdNextOtherPost();
+      final sending = dana.send(c, 'gone before counted');
+      while (wire.otherPostsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // The group is gone from this phone before the server answers, as
+      // a rejoin leaves it for a moment.
+      await c.destroy();
+      release();
+      await sending;
+      expect(events(danaLog, 'count-failed'), hasLength(1));
+      expect(await collected(bob), ['gone before counted']);
     });
   });
 }

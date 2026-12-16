@@ -32,7 +32,7 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # D22 key changes, and the catch-up that stops at a message's
              # own epoch (found by them).
              "nokeycount", "nocountonce", "nochatonly", "nosendcheck",
-             "nocollectcheck", "nodueagain", "noagelimit", "noupto"]
+             "nocollectcheck", "nodueagain", "noagelimit", "nosendstaken", "nocountcatch", "noupto"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -175,6 +175,15 @@ if m=='nodueagain': rep('''        reason = await _dueReason(conversation);
 if m=='noagelimit': rep('''    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
       return 'age';
     }''',"")
+if m=='nosendstaken': rep('''    _unoffered[k] = (change: change, epoch: epoch);
+    await _sendsTaken(k);
+''','''    _unoffered[k] = (change: change, epoch: epoch);
+''')
+if m=='nocountcatch': rep('''      try {
+        await sealedIn.countSent();
+      } on KeysError catch (e) {''','''      try {
+        await sealedIn.countSent();
+      } on StateError catch (e) {''')
 if m=='noupto': rep('      if (upTo != null && epoch >= upTo) {','      if (false) {')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """

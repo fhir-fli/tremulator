@@ -87,6 +87,18 @@ class Wire extends http.BaseClient {
     return hold.complete;
   }
 
+  Completer<void>? _otherPostHold;
+
+  /// POSTs other than commit offers held by [holdNextOtherPost].
+  int otherPostsHeld = 0;
+
+  /// Holds the next POST that is not a commit offer (a message, say) open
+  /// until the returned function is called; commit offers still go.
+  void Function() holdNextOtherPost() {
+    final hold = _otherPostHold = Completer<void>();
+    return hold.complete;
+  }
+
   bool loseNextPostAnswer = false;
   bool portalNextPost = false;
 
@@ -139,6 +151,12 @@ class Wire extends http.BaseClient {
     }
     if (commitPost && failCommitPosts) {
       throw http.ClientException('link down', request.url);
+    }
+    if (request.method == 'POST' && !commitPost && _otherPostHold != null) {
+      final hold = _otherPostHold!;
+      _otherPostHold = null;
+      otherPostsHeld++;
+      await hold.future;
     }
     if (request.method == 'POST' && !commitPost && failOtherPosts) {
       throw http.ClientException('link down', request.url);

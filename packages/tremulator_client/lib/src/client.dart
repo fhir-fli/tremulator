@@ -354,9 +354,11 @@ class Client {
   /// its group state is no longer the one [o] was encrypted in, encrypts
   /// the same content again (same message id) for the members now in it.
   /// Without this a message written before this phone saw another member's
-  /// key refresh is unreadable to everyone (D9, found 2026-12-13). A commit
-  /// that lands after the check and before the server takes the message
-  /// still loses it: that window is open (D9).
+  /// key refresh is unreadable to everyone (D9, found 2026-12-13). This
+  /// phone's own commits wait until the server has taken the message
+  /// ([_sendsTaken]). Another member's commit that lands after the check
+  /// and before the server takes the message still loses it: that window
+  /// is open (D9).
   Future<void> deliver(Outgoing o) async {
     final k = conversationKey(o.conversation);
     late Conversation sealedIn;
@@ -392,6 +394,39 @@ class Client {
       }
       sealedIn = c;
     });
+    final sending = _sendToAll(o);
+    final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
+    try {
+      await sending;
+    } finally {
+      inFlight.remove(sending);
+      if (inFlight.isEmpty && identical(_sending[k], inFlight)) {
+        _sending.remove(k);
+      }
+    }
+    // Counted once the server holds it for everyone, and once only,
+    // however many times it was delivered.
+    if (o._chat && !o._counted) {
+      o._counted = true;
+      try {
+        await sealedIn.countSent();
+      } on KeysError catch (e) {
+        // The message went; this send must not say it failed, or it would
+        // be sent again. The count is one short, so the change comes one
+        // message later.
+        report({
+          'event': 'count-failed',
+          'conversation': k,
+          'message-id': hexOf(o.messageId),
+          'error': e.message,
+        });
+        return;
+      }
+      _keyChangeIfDue(sealedIn);
+    }
+  }
+
+  Future<void> _sendToAll(Outgoing o) async {
     for (final to in o.recipients) {
       await mailbox.send(
         to: to,
@@ -400,13 +435,30 @@ class Client {
         uploadKey: o.uploadKey,
       );
     }
-    // Counted once the server holds it for everyone, and once only,
-    // however many times it was delivered.
-    if (o._chat && !o._counted) {
-      o._counted = true;
-      await sealedIn.countSent();
-      _keyChangeIfDue(sealedIn);
+  }
+
+  /// Message sends past their check and not yet taken by the server for
+  /// every recipient, by conversation (hex).
+  final Map<String, Set<Future<void>>> _sending = {};
+
+  /// Waits until the server has taken, or a send has given up on, every
+  /// message of [k] that was sealed before now. A commit of this phone's
+  /// own must not reach the server before them: a member who read the
+  /// commit first would be in the next epoch and could not read them (D9,
+  /// found in review 2026-12-16). Called under the conversation's lock,
+  /// which no new send can pass meanwhile; the sends waited for hold no
+  /// lock. Only the first offer of a change waits: no message passes the
+  /// check while a change waits to be offered again, as the check offers
+  /// it first.
+  Future<void> _sendsTaken(String k) async {
+    final inFlight = _sending[k];
+    if (inFlight == null) {
+      return;
     }
+    await Future.wait([
+      // How a send ended is its caller's to report; here only that it did.
+      for (final f in inFlight.toList()) f.then((_) {}, onError: (_) {}),
+    ]);
   }
 
   /// Tells the other members of [conversation] that the person read the
@@ -1163,6 +1215,7 @@ class Client {
   }) async {
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
+    await _sendsTaken(k);
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
       conversation: c.id,
