@@ -72,6 +72,34 @@ Uint8List macValue(Uint8List serialized) {
   return value;
 }
 
+/// The contents of [serialized], one `opaque x<V>` with its length first,
+/// as the library hands out a leaf node's encryption key
+/// (`tls_serialize_detached`, wrapper `engine.rs` `leaf_node_info`).
+Uint8List opaqueValue(Uint8List serialized) => macValue(serialized);
+
+/// The leaf node's encryption key in [keyPackage], a bare KeyPackage as the
+/// library makes it, without its length. Section 10:
+///
+///     struct {
+///         ProtocolVersion version;
+///         CipherSuite cipher_suite;
+///         HPKEPublicKey init_key;
+///         LeafNode leaf_node;
+///         ...
+///     } KeyPackage;
+///
+/// and section 7.2, LeafNode, whose first field is
+/// `HPKEPublicKey encryption_key`; HPKEPublicKey is
+/// `opaque HPKEPublicKey<V>` (section 5.1.1). Only the fields up to it are
+/// read.
+Uint8List leafKeyOfPackage(Uint8List keyPackage) {
+  final r = _Reader(keyPackage)
+    ..fixed(2) // version
+    ..fixed(2) // cipher_suite
+    ..vector(); // init_key
+  return r.vector();
+}
+
 /// The length a variable-size vector header gives (section 2.1.2). The
 /// header must be the whole of [header]. The official test vectors
 /// (mlswg/mls-implementations `deserialization.json`) give headers for

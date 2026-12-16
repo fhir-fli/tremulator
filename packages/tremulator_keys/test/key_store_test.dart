@@ -25,9 +25,7 @@ void main() {
       final dir = Directory('${Directory.current.path}/build/keys_test')
         ..createSync(recursive: true);
       final path = '${dir.path}/alice.db';
-      if (File(path).existsSync()) {
-        File(path).deleteSync();
-      }
+      fresh(path);
       final key = randomKey();
       final id = await Identity.create('alice-phone');
       var alice = KeyStore.open(dbPath: path, storageKey: key, identity: id);
@@ -71,9 +69,7 @@ void main() {
     final dir = Directory('${Directory.current.path}/build/keys_test')
       ..createSync(recursive: true);
     final path = '${dir.path}/held.db';
-    if (File(path).existsSync()) {
-      File(path).deleteSync();
-    }
+    fresh(path);
     final key = randomKey();
     final id = await Identity.create('alice-phone');
     var store = await KeyStore.open(

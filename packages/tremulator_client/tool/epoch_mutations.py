@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Removes each part of the D9 epoch fixes from lib/src/client.dart in turn
+"""Removes each part of the D9 epoch fixes and of the D22 key changes from lib/src/client.dart in turn
 and runs the whole client suite, to show every part has a test that fails
 without it (docs/DECISIONS.md D9). Restores client.dart afterwards, even on
 failure. Writes one result line per mutation to OUT/summary.txt as it goes,
@@ -28,7 +28,11 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nodeferapply", "nodrainzero", "nopagedoubling", "nopagerefresh",
              "shortpageend", "nocrowded", "nocrowdedrepeat",
              "nowriteorder",
-             "nocollectorder"]
+             "nocollectorder",
+             # D22 key changes, and the catch-up that stops at a message's
+             # own epoch (found by them).
+             "nokeycount", "nocountonce", "nochatonly", "nosendcheck",
+             "nocollectcheck", "nodueagain", "noagelimit", "noupto"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -38,14 +42,18 @@ if m=='nodeliverlock':
     rep('    await _locked(k, () async {\n      var c = _conversations[k] ?? keys.conversation(o.conversation);','    await _noLock(k, () async {\n      var c = _conversations[k] ?? keys.conversation(o.conversation);')
     rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
 if m=='norefreshlock':
-    rep('''      _locked(conversationKey(conversation.id), () async {
-        await _catchUpNow(conversation);''','''      _noLock(conversationKey(conversation.id), () async {
-        await _catchUpNow(conversation);''')
+    rep('''    return _locked(k, () async {
+      var conversation = given;
+      await _catchUpNow(conversation);''','''    return _noLock(k, () async {
+      var conversation = given;
+      await _catchUpNow(conversation);''')
     rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
 if m=='norefreshlock_lockedcatchup':
-    rep('''      _locked(conversationKey(conversation.id), () async {
-        await _catchUpNow(conversation);''','''      _noLock(conversationKey(conversation.id), () async {
-        await _catchUp(conversation);''')
+    rep('''    return _locked(k, () async {
+      var conversation = given;
+      await _catchUpNow(conversation);''','''    return _noLock(k, () async {
+      var conversation = given;
+      await _catchUp(conversation);''')
     rep('  Future<void> deliver(Outgoing o) async {',NOLOCK+'  Future<void> deliver(Outgoing o) async {')
 if m=='rejoindirect':
     rep('''    final accepted = await _offer(
@@ -64,11 +72,15 @@ if m=='removebeforereoffer':
       final accepted''','''    if (unoffered != null) {
       _unoffered.remove(k);
       final accepted''')
-if m=='nocatchupfirst': rep('        await _catchUpNow(conversation);\n        final change','        final change')
-if m=='lookupfirst': rep('''          epoch: await conversation.epoch() + BigInt.one,
-        );''','''          epoch: await conversation.epoch() + BigInt.one,
-          to: await _others(conversation),
-        );''')
+if m=='nocatchupfirst': rep('      await _catchUpNow(conversation);\n      String? reason;','      String? reason;')
+if m=='lookupfirst': rep('''        epoch: await conversation.epoch() + BigInt.one,
+      );
+      report({
+        'event': 'refreshed-keys',''','''        epoch: await conversation.epoch() + BigInt.one,
+        to: await _others(conversation),
+      );
+      report({
+        'event': 'refreshed-keys',''')
 if m=='nounofferedcheck': rep('          _unoffered.containsKey(k) ||\n','')
 if m=='noreoffer': rep('    if (unoffered != null) {','    if (false && unoffered != null) {')
 if m=='nomissing': rep('      if (mine == null) {','      if (false && mine == null) {')
@@ -151,6 +163,19 @@ if m=='nopagedoubling': rep('''          count *= 2;
 if m=='nopagerefresh': rep('''      if (fresh.isEmpty) {
         if (got.length == count) {''','''      if (false) {
         if (got.length == count) {''')
+if m=='nokeycount': rep('      await sealedIn.countSent();\n','')
+if m=='nocountonce': rep('    if (o._chat && !o._counted) {','    if (o._chat) {')
+if m=='nochatonly': rep('    if (o._chat && !o._counted) {','    if (!o._counted) {')
+if m=='nosendcheck': rep('      _keyChangeIfDue(sealedIn);\n','')
+if m=='nocollectcheck': rep('      _conversations.values.toList().forEach(_keyChangeIfDue);\n','')
+if m=='nodueagain': rep('''        reason = await _dueReason(conversation);
+        if (reason == null) {
+          return;
+        }''','''        reason = 'forced';''')
+if m=='noagelimit': rep('''    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
+      return 'age';
+    }''',"")
+if m=='noupto': rep('      if (upTo != null && epoch >= upTo) {','      if (false) {')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

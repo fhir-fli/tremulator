@@ -43,6 +43,16 @@ Future<void> main(List<String> argv) async {
     )
     ..addOption('canary', help: 'secret word put in every message')
     ..addOption('timeout-s', defaultsTo: '30', help: 'per request')
+    ..addOption(
+      'key-change-messages',
+      defaultsTo: '50',
+      help: 'change own key after this many chat messages (D22)',
+    )
+    ..addOption(
+      'key-change-s',
+      defaultsTo: '${const Duration(days: 7).inSeconds}',
+      help: 'change own key once it is this many seconds old (D22)',
+    )
     ..addFlag('poll', help: 'collect every second instead of on wake-up');
   final args = parser.parse(argv);
 
@@ -62,6 +72,10 @@ Future<void> main(List<String> argv) async {
         ),
       ),
       report: log.call,
+      keyChangeAfterMessages: int.parse(args['key-change-messages'] as String),
+      keyChangeAfter: Duration(
+        seconds: int.parse(args['key-change-s'] as String),
+      ),
     );
   } catch (e) {
     // A dead link ends here: the record says so instead of a crash.

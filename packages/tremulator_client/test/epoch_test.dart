@@ -127,6 +127,31 @@ void main() {
     expect(events(aliceLog, 'undecryptable'), isEmpty);
   });
 
+  test('a message from an epoch the reader has not reached, with a newer '
+      'commit after it, is read in its own epoch', () async {
+    // Found 2026-12-15 (key changes every 50 messages): the first message
+    // of epoch 2 made the reader catch up past epoch 2 to 3 before reading
+    // it, and the drain on the way skipped it as already taken.
+    final c = await alice.open('bob-phone');
+    await bob.collect();
+    final bobsView = bob.keys.conversation(c.id);
+    await bob.send(bobsView, 'in 1');
+    await bob.refreshKeys(bobsView);
+    await bob.send(bobsView, 'first in 2');
+    await bob.send(bobsView, 'second in 2');
+    await bob.refreshKeys(bobsView);
+    await bob.send(bobsView, 'in 3');
+    final got = <Incoming>[];
+    alice.incoming.listen(got.add);
+    await alice.collect();
+    expect(
+      [for (final m in got) m.text],
+      ['in 1', 'first in 2', 'second in 2', 'in 3'],
+    );
+    expect(events(aliceLog, 'undecryptable'), isEmpty);
+    expect(await c.epoch(), await bobsView.epoch());
+  });
+
   test("a send's catch-up and a collect's, at once, apply each commit once "
       'and leave the phone in step', () async {
     final c = await alice.open('bob-phone');

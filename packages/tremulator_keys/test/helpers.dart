@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -29,4 +30,15 @@ Future<(Conversation, Conversation)> pair(KeyStore alice, KeyStore bob) async {
   await a.confirm();
   final b = await bob.join(change.welcome!);
   return (a, b);
+}
+
+/// Deletes a key store left at [path] by an earlier run: the openmls file
+/// and the key ages beside it (`<path>.ages`), which a new random key could
+/// not open.
+void fresh(String path) {
+  for (final f in [File(path), File('$path.ages')]) {
+    if (f.existsSync()) {
+      f.deleteSync();
+    }
+  }
 }
