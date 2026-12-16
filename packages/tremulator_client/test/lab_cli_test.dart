@@ -75,4 +75,70 @@ void main() {
     ];
     expect(received, hasLength(5));
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('--key-change-messages makes the lab client change its key that '
+      'often, and the other still reads every message', () async {
+    final server = await TestServer.start();
+    addTearDown(server.stop);
+    final dir = Directory('${Directory.current.path}/build/lab_cli_test')
+      ..createSync(recursive: true);
+    final run = dir.createTempSync('key-change-');
+    addTearDown(() => run.deleteSync(recursive: true));
+    final stop = '${run.path}/stop';
+    final bob = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      'bin/tremulator_client.dart',
+      '--server',
+      '${server.base}',
+      '--name',
+      'bob',
+      '--state',
+      '${run.path}/bob',
+      '--out',
+      '${run.path}/bob.jsonl',
+      '--until-file',
+      stop,
+    ]);
+    addTearDown(bob.kill);
+    await Future<void>.delayed(const Duration(seconds: 8));
+    final alice = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'bin/tremulator_client.dart',
+      '--server',
+      '${server.base}',
+      '--name',
+      'alice',
+      '--state',
+      '${run.path}/alice',
+      '--out',
+      '${run.path}/alice.jsonl',
+      '--peer',
+      'bob',
+      '--send',
+      '5',
+      '--interval-ms',
+      '500',
+      '--key-change-messages',
+      '2',
+    ]);
+    expect(alice.exitCode, 0, reason: '${alice.stdout}${alice.stderr}');
+    File(stop).writeAsStringSync('');
+    await bob.exitCode.timeout(const Duration(seconds: 60));
+    final changes = [
+      for (final l in File('${run.path}/alice.jsonl').readAsLinesSync())
+        if (jsonDecode(l) case {
+          'event': 'refreshed-keys',
+          'reason': 'messages',
+          'commit-accepted': true,
+        })
+          l,
+    ];
+    // After the 2nd and the 4th message.
+    expect(changes, hasLength(2));
+    final received = [
+      for (final l in File('${run.path}/bob.jsonl').readAsLinesSync())
+        if (jsonDecode(l) case {'event': 'received'}) l,
+    ];
+    expect(received, hasLength(5));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

@@ -2,14 +2,18 @@ import 'dart:typed_data';
 
 import 'package:openmls/openmls.dart';
 
+import 'package:tremulator_keys/src/age_store.dart';
+import 'package:tremulator_keys/src/age_store_io.dart'
+    if (dart.library.js_interop) 'package:tremulator_keys/src/age_store_web.dart';
 import 'package:tremulator_keys/src/conversation.dart';
 import 'package:tremulator_keys/src/errors.dart';
 import 'package:tremulator_keys/src/identity.dart';
 import 'package:tremulator_keys/src/mls_message.dart';
 
-/// How long a key package is good for. RFC 9420 section 10.1 leaves the
-/// value to the application; 90 days is a derived choice, not a measured one,
-/// chosen so a stock refilled monthly never runs stale.
+/// How long a key package is good for. RFC 9420 section 7.2 has the
+/// application define the longest lifetime it accepts; 90 days is a
+/// derived choice, not a measured one, chosen so a stock refilled monthly
+/// never runs stale.
 const Duration keyPackageLifetime = Duration(days: 90);
 
 /// The capabilities every key package and leaf advertises: only the one cipher
@@ -44,28 +48,56 @@ class Rejoined {
 /// One phone's whole key state: an encrypted database on disk, opened with a
 /// key the app keeps in secure storage, and the phone's [Identity].
 class KeyStore {
-  KeyStore._(this._engine, this.identity);
+  KeyStore._(this._engine, this.identity, this._ages, this.now);
 
   final MlsEngine _engine;
+
+  /// How old this phone's own key is in each conversation (see
+  /// [Conversation.keyAge]).
+  final AgeStore _ages;
+
+  /// The clock the key ages are kept by, in UTC. A test can give its own.
+  final DateTime Function() now;
 
   /// Who this phone signs as.
   final Identity identity;
 
   /// Opens (or creates) the database at [dbPath] with the 32-byte
-  /// [storageKey]. Use `:memory:` for tests.
+  /// [storageKey]. Use `:memory:` for tests. Beside it, `<dbPath>.ages`
+  /// holds how old this phone's own key is in each conversation, encrypted
+  /// under the same [storageKey] (DECISIONS.md D22). [now] is the clock
+  /// those ages are kept by; by default the phone's, in UTC.
   static Future<KeyStore> open({
     required String dbPath,
     required Uint8List storageKey,
     required Identity identity,
+    DateTime Function()? now,
   }) async {
     if (storageKey.length != 32) {
       throw const KeysError('storageKey must be 32 bytes');
     }
-    await Openmls.init();
-    final engine = await guarded(
-      () => MlsEngine.create(dbPath: dbPath, encryptionKey: storageKey),
-    );
-    return KeyStore._(engine, identity);
+    final clock = now ?? () => DateTime.now().toUtc();
+    final ages = openAgeStore(dbPath: dbPath, storageKey: storageKey);
+    MlsEngine? engine;
+    try {
+      await Openmls.init();
+      final created = await guarded(
+        () => MlsEngine.create(dbPath: dbPath, encryptionKey: storageKey),
+      );
+      engine = created;
+      // A key package unused past its lifetime is refused by anyone who
+      // takes it (RFC 9420 section 10.1, by the lifetime check of section
+      // 7.3), so its age is no longer needed.
+      ages.forgetPackagesBefore(clock().subtract(keyPackageLifetime));
+      return KeyStore._(created, identity, ages, clock);
+    } on Object {
+      // Nothing opened here outlives a failed open.
+      ages.close();
+      if (engine != null) {
+        await guarded(engine.close);
+      }
+      rethrow;
+    }
   }
 
   /// Whether [close] has been called.
@@ -73,7 +105,10 @@ class KeyStore {
 
   /// Releases the database and wipes the key from memory. Call on lock or
   /// background; [open] again on unlock.
-  Future<void> close() => guarded(_engine.close);
+  Future<void> close() async {
+    _ages.close();
+    await guarded(_engine.close);
+  }
 
   /// A fresh key package to publish, as an MLSMessage of kind
   /// mls_key_package (RFC 9420 section 6). Single use, unless [lastResort],
@@ -91,6 +126,9 @@ class KeyStore {
             capabilities: ourCapabilities,
           ),
         );
+        // Its leaf key becomes this phone's key in the conversation it
+        // joins with it, so that key's age starts now (Conversation.keyAge).
+        _ages.notePackage(leafKeyOfPackage(r.keyPackageBytes), now());
         return wrapKeyPackage(r.keyPackageBytes);
       });
 
@@ -105,7 +143,9 @@ class KeyStore {
       groupId: id,
       capabilities: ourCapabilities,
     );
-    return conversation(r.groupId);
+    final c = conversation(r.groupId);
+    await c.keyAge();
+    return c;
   });
 
   /// Joins the conversation a [welcome] invites this phone into.
@@ -115,7 +155,9 @@ class KeyStore {
       welcomeBytes: welcome,
       signerBytes: identity.secret,
     );
-    return conversation(r.groupId);
+    final c = conversation(r.groupId);
+    await c.keyAge();
+    return c;
   });
 
   /// Rejoins a conversation this phone has fallen out of step with, from the
@@ -130,12 +172,19 @@ class KeyStore {
       credentialIdentity: identity.credentialIdentity,
       signerPublicKey: identity.publicKey,
     );
-    return Rejoined(conversation: conversation(r.groupId), commit: r.commit);
+    final c = conversation(r.groupId);
+    await c.keyAge();
+    return Rejoined(conversation: c, commit: r.commit);
   });
 
   /// A handle on a conversation already in the database.
-  Conversation conversation(Uint8List id) =>
-      Conversation.internal(engine: _engine, identity: identity, id: id);
+  Conversation conversation(Uint8List id) => Conversation.internal(
+    engine: _engine,
+    identity: identity,
+    id: id,
+    ages: _ages,
+    now: now,
+  );
 
   MlsGroupConfig _config() => MlsGroupConfig.defaultConfig(ciphersuite: suite);
 }

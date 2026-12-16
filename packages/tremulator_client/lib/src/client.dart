@@ -133,6 +133,12 @@ class Outgoing {
   /// Times [blob] was encrypted again because the epoch moved.
   int get resealed => _resealed;
   int _resealed = 0;
+
+  /// Whether it is a chat message, counted toward the key change once the
+  /// server has taken it ([Client.keyChangeAfterMessages]); tick reports
+  /// are not.
+  late bool _chat;
+  bool _counted = false;
 }
 
 /// One phone's worth of behaviour, with no screen.
@@ -146,6 +152,8 @@ class Client {
     required this.report,
     required this.collectRetry,
     required this.drainPage,
+    required this.keyChangeAfterMessages,
+    required this.keyChangeAfter,
   });
 
   /// The key store.
@@ -168,6 +176,15 @@ class Client {
   /// How many waiting blobs one read asks for (see [_readWaiting]); a
   /// collect and a drain read page after page until the server's last.
   final int drainPage;
+
+  /// This phone changes its own key in a conversation once it has sent this
+  /// many chat messages under the current one, or once the key is
+  /// [keyChangeAfter] old, whichever comes first (Grey, 2026-12-15;
+  /// DECISIONS.md D22). The lab sets shorter limits to exercise it.
+  final int keyChangeAfterMessages;
+
+  /// See [keyChangeAfterMessages].
+  final Duration keyChangeAfter;
 
   /// Conversations this client is in, by hex id.
   final Map<String, Conversation> _conversations = {};
@@ -223,6 +240,8 @@ class Client {
     Report? report,
     Duration collectRetry = const Duration(seconds: 2),
     int drainPage = 200,
+    int keyChangeAfterMessages = 50,
+    Duration keyChangeAfter = const Duration(days: 7),
   }) async {
     final client = Client._(
       keys: keys,
@@ -230,6 +249,8 @@ class Client {
       report: report ?? (_) {},
       collectRetry: collectRetry,
       drainPage: drainPage,
+      keyChangeAfterMessages: keyChangeAfterMessages,
+      keyChangeAfter: keyChangeAfter,
     );
     final deviceId = await mailbox.register(
       deviceName: keys.identity.name,
@@ -333,11 +354,14 @@ class Client {
   /// its group state is no longer the one [o] was encrypted in, encrypts
   /// the same content again (same message id) for the members now in it.
   /// Without this a message written before this phone saw another member's
-  /// key refresh is unreadable to everyone (D9, found 2026-12-13). A commit
-  /// that lands after the check and before the server takes the message
-  /// still loses it: that window is open (D9).
+  /// key refresh is unreadable to everyone (D9, found 2026-12-13). This
+  /// phone's own commits wait until the server has taken the message
+  /// ([_sendsTaken]). Another member's commit that lands after the check
+  /// and before the server takes the message still loses it: that window
+  /// is open (D9).
   Future<void> deliver(Outgoing o) async {
     final k = conversationKey(o.conversation);
+    late Conversation sealedIn;
     // Check and encrypt under the conversation's lock, so this phone's own
     // key refresh cannot land between them and leave the message in an
     // epoch the server does not hold (found in review 2026-12-13). The
@@ -368,7 +392,41 @@ class Client {
           'epoch': '$epoch',
         });
       }
+      sealedIn = c;
     });
+    final sending = _sendToAll(o);
+    final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
+    try {
+      await sending;
+    } finally {
+      inFlight.remove(sending);
+      if (inFlight.isEmpty && identical(_sending[k], inFlight)) {
+        _sending.remove(k);
+      }
+    }
+    // Counted once the server holds it for everyone, and once only,
+    // however many times it was delivered.
+    if (o._chat && !o._counted) {
+      o._counted = true;
+      try {
+        await sealedIn.countSent();
+      } on KeysError catch (e) {
+        // The message went; this send must not say it failed, or it would
+        // be sent again. The count is one short, so the change comes one
+        // message later.
+        report({
+          'event': 'count-failed',
+          'conversation': k,
+          'message-id': hexOf(o.messageId),
+          'error': e.message,
+        });
+        return;
+      }
+      _keyChangeIfDue(sealedIn);
+    }
+  }
+
+  Future<void> _sendToAll(Outgoing o) async {
     for (final to in o.recipients) {
       await mailbox.send(
         to: to,
@@ -377,6 +435,30 @@ class Client {
         uploadKey: o.uploadKey,
       );
     }
+  }
+
+  /// Message sends past their check and not yet taken by the server for
+  /// every recipient, by conversation (hex).
+  final Map<String, Set<Future<void>>> _sending = {};
+
+  /// Waits until the server has taken, or a send has given up on, every
+  /// message of [k] that was sealed before now. A commit of this phone's
+  /// own must not reach the server before them: a member who read the
+  /// commit first would be in the next epoch and could not read them (D9,
+  /// found in review 2026-12-16). Called under the conversation's lock,
+  /// which no new send can pass meanwhile; the sends waited for hold no
+  /// lock. Only the first offer of a change waits: no message passes the
+  /// check while a change waits to be offered again, as the check offers
+  /// it first.
+  Future<void> _sendsTaken(String k) async {
+    final inFlight = _sending[k];
+    if (inFlight == null) {
+      return;
+    }
+    await Future.wait([
+      // How a send ended is its caller's to report; here only that it did.
+      for (final f in inFlight.toList()) f.then((_) {}, onError: (_) {}),
+    ]);
   }
 
   /// Tells the other members of [conversation] that the person read the
@@ -414,7 +496,7 @@ class Client {
       conversation: conversation.id,
       messageId: id,
       plain: plain,
-    );
+    ).._chat = contentType != statusType;
     await _seal(o, conversation);
     return o;
   }
@@ -594,23 +676,105 @@ class Client {
   /// change and its offer the server holds no commit for this phone's
   /// epoch, and a catch-up then would take that for a lost change.
   Future<void> refreshKeys(Conversation conversation) =>
-      _locked(conversationKey(conversation.id), () async {
-        await _catchUpNow(conversation);
-        final change = await conversation.refreshKeys();
-        final accepted = await _offer(
-          conversation,
-          change,
-          epoch: await conversation.epoch() + BigInt.one,
-        );
-        report({
-          'event': 'refreshed-keys',
-          'conversation': conversationKey(conversation.id),
-          'commit-accepted': accepted,
-        });
-        if (!accepted) {
-          await _catchUpNow(conversation);
+      _refresh(conversation, onlyIfDue: false);
+
+  Future<void> _refresh(Conversation given, {required bool onlyIfDue}) {
+    final k = conversationKey(given.id);
+    return _locked(k, () async {
+      var conversation = given;
+      await _catchUpNow(conversation);
+      String? reason;
+      if (onlyIfDue) {
+        // The catch-up may have applied a change of this phone's own that
+        // was waiting (offered again, or taken with its answer lost), or
+        // rejoined: either gave it a new key, and none is due.
+        conversation = _conversations[k] ?? conversation;
+        reason = await _dueReason(conversation);
+        if (reason == null) {
+          return;
         }
+      }
+      final change = await conversation.refreshKeys();
+      final accepted = await _offer(
+        conversation,
+        change,
+        epoch: await conversation.epoch() + BigInt.one,
+      );
+      report({
+        'event': 'refreshed-keys',
+        'conversation': k,
+        'commit-accepted': accepted,
+        'reason': ?reason,
       });
+      if (!accepted) {
+        await _catchUpNow(conversation);
+      }
+    });
+  }
+
+  /// Why this phone's own key in [c] is due for a change: 'messages' or
+  /// 'age' ([keyChangeAfterMessages]); null if it is not.
+  Future<String?> _dueReason(Conversation c) async {
+    final age = await c.keyAge();
+    if (age.sent >= keyChangeAfterMessages) {
+      return 'messages';
+    }
+    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
+      return 'age';
+    }
+    return null;
+  }
+
+  /// Starts a change of this phone's own key in [c], beside whatever
+  /// called it, if one is due ([keyChangeAfterMessages]) and none is
+  /// running there already. The change goes the way [refreshKeys] does:
+  /// held until the server takes it, and offered again at the next
+  /// catch-up if the link is down, so the limits are a floor, not a
+  /// deadline. Never throws: a failure is reported, and the next send or
+  /// collect tries again.
+  void _keyChangeIfDue(Conversation c) {
+    final k = conversationKey(c.id);
+    if (_closed || _keyChanges.containsKey(k)) {
+      return;
+    }
+    final running = _keyChangeNow(c, k);
+    _keyChanges[k] = running;
+    unawaited(
+      running.whenComplete(() {
+        if (identical(_keyChanges[k], running)) {
+          // Complete already: removed, not awaited.
+          _keyChanges.remove(k)?.ignore();
+        }
+      }),
+    );
+  }
+
+  Future<void> _keyChangeNow(Conversation c, String k) async {
+    try {
+      if (await _dueReason(c) != null) {
+        await _refresh(c, onlyIfDue: true);
+      }
+    } on Object catch (e) {
+      report({
+        'event': 'key-change-failed',
+        'conversation': k,
+        'error': e is MailboxError
+            ? e.message
+            : e is KeysError
+            ? e.message
+            : '${e.runtimeType}: $e',
+      });
+    }
+  }
+
+  /// Key changes started by [_keyChangeIfDue] and still running, by
+  /// conversation (hex).
+  final Map<String, Future<void>> _keyChanges = {};
+
+  /// Completes when every key change running now has finished (each is
+  /// reported, never thrown).
+  Future<void> get keyChangesSettled =>
+      Future.wait(_keyChanges.values.toList());
 
   /// Collects everything waiting on the server, in order: welcomes join,
   /// messages decrypt to [incoming], and each is acknowledged once handled.
@@ -681,6 +845,11 @@ class Client {
           });
         }
       }
+      // Each conversation's own key, now that the catch-ups have applied
+      // whatever was waiting: a change is started beside the collect if
+      // one is due (the age limit is found here on a phone that sends
+      // nothing).
+      _conversations.values.toList().forEach(_keyChangeIfDue);
       // The delivered ticks for what was just handed on, after the catch-up
       // so they are written in the epoch the others are in (a report
       // written in an epoch they have left is unreadable to them). Sent
@@ -746,6 +915,10 @@ class Client {
     } on Object catch (e) {
       report({'event': 'ticks-failed-at-close', 'error': '$e'});
     }
+    // Each reports its own failure (see [_keyChangeIfDue]); a change whose
+    // offer failed stays held in the key store, and the next start's
+    // first catch-up drops it unless the server took it.
+    await keyChangesSettled;
     // Ticks still waiting are lost with the client (the queue is in
     // memory; D9's open item): counted, so a run can account for them.
     if (ticksWaiting > 0) {
@@ -781,8 +954,13 @@ class Client {
         }
         // Only a message from a newer epoch needs the commits before it.
         // Checking on every message cost two server requests each (run5).
-        if (peekEpoch(e.bytes) > await c.epoch()) {
-          await _catchUp(c);
+        // Only up to its own epoch: walking on past it would leave it
+        // unreadable, and the drain on the way skips it as taken (found
+        // 2026-12-15: the first message of epoch 2, a commit to 3 behind
+        // it, was lost).
+        final at = peekEpoch(e.bytes);
+        if (at > await c.epoch()) {
+          await _catchUp(c, upTo: at);
         }
         final r = await c.receive(e.bytes);
         if (r is ReceivedMessage) {
@@ -814,9 +992,11 @@ class Client {
   /// the second, failing, would rejoin a phone that was in step. A caller
   /// that waited behind another works from the conversation as it left it
   /// (a rejoin replaces it).
-  Future<int> _catchUp(Conversation c) {
+  ///
+  /// With [upTo], the walk stops once the phone is in that epoch.
+  Future<int> _catchUp(Conversation c, {BigInt? upTo}) {
     final k = conversationKey(c.id);
-    return _locked(k, () => _catchUpNow(_conversations[k] ?? c));
+    return _locked(k, () => _catchUpNow(_conversations[k] ?? c, upTo: upTo));
   }
 
   /// Runs [body] once every earlier holder of conversation [k]'s lock has
@@ -852,7 +1032,7 @@ class Client {
   /// this client started. A send in any other runs one first.
   final Set<String> _checked = {};
 
-  Future<int> _catchUpNow(Conversation c) async {
+  Future<int> _catchUpNow(Conversation c, {BigInt? upTo}) async {
     final k = conversationKey(c.id);
     if (_unwelcomed.containsKey(k)) {
       await _sendWelcome(k);
@@ -936,6 +1116,12 @@ class Client {
     var applied = 0;
     while (true) {
       final epoch = await c.epoch();
+      if (upTo != null && epoch >= upTo) {
+        // Not the end of what the server holds, so neither the self-check's
+        // first-catch-up mark nor the drop of a held change below: a later
+        // catch-up walks the rest.
+        return applied;
+      }
       final next = await mailbox.commitAfter(c.id, epoch);
       if (next == null) {
         if (!_checked.contains(k) && !_unoffered.containsKey(k)) {
@@ -1029,6 +1215,7 @@ class Client {
   }) async {
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
+    await _sendsTaken(k);
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
       conversation: c.id,

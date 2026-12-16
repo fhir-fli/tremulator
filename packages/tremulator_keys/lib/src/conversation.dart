@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:openmls/openmls.dart';
 
+import 'package:tremulator_keys/src/age_store.dart';
 import 'package:tremulator_keys/src/errors.dart';
 import 'package:tremulator_keys/src/identity.dart';
 import 'package:tremulator_keys/src/mls_message.dart';
@@ -147,6 +148,19 @@ class ReceivedProposal extends Received {
   final MlsProposalType? kind;
 }
 
+/// How long this phone has held its own key in a conversation, and how much
+/// it has sent under it (see [Conversation.keyAge]).
+class KeyAge {
+  /// The age of the key in use.
+  const KeyAge({required this.since, required this.sent});
+
+  /// When the key was made, in UTC.
+  final DateTime since;
+
+  /// Chat messages sent under it, as counted by [Conversation.countSent].
+  final int sent;
+}
+
 /// One conversation this phone is a member of.
 ///
 /// Every method goes through the engine the [KeyStore] opened; nothing is
@@ -158,11 +172,17 @@ class Conversation {
     required MlsEngine engine,
     required Identity identity,
     required this.id,
+    required AgeStore ages,
+    required DateTime Function() now,
   }) : _engine = engine,
-       _identity = identity;
+       _identity = identity,
+       _ages = ages,
+       _now = now;
 
   final MlsEngine _engine;
   final Identity _identity;
+  final AgeStore _ages;
+  final DateTime Function() _now;
 
   /// The conversation's id, as the library assigned or as given at start.
   final Uint8List id;
@@ -209,9 +229,60 @@ class Conversation {
   Future<Change> refreshKeys() => _held(forceSelfUpdate: true);
 
   /// Applies the change made last, once the server has taken it. Does
-  /// nothing if none is held.
-  Future<void> confirm() =>
-      guarded(() => _engine.mergePendingCommit(groupIdBytes: id));
+  /// nothing if none is held. A change of this phone's own carries a new
+  /// key for it, so its [keyAge] starts again.
+  Future<void> confirm() async {
+    await guarded(() => _engine.mergePendingCommit(groupIdBytes: id));
+    if (await isMember()) {
+      await keyAge();
+    }
+  }
+
+  /// How long this phone has held its own key in this conversation, and how
+  /// many chat messages it has sent under it.
+  ///
+  /// The key is the leaf's encryption key (RFC 9420 section 7.2). Section
+  /// 16.6, read verbatim from rfc9420.txt (rfc-editor.org): "Post-compromise
+  /// security is provided between epochs by members regularly updating
+  /// their leaf key in the ratchet tree." So the age is read from the leaf
+  /// itself: whenever the leaf key differs from the one on record, by
+  /// whatever route (a key change of this phone's own, a commit of its own
+  /// that carried a path, a rejoin), the record starts again. It then
+  /// counts from the moment the new key is first seen, except for the key
+  /// a conversation was joined with, which counts from when its key package
+  /// was made ([KeyStore.makeKeyPackage]); a key package this store did not
+  /// make (one made before the store kept ages) counts from the join.
+  Future<KeyAge> keyAge() => guarded(() async {
+    final leaf = opaqueValue(
+      (await _engine.groupOwnLeafNode(groupIdBytes: id)).encryptionKey,
+    );
+    final row = _ages.row(id);
+    if (row != null && _same(row.leafKey, leaf)) {
+      return KeyAge(since: row.since, sent: row.sent);
+    }
+    final since = _ages.takePackage(leaf) ?? _now();
+    _ages.put(id, AgeRow(leafKey: leaf, since: since, sent: 0));
+    return KeyAge(since: since, sent: 0);
+  });
+
+  /// Adds one to the chat messages sent under this phone's current key
+  /// ([keyAge]).
+  Future<void> countSent() async {
+    await keyAge();
+    _ages.countSent(id);
+  }
+
+  static bool _same(Uint8List a, Uint8List b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Drops the change made last, which the server never took. Does nothing
   /// if none is held.
@@ -304,6 +375,8 @@ class Conversation {
 
   /// Destroys this phone's state for the conversation, keys included, so
   /// anything still stored cannot be read (DECISIONS.md D8 addendum).
-  Future<void> destroy() =>
-      guarded(() => _engine.deleteGroup(groupIdBytes: id));
+  Future<void> destroy() async {
+    await guarded(() => _engine.deleteGroup(groupIdBytes: id));
+    _ages.forget(id);
+  }
 }

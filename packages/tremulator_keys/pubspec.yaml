@@ -11,7 +11,18 @@ environment:
 
 dependencies:
   openmls: ^3.3.0
+  # The key ages' encrypted file (age_store_io.dart, DECISIONS.md D22),
+  # built as SQLite3MultipleCiphers by the hooks section below.
+  sqlite3: ^3.9.3
 
 dev_dependencies:
   test: ^1.29.0
   very_good_analysis: ^10.0.0
+
+# SQLite3MultipleCiphers in place of plain SQLite (sqlite3 doc/hook.md). Read
+# from the root package only: every app or test root that opens a KeyStore
+# carries the same lines, and openAgeStore refuses to run without it.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
