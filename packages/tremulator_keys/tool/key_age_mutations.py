@@ -49,6 +49,11 @@ def main():
         for m in names:
             file, old, new = MUTATIONS[m]
             path = pathlib.Path(file)
+            # The baseline must be the committed file: a run killed before
+            # its finally leaves a mutation that the next run would read
+            # as good.
+            if subprocess.run(["git", "diff", "--quiet", "--", file]).returncode:
+                sys.exit(f"{file} differs from git; restore it before a run")
             good = path.read_text()
             assert good.count(old) == 1, (m, old)
             path.write_text(good.replace(old, new))

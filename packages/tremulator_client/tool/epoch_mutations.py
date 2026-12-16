@@ -196,6 +196,11 @@ def main():
     out = pathlib.Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     path = pathlib.Path("lib/src/client.dart")
+    # The baseline must be the committed file. A run that died before its
+    # finally left a mutation in place, and the next run read that as good:
+    # every result stacked on a stale mutation (2026-12-16).
+    if subprocess.run(["git", "diff", "--quiet", "--", str(path)]).returncode:
+        sys.exit(f"{path} differs from git; restore it before a run")
     good = path.read_text()
     with open(out / "summary.txt", "a") as summary:
         try:
