@@ -24,13 +24,28 @@ app itself.
 - It can be opened from the chart in Scarab and Bumblebee (REQUIREMENTS.md
   row 11).
 
+## Who uses it and for what (Grey, 2026-12-16)
+
+- First case: a video call from the field to a command center, to get
+  advice about a patient.
+- Then, also field to command center: asking questions, sending data.
+- The aim: secure texting, voice and video inside our EHR.
+
+Checked against what is settled: fits D11 (reaching people elsewhere over
+the internet), D20 (small clinical calls) and REQUIREMENTS.md row 11 (opens
+from the chart). Measured caveat: video on the two weakest test links (2G
+and congested 3G) still freezes more than WhatsApp's; on the satellite link
+it passes (GATE2-CALLS-PLAN.md, E5 rerun 2026-12-03).
+
 ## Open
 
-1. [NEEDS CLARIFICATION] The first real use: who are the first two people,
-   and what is the first thing one does with the other?
+1. [NEEDS CLARIFICATION] The command center end: who sits there, and on
+   what (a computer with the installed app, a phone, a tablet)?
 2. [NEEDS CLARIFICATION] Signing in: the same account as Scarab, or its own?
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-4. [NEEDS CLARIFICATION] Photos and files in the first version?
+4. [NEEDS CLARIFICATION] Photos and files in the first version? And
+   "sending data": through the chart (which syncs, D5) or the chat (thrown
+   away, D8)?
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
