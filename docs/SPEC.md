@@ -37,11 +37,26 @@ from the chart). Measured caveat: video on the two weakest test links (2G
 and congested 3G) still freezes more than WhatsApp's; on the satellite link
 it passes (GATE2-CALLS-PLAN.md, E5 rerun 2026-12-03).
 
+- The command center is consultant physicians, for now. Usually on a
+  computer; a phone or tablet is possible.
+- Also secure messaging between any clinicians, like Epic's Secure Chat.
+- Inside the EHR: "We don't want to go outside the ehr to do things we want
+  it all integrated." So messaging and calls are part of the EHR app, with
+  its sign-in, not a separate app. Scarab first; Scarab's project already
+  has Android, iOS, Windows, macOS, Linux and web folders. This narrows
+  D12's "one app" to: the EHR app.
+
+How Epic's Secure Chat does it, from hospital IT guides (secondary; Epic's
+own documentation is not public): a conversation can have a patient's chart
+attached and opened from it; orders are not placed from chat; it runs on
+Epic's desktop and its phone apps. Sources:
+https://it.houstonmethodist.org/secure-chat-communication-tool-epic-update-enhancements/
+https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
+
 ## Open
 
-1. [NEEDS CLARIFICATION] The command center end: who sits there, and on
-   what (a computer with the installed app, a phone, a tablet)?
-2. [NEEDS CLARIFICATION] Signing in: the same account as Scarab, or its own?
+2. [NEEDS CLARIFICATION] Who can a clinician reach: everyone in the group,
+   or chosen by role (the consultant on duty)?
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 4. [NEEDS CLARIFICATION] Photos and files in the first version? And
    "sending data": through the chart (which syncs, D5) or the chat (thrown
