@@ -60,17 +60,15 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
 ## Open
 
-2. [NEEDS CLARIFICATION] Is asking for a consult an order? Grey is thinking
-   about it. Recommendation: yes. The request is a FHIR ServiceRequest, the
-   record Scarab already uses for referrals (category 3457005 Patient
-   referral, progress on a Task). R4B ServiceRequest.performerType is
-   "Desired type of performer" (e.g. "psychiatrist"); performer may be a
-   Practitioner (a named consultant), PractitionerRole or CareTeam (whoever
-   is on duty), read in hl7.fhir.r4b.core 4.3.0. The request opens the
-   conversation or call; the chat is thrown away (D8); the consultant's
-   advice goes into the chart as a note (D8, Gate 6). Plain texting between
-   clinicians needs no order. AAMC Project CORE runs eConsults inside the
-   EHR alongside referrals: https://www.aamc.org/about-us/mission-areas/health-care/project-core/about-core-program
+2. [NEEDS CLARIFICATION] Is asking for a consult an order? Recommendation,
+   from the evidence in CONSULT-REQUEST.md: yes. Asking for advice about a
+   patient is a consult order (FHIR ServiceRequest, the specialist kind in
+   performerType, a named consultant or the on-duty team in performer),
+   tracked by a Task (requested, accepted, in progress, done) and opened
+   from the chart. Accepting it opens the chat or call; the consultant's
+   advice goes into the chart as a note (D8). Plain texting between
+   clinicians stays plain chat, with a patient's chart attachable as in
+   Epic's Secure Chat.
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 4. [NEEDS CLARIFICATION] Photos and files in the first version? And
    "sending data": through the chart (which syncs, D5) or the chat (thrown
