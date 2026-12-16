@@ -900,3 +900,95 @@ Instrument check: lab/gate2/run_quality_check.sh, one unshaped call and
 one on P2 relayed, judged by lab/gate2/quality_check.py, whose rules were
 written before the first run and which fails on a call recorded before the
 event existed (lko18).
+
+## D22. Each phone changes its own key after 50 messages or 7 days. 2026-12-15
+
+Grey, 2026-12-15 ("yes"), to this recommendation: each phone changes its
+own key in a conversation after it has sent 50 chat messages there or after
+7 days, whichever comes first; keys also change when someone joins or
+leaves, and a lost phone is removed at once (THREAT-MODEL A7).
+
+What it protects. Each message key is deleted once used, so a stolen phone
+cannot open older messages with or without key changes. A key change limits
+one thing: someone who copies a phone's keys, say at a checkpoint, and hands
+it back, reads new messages only until that phone's next change. That is
+post-compromise security, which THREAT-MODEL A9 asks for. RFC 9420 section
+16.6: "Post-compromise security is provided between epochs by members
+regularly updating their leaf key in the ratchet tree."
+
+No rule sets the interval for us. RFC 9420 section 3.2 (read in the RFC
+text): "It's left to the application to determine an appropriate amount of
+time between Updates. Since the purpose of sending an Update is to
+proactively constrain a compromise window, the right frequency is usually on
+the order of hours or days, not milliseconds." HIPAA and NHS guidance name
+no interval.
+
+What others do:
+- Apple iMessage PQ3 (https://security.apple.com/blog/imessage-pq3/):
+  "approximately every 50 messages", and "at least once every 7 days". This
+  is our rule.
+- GSMA RCC.16 v3.0, 19 February 2026, the RCS end-to-end encryption
+  specification, section 9.5.2, Table 7, read in the PDF text: a regular key
+  update has minimum 7 days, maximum 30 days, maximum 50 outgoing messages.
+  "The key update must occur after either the maximum number of days or the
+  maximum number of outgoing messages, whichever comes first. It shall not
+  happen earlier than the minimum number of days." After a join with a last
+  resort KeyPackage: 0, 1 and 30. "Clients receiving Key Updates outside of
+  the intervals above shall accept the Key Updates."
+
+Correction, 2026-12-16: the recommendation Grey said yes to called our rule
+"the short end of what the RCS texting standard allows". It is not. RCS
+forbids a change before 7 days, so under RCS 50 messages in the first week
+do not trigger one; ours does. Ours is Apple's rule, which changes sooner
+for a busy phone. RCC.16 gives no reason for its minimum. We are not an RCS
+client, and RCS receivers must accept the earlier change anyway.
+
+How it is built:
+- Each phone keeps, per conversation, when its own leaf key last changed
+  and how many chat messages it has sent since (tremulator_keys
+  `Conversation.keyAge`). A change is noticed by comparing the leaf key, so
+  a change by another member does not reset ours.
+- A joiner's clock starts when its key package was made, not when it
+  joined: the leaf key in a Welcome is the package's.
+- What counts: chat messages only, each once. Tick reports, call setup and
+  a message resealed or delivered twice do not count.
+- The check runs after each counted send and on each collect, so a phone
+  that only reads still changes after 7 days. The change goes through the
+  same held-commit path as `refreshKeys` (D9), so one made during an outage
+  is held and offered again.
+- The ages are stored in a second small database beside the MLS one,
+  encrypted by SQLite3MultipleCiphers (sqlite3 package, `source: sqlite3mc`)
+  with the storage key as passphrase. The encryption runs in that C library,
+  not in Dart (DESIGN.md step 1). openmls 3.3.0 has no place for our own
+  data and no general encryption call. Grey approved the library
+  2026-12-15 ("I think that's ok"). The same store is meant to hold the tick
+  queue and history later. The store refuses to open on an SQLite without
+  the cipher. In the browser build the ages are kept in memory only: Grey,
+  "The browser version is just for demo purposes, we're never going to have
+  anyone run this from a browser."
+- Lab: `--key-change-messages` and `--key-change-s` on tremulator_client
+  shorten the limits.
+
+Found while building it: when a message from a newer epoch made a phone
+catch up, the catch-up walked past that epoch and the first message of an
+in-between epoch was skipped as already taken. With a change every 50
+messages it lost 1 of 120 messages in a test. The catch-up now stops at the
+message's own epoch. A test failed on main's code and passes now.
+
+Proof: tremulator_keys test/key_age_test.dart and tremulator_client
+test/key_change_test.dart, plus one test in epoch_test.dart and one in
+lab_cli_test.dart. tool/key_age_mutations.py (keys) and
+tool/epoch_mutations.py (client) remove each part in turn; each removal must
+fail a test.
+
+Not covered:
+- A phone that neither sends nor collects never checks. It is also not
+  receiving, so nothing new is exposed through it, but its old key stays in
+  the group. RCC.16 section 9.5.4 has the other members replace a leaf not
+  updated in over 30 days; we do not.
+- Dart cannot wipe the passphrase string from memory.
+- We make no last resort key packages, so RCC.16's 1-day first change after
+  one does not arise.
+- Lengthen toward 30 days only if a lab run shows key changes losing or
+  delaying messages on the bad link. That run (24 h on P4 with short limits)
+  needs its own go.
