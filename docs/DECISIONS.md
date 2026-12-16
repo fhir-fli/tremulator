@@ -988,7 +988,9 @@ lab_cli_test.dart. The age store's refusal is tested against the system's
 plain SQLite, loaded by a separate small app. tool/key_age_mutations.py
 (keys) and tool/epoch_mutations.py (client) remove the parts they list in
 turn, and each removal must fail a test; parts not in those lists are not
-proven this way.
+proven this way. Run 2026-12-16 on a27bc14b: all 13 keys removals and 43 of
+44 client removals failed at least one test. The one that failed none,
+norefreshlock_lockedcatchup, is the known survivor explained under D9.
 
 Not covered:
 - A phone that neither sends nor collects never checks, and its old key
