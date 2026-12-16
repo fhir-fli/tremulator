@@ -10,9 +10,10 @@ import 'package:tremulator_keys/src/errors.dart';
 import 'package:tremulator_keys/src/identity.dart';
 import 'package:tremulator_keys/src/mls_message.dart';
 
-/// How long a key package is good for. RFC 9420 section 10.1 leaves the
-/// value to the application; 90 days is a derived choice, not a measured one,
-/// chosen so a stock refilled monthly never runs stale.
+/// How long a key package is good for. RFC 9420 section 7.2 has the
+/// application define the longest lifetime it accepts; 90 days is a
+/// derived choice, not a measured one, chosen so a stock refilled monthly
+/// never runs stale.
 const Duration keyPackageLifetime = Duration(days: 90);
 
 /// The capabilities every key package and leaf advertises: only the one cipher
@@ -77,20 +78,26 @@ class KeyStore {
     }
     final clock = now ?? () => DateTime.now().toUtc();
     final ages = openAgeStore(dbPath: dbPath, storageKey: storageKey);
-    final MlsEngine engine;
+    MlsEngine? engine;
     try {
       await Openmls.init();
-      engine = await guarded(
+      final created = await guarded(
         () => MlsEngine.create(dbPath: dbPath, encryptionKey: storageKey),
       );
+      engine = created;
+      // A key package unused past its lifetime is refused by anyone who
+      // takes it (RFC 9420 section 10.1, by the lifetime check of section
+      // 7.3), so its age is no longer needed.
+      ages.forgetPackagesBefore(clock().subtract(keyPackageLifetime));
+      return KeyStore._(created, identity, ages, clock);
     } on Object {
+      // Nothing opened here outlives a failed open.
       ages.close();
+      if (engine != null) {
+        await guarded(engine.close);
+      }
       rethrow;
     }
-    // A key package unused past its lifetime is refused by anyone who takes
-    // it (RFC 9420 section 10.1), so its age is no longer needed.
-    ages.forgetPackagesBefore(clock().subtract(keyPackageLifetime));
-    return KeyStore._(engine, identity, ages, clock);
   }
 
   /// Whether [close] has been called.

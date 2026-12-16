@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:tremulator_keys/src/age_store_io.dart';
+import 'package:tremulator_keys/src/mls_message.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 
 import 'helpers.dart';
@@ -177,6 +178,162 @@ void main() {
     ages.close();
     await bob.close();
   });
+
+  test('key packages older than their lifetime are forgotten at open; '
+      'younger ones are kept', () async {
+    final dir = Directory('${Directory.current.path}/build/keys_test')
+      ..createSync(recursive: true);
+    final path = '${dir.path}/packages.db';
+    fresh(path);
+    final key = randomKey();
+    final id = await Identity.create('bob-phone');
+    var bob = await KeyStore.open(
+      dbPath: path,
+      storageKey: key,
+      identity: id,
+      now: now,
+    );
+    // makeKeyPackage wraps the package in an MLSMessage, whose version and
+    // wire_format (2 bytes each, RFC 9420 section 6) come first.
+    Uint8List leafOf(Uint8List message) =>
+        leafKeyOfPackage(Uint8List.sublistView(message, 4));
+    final old = leafOf(await bob.makeKeyPackage());
+    clock = clock.add(const Duration(days: 1));
+    final young = leafOf(await bob.makeKeyPackage());
+    await bob.close();
+
+    // One second past the first package's lifetime; inside the second's.
+    clock = DateTime.utc(2026, 12, 15, 9).add(
+      keyPackageLifetime + const Duration(seconds: 1),
+    );
+    bob = await KeyStore.open(
+      dbPath: path,
+      storageKey: key,
+      identity: id,
+      now: now,
+    );
+    await bob.close();
+    final ages = openAgeStore(dbPath: path, storageKey: key);
+    expect(ages.takePackage(old), isNull);
+    expect(ages.takePackage(young), DateTime.utc(2026, 12, 16, 9));
+    ages.close();
+  });
+
+  test('an open that fails leaves no file of it open', () async {
+    // What this process holds open, by the kernel's own list.
+    List<String> held() => [
+      for (final fd in Directory('/proc/self/fd').listSync()) ?_target(fd.path),
+    ];
+    final dir = Directory('${Directory.current.path}/build/keys_test')
+      ..createSync(recursive: true);
+    final path = '${dir.path}/failed.db';
+    fresh(path);
+    final id = await Identity.create('alice-phone');
+    await (await KeyStore.open(
+      dbPath: path,
+      storageKey: randomKey(),
+      identity: id,
+    )).close();
+    // The key ages gone, so they open under a new key; the MLS store then
+    // refuses that key.
+    File('$path.ages').deleteSync();
+    await expectLater(
+      KeyStore.open(dbPath: path, storageKey: randomKey(), identity: id),
+      throwsA(isA<KeysError>()),
+    );
+    expect(held(), isNotEmpty);
+    expect(held().where((f) => f.startsWith(path)), isEmpty);
+
+    // Both open, then the key ages cannot be written: the MLS store, open
+    // by then, is closed too.
+    fresh(path);
+    final key = randomKey();
+    await (await KeyStore.open(
+      dbPath: path,
+      storageKey: key,
+      identity: id,
+    )).close();
+    final ages = File('$path.ages');
+    Process.runSync('chmod', ['444', ages.path]);
+    addTearDown(() => Process.runSync('chmod', ['644', ages.path]));
+    await expectLater(
+      KeyStore.open(dbPath: path, storageKey: key, identity: id),
+      throwsA(isA<KeysError>()),
+    );
+    expect(held().where((f) => f.startsWith(path)), isEmpty);
+  }, testOn: 'linux');
+
+  test('refuses to run on an SQLite without encryption, and writes no '
+      'file', () async {
+    // An app whose pubspec does not select SQLite3MultipleCiphers, here
+    // one that loads the system's plain SQLite: the fallback the check is
+    // for.
+    final system = Process.runSync('ldconfig', ['-p']).stdout as String;
+    final lib = RegExp(
+      r'libsqlite3\.so\.0 \(libc6,x86-64\) => (\S+)',
+    ).firstMatch(system)?.group(1);
+    if (lib == null) {
+      markTestSkipped('no system libsqlite3.so.0 to load');
+      return;
+    }
+    final app = Directory('${Directory.current.path}/build/plain_sqlite_app');
+    if (app.existsSync()) {
+      app.deleteSync(recursive: true);
+    }
+    Directory('${app.path}/bin').createSync(recursive: true);
+    addTearDown(() => app.deleteSync(recursive: true));
+    File('${app.path}/pubspec.yaml').writeAsStringSync(
+      [
+        'name: plain_sqlite_app',
+        'publish_to: none',
+        'environment:',
+        '  sdk: ^3.10.0',
+        'dependencies:',
+        '  tremulator_keys:',
+        '    path: ../..',
+        'hooks:',
+        '  user_defines:',
+        '    sqlite3:',
+        '      source: system',
+        '      name: $lib',
+        '',
+      ].join('\n'),
+    );
+    File('${app.path}/bin/open.dart').writeAsStringSync(
+      [
+        '// Run as a process by key_age_test.dart; it prints its answer.',
+        '// ignore_for_file: avoid_print',
+        "import 'dart:typed_data';",
+        "import 'package:tremulator_keys/src/age_store_io.dart';",
+        "import 'package:tremulator_keys/tremulator_keys.dart';",
+        'void main(List<String> args) {',
+        '  try {',
+        '    openAgeStore(dbPath: args.single, storageKey: Uint8List(32))',
+        '        .close();',
+        "    print('opened');",
+        '  } on KeysError catch (e) {',
+        r"    print('refused: ${e.message}');",
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    final get = Process.runSync('dart', [
+      'pub',
+      'get',
+      '--offline',
+    ], workingDirectory: app.path);
+    expect(get.exitCode, 0, reason: '${get.stdout}${get.stderr}');
+    final db = '${app.path}/plain.db';
+    final run = Process.runSync('dart', [
+      'run',
+      'bin/open.dart',
+      db,
+    ], workingDirectory: app.path);
+    expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
+    expect(run.stdout as String, contains('refused: the encrypted SQLite'));
+    expect(File('$db.ages').existsSync(), isFalse);
+  }, timeout: const Timeout(Duration(minutes: 5)));
 }
 
 bool _contains(Uint8List hay, Uint8List needle) {
@@ -193,4 +350,14 @@ bool _contains(Uint8List hay, Uint8List needle) {
     }
   }
   return false;
+}
+
+/// Where the descriptor link [fd] points, or null if it closed while
+/// listed.
+String? _target(String fd) {
+  try {
+    return Link(fd).targetSync();
+  } on FileSystemException {
+    return null;
+  }
 }

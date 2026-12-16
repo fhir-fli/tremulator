@@ -16,20 +16,23 @@ AgeStore openAgeStore({
   required String dbPath,
   required Uint8List storageKey,
 }) {
+  // package:sqlite3 can fall back to the system's SQLite, which has no
+  // encryption, when its own library fails to load (its doc/hook.md); a
+  // `pragma key` would then do nothing and the file be written plain.
+  // SQLite3MultipleCiphers answers `pragma cipher`; plain SQLite answers
+  // nothing. Asked of a database in memory, so a refusal leaves no file.
+  final probe = sqlite3.openInMemory();
+  final encrypted = probe.select('PRAGMA cipher').isNotEmpty;
+  probe.close();
+  if (!encrypted) {
+    throw const KeysError(
+      'the encrypted SQLite library is not loaded: set hooks: '
+      'user_defines: sqlite3: source: sqlite3mc in the app pubspec',
+    );
+  }
   final inMemory = dbPath == ':memory:';
   final db = sqlite3.open(inMemory ? ':memory:' : '$dbPath.ages');
   try {
-    // package:sqlite3 can fall back to the system's SQLite, which has no
-    // encryption, when its own library fails to load (its doc/hook.md); a
-    // `pragma key` would then do nothing and the file be written plain.
-    // SQLite3MultipleCiphers answers `pragma cipher`; plain SQLite answers
-    // nothing.
-    if (db.select('PRAGMA cipher').isEmpty) {
-      throw const KeysError(
-        'the encrypted SQLite library is not loaded: set hooks: '
-        'user_defines: sqlite3: source: sqlite3mc in the app pubspec',
-      );
-    }
     if (!inMemory) {
       final hex = [
         for (final b in storageKey) b.toRadixString(16).padLeft(2, '0'),
@@ -68,11 +71,23 @@ class _SqliteAgeStore implements AgeStore {
 
   final Database _db;
 
+  /// Runs [op], giving a database failure as a [KeysError], as the rest of
+  /// this package does.
+  static T _guard<T>(T Function() op) {
+    try {
+      return op();
+    } on SqliteException catch (e) {
+      throw KeysError('key ages: ${e.message}');
+    }
+  }
+
   static DateTime _time(Object? us) =>
       DateTime.fromMicrosecondsSinceEpoch(us! as int, isUtc: true);
 
   @override
-  AgeRow? row(Uint8List conversation) {
+  AgeRow? row(Uint8List conversation) => _guard(() => _row(conversation));
+
+  AgeRow? _row(Uint8List conversation) {
     final r = _db.select(
       'SELECT leaf_key, since, sent FROM own_key WHERE conversation = ?',
       [conversation],
@@ -88,32 +103,43 @@ class _SqliteAgeStore implements AgeStore {
   }
 
   @override
-  void put(Uint8List conversation, AgeRow row) => _db.execute(
-    'INSERT OR REPLACE INTO own_key (conversation, leaf_key, since, sent) '
-    'VALUES (?, ?, ?, ?)',
-    [conversation, row.leafKey, row.since.microsecondsSinceEpoch, row.sent],
+  void put(Uint8List conversation, AgeRow row) => _guard(
+    () => _db.execute(
+      'INSERT OR REPLACE INTO own_key (conversation, leaf_key, since, sent) '
+      'VALUES (?, ?, ?, ?)',
+      [conversation, row.leafKey, row.since.microsecondsSinceEpoch, row.sent],
+    ),
   );
 
   @override
-  void countSent(Uint8List conversation) => _db.execute(
-    'UPDATE own_key SET sent = sent + 1 WHERE conversation = ?',
-    [conversation],
+  void countSent(Uint8List conversation) => _guard(
+    () => _db.execute(
+      'UPDATE own_key SET sent = sent + 1 WHERE conversation = ?',
+      [conversation],
+    ),
   );
 
   @override
-  void forget(Uint8List conversation) => _db.execute(
-    'DELETE FROM own_key WHERE conversation = ?',
-    [conversation],
+  void forget(Uint8List conversation) => _guard(
+    () => _db.execute(
+      'DELETE FROM own_key WHERE conversation = ?',
+      [conversation],
+    ),
   );
 
   @override
-  void notePackage(Uint8List leafKey, DateTime made) => _db.execute(
-    'INSERT OR REPLACE INTO key_package (leaf_key, made) VALUES (?, ?)',
-    [leafKey, made.microsecondsSinceEpoch],
+  void notePackage(Uint8List leafKey, DateTime made) => _guard(
+    () => _db.execute(
+      'INSERT OR REPLACE INTO key_package (leaf_key, made) VALUES (?, ?)',
+      [leafKey, made.microsecondsSinceEpoch],
+    ),
   );
 
   @override
-  DateTime? takePackage(Uint8List leafKey) {
+  DateTime? takePackage(Uint8List leafKey) =>
+      _guard(() => _takePackage(leafKey));
+
+  DateTime? _takePackage(Uint8List leafKey) {
     final r = _db.select('SELECT made FROM key_package WHERE leaf_key = ?', [
       leafKey,
     ]).firstOrNull;
@@ -125,9 +151,11 @@ class _SqliteAgeStore implements AgeStore {
   }
 
   @override
-  void forgetPackagesBefore(DateTime cutoff) => _db.execute(
-    'DELETE FROM key_package WHERE made < ?',
-    [cutoff.microsecondsSinceEpoch],
+  void forgetPackagesBefore(DateTime cutoff) => _guard(
+    () => _db.execute(
+      'DELETE FROM key_package WHERE made < ?',
+      [cutoff.microsecondsSinceEpoch],
+    ),
   );
 
   @override

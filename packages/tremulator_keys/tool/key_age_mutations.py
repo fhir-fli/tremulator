@@ -38,6 +38,21 @@ MUTATIONS = {
                  "    _ages.forget(id);\n", ""),
     "nokey": ("lib/src/age_store_io.dart",
               "        ..execute(\"PRAGMA key = '$hex'\")\n", ""),
+    # Added after the fresh review of 2026-12-16 found these untested.
+    "nocipher": ("lib/src/age_store_io.dart",
+                 "  if (!encrypted) {", "  if (false) {"),
+    "noprune": ("lib/src/key_store.dart",
+                "      ages.forgetPackagesBefore(clock().subtract(keyPackageLifetime));\n",
+                ""),
+    "noagesclose": ("lib/src/key_store.dart",
+                    "      // Nothing opened here outlives a failed open.\n      ages.close();\n",
+                    "      // Nothing opened here outlives a failed open.\n"),
+    "noengineclose": ("lib/src/key_store.dart",
+                      "      if (engine != null) {\n        await guarded(engine.close);\n      }\n",
+                      ""),
+    "noguard": ("lib/src/age_store_io.dart",
+                "    } on SqliteException catch (e) {\n      throw KeysError('key ages: ${e.message}');",
+                "    } on KeysError {\n      rethrow;"),
 }
 
 
