@@ -53,10 +53,24 @@ Epic's desktop and its phone apps. Sources:
 https://it.houstonmethodist.org/secure-chat-communication-tool-epic-update-enhancements/
 https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
+- Reaching people: "any, both, and more." A clinician can text a doctor
+  directly, ask for a named consultant, or ask for a kind of consultant.
+  "The app should work like whatsapp built into our ehr, but also have some
+  features that healthcare needs, like requesting from a specialty."
+
 ## Open
 
-2. [NEEDS CLARIFICATION] Who can a clinician reach: everyone in the group,
-   or chosen by role (the consultant on duty)?
+2. [NEEDS CLARIFICATION] Is asking for a consult an order? Grey is thinking
+   about it. Recommendation: yes. The request is a FHIR ServiceRequest, the
+   record Scarab already uses for referrals (category 3457005 Patient
+   referral, progress on a Task). R4B ServiceRequest.performerType is
+   "Desired type of performer" (e.g. "psychiatrist"); performer may be a
+   Practitioner (a named consultant), PractitionerRole or CareTeam (whoever
+   is on duty), read in hl7.fhir.r4b.core 4.3.0. The request opens the
+   conversation or call; the chat is thrown away (D8); the consultant's
+   advice goes into the chart as a note (D8, Gate 6). Plain texting between
+   clinicians needs no order. AAMC Project CORE runs eConsults inside the
+   EHR alongside referrals: https://www.aamc.org/about-us/mission-areas/health-care/project-core/about-core-program
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 4. [NEEDS CLARIFICATION] Photos and files in the first version? And
    "sending data": through the chart (which syncs, D5) or the chat (thrown
