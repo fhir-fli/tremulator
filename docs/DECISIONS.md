@@ -530,7 +530,11 @@ The relay:
 
 The architecture choice that avoids regret: the group's server has one wake-up
 behaviour for every device. At enrollment each device registers an address;
-when that device must be woken, the server sends an empty wake-up to it. What
+when that device must be woken, the server sends an empty wake-up to it. (On
+iPhone the push carries the fixed alert text "New message", "New consult
+request" or "Incoming call", never a name or patient. Apple's documentation:
+"You can't modify silent notifications"; read in LOCK-SCREEN.md,
+2026-12-16.) What
 sits at the address is the device's business. This is the UnifiedPush model,
 an endpoint the server posts to, so it follows a published design.
 
