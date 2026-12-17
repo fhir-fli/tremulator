@@ -91,17 +91,18 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   kept until every phone that needs them has collected them or been
   removed. The chart keeps what matters.
 
+- A conversation is about one patient or none (Grey, 2026-12-16: "seems
+  reasonable"). Evidence in PATIENT-LINK.md. A consult is always tied to
+  its patient; a chat started from a chart is tied to that patient; other
+  chats are tied to none; a patient can be attached later and a wrong one
+  changed, visibly to everyone. A tied conversation shows the name and a
+  second identifier from the chart, marks similar names, and opens the
+  chart in one tap. The link is inside the encrypted message; the server
+  does not learn which patient a message is about.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
-6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
-   Recommendation, from PATIENT-LINK.md: one patient or none. A consult
-   is always tied to its patient; a chat started from a chart is tied to
-   that patient; other chats are tied to none; a wrong patient can be
-   changed, visibly. A tied conversation shows the name and a second
-   identifier from the chart and opens the chart in one tap. The link is
-   inside the encrypted message; the server does not learn which patient
-   a message is about (it does hold the consult orders in the chart).
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
