@@ -153,7 +153,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   - A phone is marked lost by its owner from another device or by an
     enroller (our rule; enrollers manage the roster, D7).
   - "Each group" in the retention and history-sharing settings means the
-    deployment, set by its enrollers (our reading of Grey's answers).
+    whole organisation, set by its enrollers for everyone (Grey,
+    2026-12-17: "yes").
   - A phone whose key has not changed in 30 days gets a fresh key from its
     stock on the server, or is removed if none is valid (Grey, 2026-12-16;
     RCC.16 section 9.5.4).
