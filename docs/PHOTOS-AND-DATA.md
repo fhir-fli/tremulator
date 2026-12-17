@@ -83,13 +83,30 @@ built), and the consultant's chart must have synced before the link opens.
     to automatically 'back up' to cloud storage."
 - NHS England, Using mobile messaging
   (https://transform.england.nhs.uk/information-governance/guidance/use-mobile-messaging-software-health-and-care-settings).
-  Not read verbatim: the host did not resolve on 2026-12-16, as it returned
-  nothing on 2026-09-21. The search summary quotes it as: "transfer any
+  Not read verbatim. The transform.england.nhs.uk site was retired in
+  2026 (DNS does not resolve, checked 2026-12-16); its content moved to
+  digital.nhs.uk, which returns 403 to automated requests. Only a person
+  with a browser can read it. The search summary quotes it as: "transfer any
   clinical decisions communicated via mobile messaging as soon as possible
   and delete the original messaging notes."
 - American Telemedicine Association, Practice Guidelines for
-  Teledermatology (2016). Not read: the University of Michigan copy returned
-  403. Unknown what it says on storage.
+  Teledermatology (2016 revision of the 2007 guidelines; chair Karen
+  McKoy). Read verbatim from the PDF
+  (https://www.americantelemed.org/wp-content/themes/ata-custom/download.php?id=1559):
+  - "Images, transmitted text and teledermatologist response shall become
+    part of a secure, retrievable medical record."
+  - "In store-and-forward encounters, electronic, faxed, mailed or e-mailed
+    notes shall become part of the patient's medical record, including any
+    teledermatologist annotations."
+  - Mobile Device Use: "Applications (apps) shall allow for images and
+    medical information to be uploaded in a secure, HIPAA compliant and
+    encrypted protocol ... and downloadable to an electronic patient
+    record."
+  - "Providers should have the capability to remotely disable or delete
+    stored information on their mobile device if lost or stolen."
+  - "Recording of live-interactive encounters is optional, unless it is
+    required in particular settings." "A written record of the consult
+    shall be kept at least at one site (referring provider or consultant)."
 
 ## Studies (PubMed abstracts, read 2026-12-16)
 
