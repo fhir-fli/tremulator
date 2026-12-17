@@ -153,9 +153,21 @@ looks ok."
   send 25 to 100 recent messages, notified to everyone, which admins can
   turn off (blog.whatsapp.com, February 2026, read). Ours gives none. See
   the correction in GROUPS.md; open for Grey.
-- Not yet read: Signal's and WhatsApp's notification-preview settings,
-  Signal's group-add rules, Telegram, Apple Messages and Google Messages
-  security settings.
+- Notification previews: both show the sender and text by default and let
+  the user hide them. Signal's options are "Name, Content, and Actions",
+  "Name only" and "No Name or Content" (support.signal.org article
+  360043273491, via search summary; Signal's help pages refuse automated
+  download). WhatsApp has a "Show Preview" switch (whatsapp.com FAQ
+  iphone/20950116, via search summary). Ours is fixed at no detail, not a
+  user choice.
+- Who may add people to a group: Signal lets admins set who can add
+  members (support.signal.org article 360007319311, via search summary).
+  Ours: any member, every addition visible.
+- Telegram: ordinary chats and all group chats are not end-to-end
+  encrypted; only one-to-one "secret chats" are, on one device (Telegram
+  FAQ and tsf.telegram.org e2ee FAQ, via search summary; Kaspersky for the
+  group point). Not a model for us: everything of ours is encrypted end to
+  end.
 
 ## Checked against other clinical messaging (2026-12-17)
 
