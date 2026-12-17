@@ -27,10 +27,12 @@ group chooses, every addition visible to the whole group (D7).
 4. **What they can write.** A consult note on those patients, which is
    how the advice reaches the chart (D8). Not orders: the field team
    orders. A design rule, not sourced.
-5. **When access ends.** When they leave the conversation, or when the
-   consult is completed, which happens when their note is signed, so
-   access cannot end before the note is written. A new consult or
-   conversation reopens it. A design rule, not sourced.
+5. **Access does not end with the consult** (Grey, 2026-12-16: "What if
+   they sign the note, and then need to go back and edit. what if they
+   are keeping tabs on the patient or something. I don't think we have
+   to take it away."). It lasts until an enroller removes them from the
+   roster (D7). This replaces an earlier unsourced rule that ended access
+   when the signed note completed the consult.
 6. **Photos.** Because everyone in a patient's conversation can open that
    chart, the photo link works for them, and the encrypted photo copy in
    PHOTOS-AND-DATA.md is not needed.

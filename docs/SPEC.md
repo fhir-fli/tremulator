@@ -118,6 +118,6 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
    they open a patient's chart only while in a conversation tied to that
    patient or when a consult for that patient is addressed to them or
    their team; no emergency access to other charts; they write consult
-   notes, not orders; access ends when they leave or their note completes
-   the consult. Every opening is logged. The photo link then works for
+   notes, not orders. Access does not end with the consult; it lasts until
+   an enroller removes them (Grey, 2026-12-16). Every opening is logged. The photo link then works for
    everyone in the conversation.
