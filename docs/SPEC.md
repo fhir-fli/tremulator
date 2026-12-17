@@ -134,4 +134,27 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
 ## Open
 
-None. Every item is decided; the spec awaits Grey's approval as a whole.
+None. Every item is decided. Approved by Grey, 2026-12-17: "I think it
+looks ok."
+
+## Checked against other clinical messaging (2026-12-17)
+
+Epic Secure Chat, from two hospitals' staff guides: Houston Methodist FAQs
+(2020, https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf)
+and Northwell's lab one-pager
+(https://labs.northwell.edu/epic/tips/uploads/documents/8191091_One_Pager_Lab_Secure_Chat.pdf).
+
+- Same as ours: chat lives inside the EHR; one-to-one and groups built by
+  adding individuals; photos "stored directly in Epic, not on the device"
+  (Northwell); orders are not entered through chat (both); the chart opens
+  from the conversation's patient banner (Houston Methodist).
+- Stricter in ours: Northwell's logged-out phone shows "you have a new
+  message, but will not display the message without logging in"; ours
+  never shows detail, signed in or not.
+- Different: Houston Methodist deletes after 30 days; Northwell: "Secure
+  Chats are never purged." Ours is 10 days, set per group. Houston
+  Methodist's Secure Chat is "for internal use only"; ours enrols outside
+  specialists, which the field-to-command-center case needs.
+- TigerConnect: a search summary of its FAQ says admins set how long
+  messages live; the page refused download (403). Not read first-hand.
+  Microsoft Teams, Vocera and Doximity were not compared.
