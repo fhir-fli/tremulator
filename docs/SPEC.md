@@ -90,4 +90,7 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
 8. [NEEDS CLARIFICATION] How long messages live before they are thrown away.
+   Recommendation, from RETENTION.md: 30 days by default, each group can
+   change it; counted from when the message reaches the phone; never
+   deleted unread.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
