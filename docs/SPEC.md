@@ -70,9 +70,12 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-4. [NEEDS CLARIFICATION] Photos and files in the first version? And
-   "sending data": through the chart (which syncs, D5) or the chat (thrown
-   away, D8)?
+4. [NEEDS CLARIFICATION] Photos, files and "sending data". Recommendation,
+   from the evidence in PHOTOS-AND-DATA.md: photos and video are in the
+   first version, taken inside the EHR and saved straight to the chart (FHIR
+   Media, basedOn the consult order), never to the phone's gallery. The
+   message carries a link to the chart item, not a copy; other patient data
+   works the same way. Files not about a patient: not in the first version.
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
