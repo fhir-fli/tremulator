@@ -21,8 +21,10 @@ group chooses, every addition visible to the whole group (D7).
    patient is addressed to them or to a team they are on (so the on-duty
    consultant can decide before accepting). That covers a second
    consultant added to a group and a direct chat started from a chart.
-   No emergency access to any other chart: their only basis is treating
-   the patients they are consulting on. Every opening is logged, as in
+   They keep those patients. Any other chart only through the same logged
+   emergency access everyone has (a reason, up to 72 hours), not routine
+   access to every patient (Grey, 2026-12-16: "I dont' think we have to
+   give them full access to everyone"). Every opening is logged, as in
    Scarab's access design.
 4. **What they can write.** A consult note on those patients, which is
    how the advice reaches the chart (D8). Not orders: the field team
@@ -82,7 +84,7 @@ roles need an "outside consultant" role with these limits.
 - Scarab ACCESS-ROLES.md (branch access-roles): roles limit what a person
   can open; every chart opening is logged; anyone signed in may open one
   chart outside their role in an emergency, with a reason, for up to 72
-  hours. This recommendation excludes outside specialists from that.
+  hours. Outside specialists have it too (Grey, 2026-12-16).
 
 Searched for a humanitarian or cross-border rule on verifying a volunteer
 specialist's licence: the Collegium paper (none described), the ATA

@@ -109,15 +109,15 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   remove and leave must be built and tested with three or more before
   groups ship.
 
+- Outside specialists (Grey, 2026-12-16). Evidence in
+  OUTSIDE-SPECIALIST.md. They install the same EHR app; an enroller
+  invites them, checks identity and records their licence (D7). They can
+  open the chart of every patient they have been consulted on or chatted
+  about, and keep it until an enroller removes them; any other chart only
+  through the same logged emergency access everyone has, not routine
+  access to every patient. They write consult notes, not orders. Every
+  opening is logged.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
-   Recommendation, from OUTSIDE-SPECIALIST.md: installs the same EHR app;
-   an enroller invites them, checks identity and records their licence;
-   they open a patient's chart only while in a conversation tied to that
-   patient or when a consult for that patient is addressed to them or
-   their team; no emergency access to other charts; they write consult
-   notes, not orders. Access does not end with the consult; it lasts until
-   an enroller removes them (Grey, 2026-12-16). Every opening is logged. The photo link then works for
-   everyone in the conversation.
