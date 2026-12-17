@@ -106,7 +106,9 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
    Recommendation, from GROUPS.md: groups are in. A consult starts with
-   the asker and the consultant; either can add others; people can add
-   and remove themselves. One patient or none still applies. No size
-   limit; calls stay a handful. A test with three or more comes first.
+   the asker and the consultant; any member can add others from the
+   roster; nobody adds themselves; anyone can leave. Someone added later
+   sees no earlier messages; the chart holds the history. One patient or
+   none still applies. Client add, remove and leave must be built and
+   tested with three or more before groups ship.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
