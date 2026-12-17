@@ -10,6 +10,7 @@ Draft. Gate 0 closes when Grey has signed off on the in/out columns.
 | A2 | Network observer in-country, including a lawful-intercept order on the carrier | content | that a clinical conversation happened, and with which endpoint |
 | A3 | A seized or stolen handset, powered off | reading stored history without the device credential | anything, if the device is unlocked when seized |
 | A4 | A seized handset, unlocked, at a border or checkpoint | nothing | everything. This is a duress problem, not a crypto problem. See Q7 |
+| A10 | Someone who sees a phone that is on and locked: a glance at the screen, or a family member who shares the phone | any sender, patient or message text in a notification (LOCK-SCREEN.md; Grey 2026-12-16) | knowing that a message or call arrived |
 | A5 | A malicious or compromised app on the same handset | reading our storage outside the OS sandbox | screen capture and accessibility abuse on a rooted device |
 | A6 | A clinician inside the deployment misusing access | reading a conversation they are not party to; writing to the chart as someone else | screenshotting their own conversations |
 | A7 | A lost device that is never recovered | that device reading anything sent after revocation | that device reading what it already received |

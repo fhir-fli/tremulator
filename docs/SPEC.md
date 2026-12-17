@@ -78,15 +78,16 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   video is possible but rare. Calls are not recorded. Files not about a
   patient are not in the first version.
 
+- Notifications carry no detail, only an alert (Grey, 2026-12-16: "yes, no
+  detail, just an alert"). Evidence in LOCK-SCREEN.md. Every notification,
+  locked phone or not, says only "New message", "New consult request" or
+  "Incoming call"; no sender, no patient, no text. Calls still ring.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
-7. [NEEDS CLARIFICATION] What a notification shows on a locked phone.
-   Recommendation, from LOCK-SCREEN.md: every notification, locked or
-   not, says only "New message", "New consult request" or "Incoming call";
-   no sender, no patient, no text. Calls still ring.
 8. [NEEDS CLARIFICATION] How long messages live before they are thrown away.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
