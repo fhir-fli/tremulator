@@ -115,6 +115,9 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
    Recommendation, from OUTSIDE-SPECIALIST.md: installs the same EHR app;
    an enroller invites them, checks identity and records their licence;
-   they see the charts of the patients whose consults they accepted, and
-   nothing else, with every opening logged. The photo link then works for
-   them, replacing the encrypted copy.
+   they open a patient's chart only while in a conversation tied to that
+   patient or when a consult for that patient is addressed to them or
+   their team; no emergency access to other charts; they write consult
+   notes, not orders; access ends when they leave or their note completes
+   the consult. Every opening is logged. The photo link then works for
+   everyone in the conversation.
