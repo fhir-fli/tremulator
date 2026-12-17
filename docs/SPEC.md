@@ -83,14 +83,18 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   locked phone or not, says only "New message", "New consult request" or
   "Incoming call"; no sender, no patient, no text. Calls still ring.
 
+- Chat messages are deleted 10 days after sending by default, and each
+  group sets its own number (Grey, 2026-12-16: "yes, 10 days, but make this
+  a setting that groups can set for themselves as well"). Evidence in
+  RETENTION.md. The same limit applies on phones, read or unread, and on
+  the server for uncollected messages. Key-change records and welcomes are
+  kept until every phone that needs them has collected them or been
+  removed. The chart keeps what matters.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
-8. [NEEDS CLARIFICATION] How long messages live before they are thrown away.
-   Recommendation, from RETENTION.md: 10 days from sending by default,
-   each group can change it; the same limit on phones (read or unread) and
-   on the server for uncollected messages. The chart keeps what matters.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
