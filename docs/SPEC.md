@@ -126,7 +126,9 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-   Recommendation, from FIRST-SCREEN.md: a list of conversations, most
-   recent first, like Google Messages and Apple Messages, with unread
-   marked, pins and archive; "Start chat" opens the staff list; consult
-   requests not yet accepted sit at the top.
+   Recommendation, from FIRST-SCREEN.md: a list of conversations, like
+   Google Messages and Apple Messages, with unread marked, pins and
+   archive; rows show the patient's name and a second identifier; "Start
+   chat" picks people from the staff list (a specialty is a consult order
+   from the chart); an incoming message brings a chat back from the
+   archive; consult requests not yet accepted sit at the top.

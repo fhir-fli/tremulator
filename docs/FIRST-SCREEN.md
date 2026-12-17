@@ -7,18 +7,24 @@ time and thought into ui and user experience".
 
 ## Recommendation
 
-Messaging, opened from the EHR, shows a list of conversations, most
-recent first, as the popular apps do.
+Messaging, opened from the EHR, shows a list of conversations, as Google
+Messages and Apple Messages do. Most recent first is assumed, not read:
+none of the pages read says how the list is ordered.
 
 - Each row: who it is with (or the group name), the patient if the
-  conversation is tied to one, the last message, its time, and an unread
-  count. Unread conversations stand out.
-- A "Start chat" button opens the staff list to pick a person, several
-  people, or a kind of specialist; or a patient's consult order is placed
-  from the chart (SPEC.md). People are found from here, not on the first
-  screen.
-- Conversations can be pinned to the top and archived; a new message
-  brings an archived conversation back, as in Google Messages.
+  conversation is tied to one, with name and a second identifier and
+  similar names marked (the patient rule, PATIENT-LINK.md), the last
+  message, its time, and an unread count. Unread conversations stand out
+  (Epic shows them bold with a count; Google and Apple let you mark a
+  conversation unread).
+- A "Start chat" button opens the staff list to pick a person or several
+  people. Asking a kind of specialist is a consult, which is an order
+  placed from the patient's chart (SPEC.md), not a plain chat. People are
+  found from here, not on the first screen.
+- Conversations can be pinned to the top and archived. Google Messages
+  brings an archived conversation back when you send to it. We also bring
+  it back when a message arrives, so nothing waits unseen in the archive:
+  a design rule, not sourced.
 - Consult requests addressed to you or your team and not yet accepted sit
   at the top of the list until someone accepts them. A design rule, not
   sourced: a consult is an order (SPEC.md) and should not drop below
@@ -36,7 +42,7 @@ from tested phone patterns, per the build method in SPEC.md.
 - Google Messages Help, "Star messages & pin conversations"
   (https://support.google.com/messages/answer/10930955): "Pin
   conversations to the top of your message history to make them easier to
-  find." "You can pin up to 20 conversations."
+  find." "Important: You can pin up to 20 conversations."
 - Google Messages Help, "Archive, delete & read conversations"
   (https://support.google.com/messages/answer/7028817): "Archived
   conversations disappear from the Home screen, but you can still read
@@ -55,5 +61,5 @@ from tested phone patterns, per the build method in SPEC.md.
   (https://faq.whatsapp.com/1426887324388733/): the page's text did not
   load without JavaScript; a search summary quotes it: "Archived chats can
   be found at the top of the Chats tab". Not read first-hand.
-- Signal support returned 403; Material Design 3's list guidance needs
+- Signal support returned HTTP 403 with a "Just a moment..." challenge page; Material Design 3's list guidance needs
   JavaScript and returned no text. Neither read.
