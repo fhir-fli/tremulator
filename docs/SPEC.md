@@ -105,4 +105,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
+   Recommendation, from GROUPS.md: groups are in. A consult starts with
+   the asker and the consultant; either can add others; people can add
+   and remove themselves. One patient or none still applies. No size
+   limit; calls stay a handful. A test with three or more comes first.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
