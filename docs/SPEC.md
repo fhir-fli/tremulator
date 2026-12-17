@@ -139,9 +139,14 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   settled decision or marked as our rule:
   - Calls are two people in the first version; larger calls are not built
     now (D20).
-  - The consultant moves the consult's Task to in progress and to done
-    ("the performer updating Task.status", HL7 SDOH Clinical Care IG, in
-    CONSULT-REQUEST.md); signing the note does not close it by itself.
+  - A consult shows three states, each set on purpose by the consulting
+    team, never by signing a note (Grey, 2026-12-17: "there should be
+    some way to say that a consult is ordered, that the team is
+    following, and that they have signed off. But signing a note
+    shouldn't do it."): Ordered (Task requested; accepted when someone
+    takes it), Following (Task in-progress), Signed off (Task completed).
+    The team updates the Task ("the performer updating Task.status", HL7
+    SDOH Clinical Care IG, in CONSULT-REQUEST.md).
   - A request to a kind of specialist goes to that specialty's on-duty
     team, which the deployment sets up (IHI/NPSF: "ensure routing to
     correct specialist"; the team list is our rule).
