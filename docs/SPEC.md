@@ -67,17 +67,20 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   the chart as a note (D8). Plain texting between clinicians stays plain
   chat, with a patient's chart attachable as in Epic's Secure Chat.
 
+- Photos are in the first version (Grey, 2026-12-16: "If your'e taking
+  images/videos of a patient, it shouldn't randombly be stored on a phone,
+  it should be stored securely. Mostly photos, we're not going to be taking
+  many videos of patients"). Evidence in PHOTOS-AND-DATA.md. Taken inside
+  the EHR and saved straight to the chart (FHIR Media, in the consult
+  order's supportingInfo), never to the phone's gallery. A consultant with
+  the chart gets a link; one without gets an encrypted copy thrown away with
+  the chat (waits on item 9). Other patient data works the same way. Short
+  video is possible but rare. Calls are not recorded. Files not about a
+  patient are not in the first version.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-4. [NEEDS CLARIFICATION] Photos, files and "sending data". Recommendation,
-   from the evidence in PHOTOS-AND-DATA.md: photos and video are in the
-   first version, taken inside the EHR and saved straight to the chart (FHIR
-   Media, in the consult order's supportingInfo), never to the phone's
-   gallery. A consultant with the chart gets a link; one without gets an
-   encrypted copy thrown away with the chat (waits on item 9). Other
-   patient data works the same way. Calls are not recorded. Files not about
-   a patient: not in the first version.
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
