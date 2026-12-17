@@ -100,15 +100,16 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   chart in one tap. The link is inside the encrypted message; the server
   does not learn which patient a message is about.
 
+- Group conversations are in the first version (Grey, 2026-12-16:
+  "yes"). Evidence in GROUPS.md. A consult starts with the asker and the
+  consultant; any member can add others from the roster (outsiders are
+  enrolled first, D7); nobody adds themselves (threat model A6); anyone
+  can leave. Someone added later sees no earlier messages; the chart
+  holds the history. One patient or none still applies. Client add,
+  remove and leave must be built and tested with three or more before
+  groups ship.
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
-   people only?
-   Recommendation, from GROUPS.md: groups are in. A consult starts with
-   the asker and the consultant; any member can add others from the
-   roster; nobody adds themselves; anyone can leave. Someone added later
-   sees no earlier messages; the chart holds the history. One patient or
-   none still applies. Client add, remove and leave must be built and
-   tested with three or more before groups ship.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
