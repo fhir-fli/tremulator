@@ -118,6 +118,15 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   access to every patient. They write consult notes, not orders. Every
   opening is logged.
 
+- Messaging should look and work like the popular chat apps people know,
+  not copy Epic (Grey, 2026-12-16: "Id' honestly rather them mirror more
+  popular chat apps that more people are familiar with and put more time
+  and thought into ui and user experience").
+
 ## Open
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
+   Recommendation, from FIRST-SCREEN.md: a list of conversations, most
+   recent first, like Google Messages and Apple Messages, with unread
+   marked, pins and archive; "Start chat" opens the staff list; consult
+   requests not yet accepted sit at the top.
