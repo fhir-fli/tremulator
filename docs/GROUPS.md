@@ -31,7 +31,10 @@ people.
   action you have to take and admins have the option to disable the
   setting for their groups"; "when message history is sent, everyone in
   the group is notified", and it "remains end-to-end encrypted". So "no
-  history" is a choice, not a limit of the encryption. Open for Grey.
+  history" is a choice, not a limit of the encryption. Decided by Grey,
+  2026-12-17 ("yes"): the person adding someone may send up to 100 recent
+  messages; everyone is told; each group can turn it off; only messages
+  not yet deleted, keeping their original deletion time (our rule).
 - A group follows the patient rule: about one patient or none. A team
   chat about several patients is untied, the weak point named in
   PATIENT-LINK.md.

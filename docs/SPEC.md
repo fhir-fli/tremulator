@@ -104,8 +104,11 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   "yes"). Evidence in GROUPS.md. A consult starts with the asker and the
   consultant; any member can add others from the roster (outsiders are
   enrolled first, D7); nobody adds themselves (threat model A6); anyone
-  can leave. Someone added later sees no earlier messages; the chart
-  holds the history. One patient or none still applies. Client add,
+  can leave. Someone added can be sent up to 100 recent messages by the
+  person adding them, as WhatsApp does; everyone in the group is told;
+  each group can turn this off (Grey, 2026-12-17: "yes"). Only messages
+  not yet deleted can be sent, and they keep their original deletion
+  time (our rule). The chart still holds the record. One patient or none still applies. Client add,
   remove and leave must be built and tested with three or more before
   groups ship.
 
@@ -151,8 +154,8 @@ looks ok."
   read first-hand. Ours never saves to the gallery.
 - History for someone added to a group: WhatsApp lets the person adding
   send 25 to 100 recent messages, notified to everyone, which admins can
-  turn off (blog.whatsapp.com, February 2026, read). Ours gives none. See
-  the correction in GROUPS.md; open for Grey.
+  turn off (blog.whatsapp.com, February 2026, read). Ours now does the
+  same (Grey, 2026-12-17).
 - Notification previews: both show the sender and text by default and let
   the user hide them. Signal's options are "Name, Content, and Actions",
   "Name only" and "No Name or Content" (support.signal.org article
