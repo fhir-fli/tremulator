@@ -72,9 +72,9 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   it should be stored securely. Mostly photos, we're not going to be taking
   many videos of patients"). Evidence in PHOTOS-AND-DATA.md. Taken inside
   the EHR and saved straight to the chart (FHIR Media, in the consult
-  order's supportingInfo), never to the phone's gallery. A consultant with
-  the chart gets a link; one without gets an encrypted copy thrown away with
-  the chat (waits on item 9). Other patient data works the same way. Short
+  order's supportingInfo), never to the phone's gallery. Everyone in the
+  patient's conversation can open that chart (outside specialists
+  included, item 9), so they get a link; no encrypted copy is sent. Other patient data works the same way. Short
   video is possible but rare. Calls are not recorded. Files not about a
   patient are not in the first version.
 
