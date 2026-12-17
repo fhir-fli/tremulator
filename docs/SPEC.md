@@ -137,6 +137,26 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 None. Every item is decided. Approved by Grey, 2026-12-17: "I think it
 looks ok."
 
+## Checked against WhatsApp and Signal (2026-12-17)
+
+- Disappearing messages: WhatsApp offers 24 hours, 7 days or 90 days, and
+  a default timer for new chats (blog.whatsapp.com, December 2021, read).
+  Signal offers a default timer for conversations you start and custom
+  times "for 18 minutes or 4 weeks" (signal.org/blog/disappearing-by-default,
+  2021, read). Ours, 10 days set by the group, sits inside both ranges; in
+  theirs the user picks, in ours the group does.
+- Photos: WhatsApp saves received photos to the phone's gallery by
+  default on Android ("Media visibility") and iPhone ("Save to Camera
+  Roll"), from WhatsApp's FAQ and press guides via search summary, not
+  read first-hand. Ours never saves to the gallery.
+- History for someone added to a group: WhatsApp lets the person adding
+  send 25 to 100 recent messages, notified to everyone, which admins can
+  turn off (blog.whatsapp.com, February 2026, read). Ours gives none. See
+  the correction in GROUPS.md; open for Grey.
+- Not yet read: Signal's and WhatsApp's notification-preview settings,
+  Signal's group-add rules, Telegram, Apple Messages and Google Messages
+  security settings.
+
 ## Checked against other clinical messaging (2026-12-17)
 
 Epic Secure Chat, from two hospitals' staff guides: Houston Methodist FAQs

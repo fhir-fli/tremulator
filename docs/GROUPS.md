@@ -23,6 +23,15 @@ people.
 - Someone added later sees only what is sent after they join; MLS gives
   them no history. A covering clinician gets the history from the chart
   (consult order, photos, notes), not from the chat.
+  Correction, 2026-12-17: MLS gives no history by itself, but a member
+  can re-send recent messages to the newcomer inside the encrypted group.
+  WhatsApp does this ("Group Message History", blog.whatsapp.com, read
+  2026-12-17): when adding someone, "an option to send recent messages to
+  them - from 25 up to 100 maximum"; "Sending message history is an
+  action you have to take and admins have the option to disable the
+  setting for their groups"; "when message history is sent, everyone in
+  the group is notified", and it "remains end-to-end encrypted". So "no
+  history" is a choice, not a limit of the encryption. Open for Grey.
 - A group follows the patient rule: about one patient or none. A team
   chat about several patients is untied, the weak point named in
   PATIENT-LINK.md.
