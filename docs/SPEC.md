@@ -73,9 +73,11 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 4. [NEEDS CLARIFICATION] Photos, files and "sending data". Recommendation,
    from the evidence in PHOTOS-AND-DATA.md: photos and video are in the
    first version, taken inside the EHR and saved straight to the chart (FHIR
-   Media, basedOn the consult order), never to the phone's gallery. The
-   message carries a link to the chart item, not a copy; other patient data
-   works the same way. Files not about a patient: not in the first version.
+   Media, in the consult order's supportingInfo), never to the phone's
+   gallery. A consultant with the chart gets a link; one without gets an
+   encrypted copy thrown away with the chat (waits on item 9). Other
+   patient data works the same way. Calls are not recorded. Files not about
+   a patient: not in the first version.
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?

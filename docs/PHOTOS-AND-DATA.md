@@ -8,12 +8,19 @@ does it live?
 
 Photos and videos are in the first version, because the first use case is
 advice about a patient. They are taken inside the EHR and saved straight to
-the patient's chart, linked to the consult order and the visit. They never
-go to the phone's photo gallery. The chat message carries a link to the
-chart item, not a copy, and the consultant opens it from the chart, which
-syncs (D5). The same holds for any other patient data (vitals, results,
-notes): it is already in the chart, so the message points to it. When the
-chat is thrown away (D8) the photo stays in the record.
+the patient's chart, attached to the consult order as supporting
+information, and linked to the visit. They never go to the phone's photo
+gallery. A consultant who can open the chart gets a link, not a copy, and
+opens it from the chart, which syncs (D5). A consultant outside the group
+who has no chart gets an encrypted copy with the consult, which is thrown
+away with the chat (D8); the chart copy is the record. Whether outside
+consultants see the chart at all is open item 9, so this part waits on it.
+The same holds for any other patient data (vitals, results, notes): it is
+already in the chart, so the message points to it.
+
+Calls are not recorded (NHS Scotland section 10.1.4); the consultant
+documents the call in a note, as D8 already says. "Video" here means a
+short clip taken like a photo.
 
 Files that are not about a patient (a protocol PDF, a roster): no guidance
 found either way and no use case named yet, so not in the first version.
@@ -24,9 +31,17 @@ built), and the consultant's chart must have synced before the link opens.
 ## Standards (read from hl7.fhir.r4b.core#4.3.0, StructureDefinitions)
 
 - Media: "A photo, video, or audio recording acquired or used in
-  healthcare." It has `basedOn` ("A procedure that is fulfilled in whole or
-  in part by the creation of this media"), `subject` and `encounter`. So a
-  consult photo is a Media with basedOn = the consult ServiceRequest.
+  healthcare." It has `subject` and `encounter`. Its `basedOn` ("A
+  procedure that is fulfilled in whole or in part by the creation of this
+  media") does not fit: the photo supports the consult, it does not fulfil
+  it.
+- ServiceRequest.supportingInfo (Reference to any Resource): "Additional
+  clinical information about the patient or specimen that may influence the
+  services or their interpretations. This information includes diagnosis,
+  clinical findings and other observations." So the consult order points to
+  the Media here.
+- R5 has no Media resource; DocumentReference took over photos and video.
+  Scarab is on fhir_r4, which is R4B, so Media applies now.
 - Communication.payload.content[x] is string, Attachment or Reference
   (to any Resource). A message can point to the Media rather than carry it.
 - Communication.basedOn: "An order, proposal or plan fulfilled in whole or
@@ -34,8 +49,9 @@ built), and the consultant's chart must have synced before the link opens.
 
 ## Guidance
 
-- NHS Scotland, Clinical (Patient) Photography & Video Procedures, approved
-  March 2024, adopted by seven health boards (Ayrshire and Arran, Fife,
+- Clinical (Patient) Photography & Video Procedures, approved March 2024
+  (the Glasgow copy's cover says 13 May 2024), adopted by seven NHS
+  Scotland health boards (Ayrshire and Arran, Fife,
   Greater Glasgow and Clyde, Highland, Lanarkshire, Lothian, Tayside).
   Read verbatim from the PDF
   (https://rightdecisions.scot.nhs.uk/media/0xhgeywn/patient-photography-video-procedures-1156-v1.pdf):
@@ -78,8 +94,8 @@ built), and the consultant's chart must have synced before the link opens.
 ## Studies (PubMed abstracts, read 2026-12-16)
 
 What happens without an in-chart tool:
-- Janagond 2021, PMID 34430459, 118 Indian dermatologists: 72.9% used a
-  personal smartphone; 86.3% shared images in professional WhatsApp groups;
+- Janagond 2021, PMID 34430459, 119 Indian dermatologists: 72.9% (86 of 118)
+  used a personal smartphone; 86.3% (101 of 117) shared images in professional WhatsApp groups;
   consent recorded by 14.4%.
 - Veith 2023, PMID 35749215, 71 US plastic surgery trainees: 99% use their
   personal phone; 65% use HIPAA-compliant storage; 49% aware of guidelines.
@@ -91,12 +107,26 @@ With a capture app tied to the EHR (Mayo Clinic, PhotoExam):
   in 8 months.
 - Wyatt 2020, PMID 32052389, 712 providers: 65% used it often for
   documentation, 22% often to send photos to a specialist for advice.
+- Wyatt 2020, PMID 32396127, patient survey: 16% (10 of 62) said the
+  photos were used to get a specialist's advice.
 - Castillo 2019, PMID 31747711, paediatric ED, 619 encounters: 54% for
   documentation, 6% teleconsultation; 9% re-photographed within 2 weeks to
   track change.
 - Cambron 2019, PMID 31793894, 362 videos: consent documented in 31.8%;
-  bystanders captured in 29.6%. Recording in the chart does not by itself
+  bystanders captured in 29.6%; store-and-forward telemedicine
+  documented in 0.5% (2 of 362). Recording in the chart does not by itself
   fix consent.
+
+Caveat: in-chart capture is used mostly to document; sending to a
+specialist is the minority use (22%, 16%, 6%, 0.5% above). The evidence
+says where clinical photos belong, not that chart storage speeds consults.
+
+Personal phones: the Scotland policy (section 5) bans non-approved personal
+phones, and its approved app "cannot be used on personal devices at this
+point in time" (Appendix 2). Our app holds photos only in its own encrypted
+store and the chart, never the gallery, and wipes on lost-phone removal;
+whether a group lets staff use personal phones is that group's policy, like
+the Joint Commission position in D8.
 
 Caveat: all of this is hospital and clinic practice in high-income
 settings. Nothing found on field-to-command-center work.
