@@ -11,10 +11,20 @@ environment:
 
 dependencies:
   drift: ^2.29.0
+  # Pinned to one fhirant commit, as Scarab pins it, not a path into the
+  # shared fhirant checkout: that copy is another session's working tree and
+  # can sit mid-change (2026-12-17 it was 10 commits behind, with fhirant_db
+  # on fhir_r4 0.15 and fhirant_server on 0.16, and would not resolve).
   fhirant_db:
-    path: ../../../fhirant/packages/fhirant_db
+    git:
+      url: https://github.com/fhir-fli/fhirant.git
+      path: packages/fhirant_db
+      ref: d03c4a75e0cbe2ca230a95192631adb34765940d
   fhirant_server:
-    path: ../../../fhirant/packages/fhirant_server
+    git:
+      url: https://github.com/fhir-fli/fhirant.git
+      path: packages/fhirant_server
+      ref: d03c4a75e0cbe2ca230a95192631adb34765940d
 
 dev_dependencies:
   very_good_analysis: ^10.0.0
