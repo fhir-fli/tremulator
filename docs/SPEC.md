@@ -58,17 +58,17 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   "The app should work like whatsapp built into our ehr, but also have some
   features that healthcare needs, like requesting from a specialty."
 
+- Asking for a consult is an order (Grey, 2026-12-16: "That's generally the
+  workflow for a consult"; evidence in CONSULT-REQUEST.md). A FHIR
+  ServiceRequest with the specialist kind in performerType and a named
+  consultant or the on-duty team in performer, tracked by a Task
+  (requested, accepted, in progress, done), placed from the chart.
+  Accepting it opens the chat or call; the consultant's advice goes into
+  the chart as a note (D8). Plain texting between clinicians stays plain
+  chat, with a patient's chart attachable as in Epic's Secure Chat.
+
 ## Open
 
-2. [NEEDS CLARIFICATION] Is asking for a consult an order? Recommendation,
-   from the evidence in CONSULT-REQUEST.md: yes. Asking for advice about a
-   patient is a consult order (FHIR ServiceRequest, the specialist kind in
-   performerType, a named consultant or the on-duty team in performer),
-   tracked by a Task (requested, accepted, in progress, done) and opened
-   from the chart. Accepting it opens the chat or call; the consultant's
-   advice goes into the chart as a note (D8). Plain texting between
-   clinicians stays plain chat, with a patient's chart attachable as in
-   Epic's Secure Chat.
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 4. [NEEDS CLARIFICATION] Photos and files in the first version? And
    "sending data": through the chart (which syncs, D5) or the chat (thrown
