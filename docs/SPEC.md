@@ -123,12 +123,15 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   popular chat apps that more people are familiar with and put more time
   and thought into ui and user experience").
 
+- Messaging opens to a list of conversations (Grey, 2026-12-16). Evidence
+  in FIRST-SCREEN.md. Rows show who, the patient's name and a second
+  identifier, the last message, its time and an unread count; "Start
+  chat" picks people from the staff list (a specialty is a consult order
+  from the chart); pin and archive; an incoming message brings a chat
+  back from the archive; consult requests not yet accepted sit at the
+  top. Order within the list, the return from archive and the consults on
+  top are our own rules, unsourced.
+
 ## Open
 
-3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
-   Recommendation, from FIRST-SCREEN.md: a list of conversations, like
-   Google Messages and Apple Messages, with unread marked, pins and
-   archive; rows show the patient's name and a second identifier; "Start
-   chat" picks people from the staff list (a specialty is a consult order
-   from the chart); an incoming message brings a chat back from the
-   archive; consult requests not yet accepted sit at the top.
+None. Every item is decided; the spec awaits Grey's approval as a whole.
