@@ -11,10 +11,10 @@ advice about a patient. They are taken inside the EHR and saved straight to
 the patient's chart, attached to the consult order as supporting
 information, and linked to the visit. They never go to the phone's photo
 gallery. A consultant who can open the chart gets a link, not a copy, and
-opens it from the chart, which syncs (D5). A consultant outside the group
-who has no chart gets an encrypted copy with the consult, which is thrown
-away with the chat (D8); the chart copy is the record. Whether outside
-consultants see the chart at all is open item 9, so this part waits on it.
+opens it from the chart, which syncs (D5). Outside specialists can open
+the chart of every patient they consult on (SPEC.md, decided 2026-12-16,
+OUTSIDE-SPECIALIST.md), so they get the link too, and no encrypted copy
+is sent. An earlier draft sent them a copy; that is withdrawn.
 The same holds for any other patient data (vitals, results, notes): it is
 already in the chart, so the message points to it.
 
