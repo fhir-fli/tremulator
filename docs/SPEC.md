@@ -113,3 +113,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
 3. [NEEDS CLARIFICATION] The first screen: conversations, or people?
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
+   Recommendation, from OUTSIDE-SPECIALIST.md: installs the same EHR app;
+   an enroller invites them, checks identity and records their licence;
+   they see the charts of the patients whose consults they accepted, and
+   nothing else, with every opening logged. The photo link then works for
+   them, replacing the encrypted copy.
