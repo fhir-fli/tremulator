@@ -1,6 +1,6 @@
 {
   "rules": [
-    "passes flips to true only after the app-level test has been seen failing first and then passing, on the OnePlus (shared: check it is free first) plus a second device or a computer",
+    "passes flips to true only after the app-level test has been seen failing first and then passing, on the OnePlus (shared: check it is free first) plus a second device or a computer, and an iPhone where a step names one",
     "never delete, reword or weaken a feature to make it pass; a wrong feature is raised with Grey",
     "build in order, one at a time; each ends with a commit and this file updated"
   ],
@@ -8,11 +8,11 @@
     {
       "id": "F00",
       "area": "harness",
-      "story": "A test can drive Scarab on the OnePlus and a second device, sign two clinicians in, and read what each screen shows.",
+      "story": "A test drives Scarab on the OnePlus and a second device (and, for F04, an iPhone), signs clinicians in, and reads each screen, each notification, the server's stored rows and each phone's gallery.",
       "test_through_the_app": [
-        "Run the device test against two devices with a test fhirant server",
+        "Run the device test against two devices and a test fhirant server",
         "Both sign in",
-        "The test reads the conversation list on each"
+        "The test reads each conversation list, a notification's title and body, a server table and the gallery"
       ],
       "spec": "SPEC method",
       "passes": false
@@ -20,26 +20,24 @@
     {
       "id": "F01",
       "area": "text",
-      "story": "Two clinicians text one to one from inside Scarab.",
+      "story": "Two clinicians text one to one from inside Scarab, using Scarab's own sign-in; there is no second sign-in.",
       "test_through_the_app": [
-        "A opens Messaging from Scarab's menu",
-        "A taps Start chat, picks B from the staff list",
-        "A sends 'hello'",
-        "B's list shows the chat with an unread count of 1",
-        "B opens it and reads 'hello'"
+        "A signs into Scarab once and opens Messaging from Scarab's menu: no further sign-in is asked",
+        "A taps Start chat, picks B from the staff list, sends 'hello'",
+        "B's list shows the chat with an unread count of 1; B opens it and reads 'hello'",
+        "Opening Messaging from Bumblebee's chart does the same (when Bumblebee carries it)"
       ],
-      "spec": "SPEC: inside the EHR; FIRST-SCREEN",
+      "spec": "SPEC: inside the EHR, its sign-in; REQUIREMENTS row 11; FIRST-SCREEN",
       "passes": false
     },
     {
       "id": "F02",
       "area": "text",
-      "story": "The sender sees delivered and then seen.",
+      "story": "The sender sees delivered and then seen, one to one and in a group of three.",
       "test_through_the_app": [
-        "A sends a message while B's device is off",
-        "A sees sent, not delivered",
-        "B's device comes on: A sees delivered",
-        "B opens the chat: A sees seen"
+        "A sends while B's device is off: A sees sent, not delivered",
+        "B comes on: delivered; B opens the chat: seen",
+        "In a chat of A, B, D: A's message shows delivered and seen per person"
       ],
       "spec": "D9",
       "passes": false
@@ -53,31 +51,34 @@
         "Network returns",
         "B receives all 5 once each, in order"
       ],
-      "spec": "D5, GATE2",
+      "spec": "GATE2-PLAN (delivery through outages)",
       "passes": false
     },
     {
       "id": "F04",
       "area": "notify",
-      "story": "A notification says only 'New message', 'New consult request' or 'Incoming call'.",
+      "story": "Every notification says only 'New message', 'New consult request' or 'Incoming call': no sender, patient or text in title or body, on Android and iPhone.",
       "test_through_the_app": [
-        "B's device locked; A sends a message naming a patient",
-        "B's notification text is exactly 'New message'",
-        "Same with B unlocked, Scarab in the background"
+        "B locked; A sends a message naming a patient: B's notification title and body hold only 'New message'",
+        "Same unlocked with Scarab in the background",
+        "A consult request reaches B: exactly 'New consult request'",
+        "A calls B: exactly 'Incoming call'; on iPhone the call screen's caller name is 'Incoming call'",
+        "On iPhone the push Apple delivers carries only 'New message'",
+        "Android's ongoing 'connected' notification holds no name or patient"
       ],
-      "spec": "LOCK-SCREEN, A10",
+      "spec": "LOCK-SCREEN, A10, D13",
       "passes": false
     },
     {
       "id": "F05",
       "area": "list",
-      "story": "The conversation list shows who, the patient with a second identifier, last message, time and unread count.",
+      "story": "The conversation list shows who, the patient with a second identifier and the similar-name mark, last message, time and unread count.",
       "test_through_the_app": [
-        "A has three chats, one tied to a patient",
-        "Each row shows the fields",
-        "Unread rows stand out"
+        "A has three chats, one tied to a patient with a similar-named other patient",
+        "Each row shows the fields and the mark",
+        "Unread rows stand out; read rows do not"
       ],
-      "spec": "FIRST-SCREEN",
+      "spec": "FIRST-SCREEN, PATIENT-LINK",
       "passes": false
     },
     {
@@ -85,7 +86,7 @@
       "area": "list",
       "story": "Chats can be pinned and archived; an incoming message brings an archived chat back.",
       "test_through_the_app": [
-        "A pins a chat: it sits at the top",
+        "A pins the oldest of three chats: it sits above the two newer ones",
         "A archives a chat: it leaves the list",
         "B sends to it: it returns to A's list"
       ],
@@ -107,22 +108,22 @@
     {
       "id": "F08",
       "area": "patient",
-      "story": "A patient can be attached to an untied chat later, or changed, and everyone sees the change.",
+      "story": "A patient can be attached to an untied chat later, or changed, and everyone sees the change. A chat is never tied to two patients.",
       "test_through_the_app": [
-        "A attaches P to an untied chat",
-        "B sees P attached and a line saying A attached P",
-        "A changes P to Q; both see the change"
+        "A attaches P to an untied group chat",
+        "B and D see P attached and a line saying A attached P",
+        "A changes P to Q; all see the change; there is no way to add a second patient"
       ],
-      "spec": "PATIENT-LINK",
+      "spec": "PATIENT-LINK, GROUPS",
       "passes": false
     },
     {
       "id": "F09",
       "area": "patient",
-      "story": "Similar patient names are marked.",
+      "story": "Similar patient names are marked, and different ones are not. The rule for 'similar' is researched and cited before this is built.",
       "test_through_the_app": [
-        "Two patients with similar names exist",
-        "A chat tied to one shows the similar-name mark"
+        "Two patients with names similar under the cited rule: a chat tied to one shows the mark",
+        "A patient with no similar name: no mark"
       ],
       "spec": "PATIENT-LINK",
       "passes": false
@@ -132,9 +133,9 @@
       "area": "patient",
       "story": "The server cannot tell which patient a message is about.",
       "test_through_the_app": [
-        "Send a patient-tied message",
-        "Search the server's stored message rows for the patient id and name",
-        "Neither is found"
+        "Send a patient-tied message and a photo link",
+        "Search every server table, file and log written during the test for the patient's id, name, date of birth, record number and any hash of them",
+        "None is found outside the clinical records the chart itself keeps"
       ],
       "spec": "PATIENT-LINK",
       "passes": false
@@ -144,9 +145,10 @@
       "area": "consult",
       "story": "A clinician places a consult order from the chart, to a named consultant, an on-duty team or a kind of specialist.",
       "test_through_the_app": [
-        "A opens P's chart, orders a consult to 'any psychiatrist'",
-        "A ServiceRequest with performerType psychiatrist and a Task 'requested' exist for P",
-        "The order shows on P's Orders page"
+        "A orders a consult on P to consultant C: ServiceRequest.performer is C; a Task 'requested' with owner C",
+        "To the on-duty psychiatry team: performer is that team",
+        "To 'any psychiatrist': performerType psychiatrist, routed to the psychiatry on-duty team",
+        "Each shows on P's Orders page"
       ],
       "spec": "CONSULT-REQUEST",
       "passes": false
@@ -154,11 +156,12 @@
     {
       "id": "F12",
       "area": "consult",
-      "story": "The consultant sees the request at the top of the list, accepts it, and a chat with the asker opens.",
+      "story": "The consultant sees the request at the top of the list until someone accepts it; accepting opens a chat with the asker.",
       "test_through_the_app": [
-        "C, a psychiatrist, gets 'New consult request'",
-        "It sits at the top of C's list",
-        "C accepts: Task becomes accepted; A and C are in a chat tied to P"
+        "C and C2 are on the psychiatry team; each has three newer chats",
+        "The request sits above them on both",
+        "C accepts: Task accepted, owner C; A and C are in a chat tied to P",
+        "The request leaves the top on C2's list"
       ],
       "spec": "CONSULT-REQUEST, FIRST-SCREEN",
       "passes": false
@@ -166,13 +169,13 @@
     {
       "id": "F13",
       "area": "consult",
-      "story": "The consultant writes a note; the consult completes.",
+      "story": "The consultant moves the consult through in progress to done, and writes the note.",
       "test_through_the_app": [
-        "C writes and signs a consult note on P",
-        "The note is in P's chart",
-        "Task becomes completed; A sees it on the Orders page"
+        "C marks it in progress: Task in-progress, A sees it on the Orders page",
+        "C writes and signs a consult note: it is in P's chart",
+        "C marks it done: Task completed; A sees it"
       ],
-      "spec": "CONSULT-REQUEST, D8",
+      "spec": "CONSULT-REQUEST (performer updates Task.status), D8",
       "passes": false
     },
     {
@@ -190,7 +193,7 @@
     {
       "id": "F15",
       "area": "call",
-      "story": "A voice call from the chat.",
+      "story": "A voice call from the chat. Calls are two people in the first version (D20: larger calls not built now).",
       "test_through_the_app": [
         "A taps Voice call; B answers; both hear each other"
       ],
@@ -200,48 +203,50 @@
     {
       "id": "F16",
       "area": "photo",
-      "story": "A photo taken in a chat goes to the patient's chart, never the gallery, and others open it by link.",
+      "story": "A photo taken in a consult goes to the patient's chart as a Media linked from the consult, never to any gallery; everyone in the chat opens it by link; no copy travels.",
       "test_through_the_app": [
-        "In a chat tied to P, A takes a photo",
-        "The phone's gallery has no new photo",
-        "P's chart has the photo, linked from the consult",
-        "B taps it in the chat and sees it"
+        "In the consult chat on P, A takes a photo",
+        "Neither phone's gallery has a new photo",
+        "P's chart has a Media referenced from the consult ServiceRequest.supportingInfo",
+        "The chat message holds a link, not the image bytes",
+        "B, and outside specialist E in the chat, open it",
+        "A short video does the same"
       ],
       "spec": "PHOTOS-AND-DATA",
       "passes": false
     },
     {
       "id": "F17",
-      "area": "retention",
-      "story": "Chat messages are deleted 10 days after sending, or the group's own number.",
+      "area": "photo",
+      "story": "Other patient data (a result, a note) is sent as a link to the chart, not a copy.",
       "test_through_the_app": [
-        "Send a message; move the clock 10 days",
-        "It is gone on both phones and the server",
-        "Set the group to 3 days; repeat at 3 days"
+        "A shares P's latest result into the chat",
+        "The message holds a link; B taps it and the chart opens at the result"
       ],
-      "spec": "RETENTION",
+      "spec": "PHOTOS-AND-DATA",
       "passes": false
     },
     {
       "id": "F18",
-      "area": "group",
-      "story": "Any member adds others from the staff list; everyone sees who was added.",
+      "area": "retention",
+      "story": "Chat messages are deleted 10 days after sending, or the deployment's own number, read or unread, on phones and server, and cannot be recovered.",
       "test_through_the_app": [
-        "A, B in a chat; A adds D",
-        "D gets the chat; A, B see 'A added D'",
-        "D cannot add themselves to a chat they are not in"
+        "A sends to B, one read and one unread; D's phone stays off",
+        "At day 9 both are still there on both phones and the server holds D's copy",
+        "At day 10 they are gone on both phones and on the server, checked by inspecting the stored data and keys, not by the delete call",
+        "Key-change records and welcomes D still needs are still on the server",
+        "Set the number to 3 days; repeat at days 2 and 3"
       ],
-      "spec": "GROUPS, A6",
+      "spec": "RETENTION, SUCCESS lines 90-93, D8",
       "passes": false
     },
     {
       "id": "F19",
       "area": "group",
-      "story": "The person adding someone may send up to 100 recent messages; everyone is told; the group can turn it off.",
+      "story": "Any member adds others from the staff list; everyone sees who was added.",
       "test_through_the_app": [
-        "A adds D and sends recent messages",
-        "D sees them marked as shared history; A, B see that history was sent",
-        "Group turns the option off; the choice is gone"
+        "A, B in a chat; A adds D",
+        "D gets the chat; A, B see 'A added D'"
       ],
       "spec": "GROUPS",
       "passes": false
@@ -249,62 +254,112 @@
     {
       "id": "F20",
       "area": "group",
-      "story": "Anyone can leave a group.",
+      "story": "Nobody joins a chat they were not added to, through the screen or underneath it.",
       "test_through_the_app": [
-        "D leaves",
-        "A, B see 'D left'; D gets no new messages"
+        "F, on the roster but never in the chat, has no way in the app to join it",
+        "F's phone fetches the chat's published join information and attempts an external join: the other members refuse it and F reads nothing sent after"
       ],
-      "spec": "GROUPS, RFC 9420 12.4",
+      "spec": "GROUPS, A6",
       "passes": false
     },
     {
       "id": "F21",
       "area": "group",
-      "story": "A lost phone is removed and gets nothing after.",
+      "story": "The person adding someone may send up to 100 recent messages; everyone is told; the deployment can turn it off.",
       "test_through_the_app": [
-        "An enroller marks D's phone lost",
-        "D's phone receives no new message",
-        "The rest keep chatting"
+        "The chat has 120 messages, 5 older than the deletion limit",
+        "A adds D and sends history: D gets at most 100, none of the deleted ones",
+        "Each shared message is deleted at its original time, not 10 days after sharing",
+        "A, B see that history was sent",
+        "The deployment turns the option off: the choice is gone"
       ],
-      "spec": "D22",
+      "spec": "GROUPS",
       "passes": false
     },
     {
       "id": "F22",
+      "area": "group",
+      "story": "Anyone can leave a chat, and gets nothing after.",
+      "test_through_the_app": [
+        "D leaves; A, B see 'D left'",
+        "D is no longer in the encrypted group, and D's keys cannot read a message sent after"
+      ],
+      "spec": "GROUPS, RFC 9420 12.4, A7",
+      "passes": false
+    },
+    {
+      "id": "F23",
+      "area": "group",
+      "story": "A lost phone is removed and gets nothing after; its owner or an enroller marks it lost.",
+      "test_through_the_app": [
+        "D marks their own phone lost from another device, or an enroller does",
+        "D's phone is removed from every chat; its keys cannot read a message sent after",
+        "The rest keep chatting"
+      ],
+      "spec": "D22, A7, D7",
+      "passes": false
+    },
+    {
+      "id": "F24",
       "area": "outside",
-      "story": "An outside specialist is enrolled with their licence and opens only their consult patients' charts.",
+      "story": "An outside specialist is enrolled with their licence and opens only the charts of patients they consulted on or chatted about; any other chart only through logged emergency access.",
       "test_through_the_app": [
         "An enroller invites E, records licence number, issuer, specialty",
-        "E accepts a consult on P and opens P's chart",
-        "E tries patient Q's chart and is refused, offered emergency access with a reason"
+        "E accepts a consult on P and opens P's chart; E is in a chat tied to Q and opens Q's chart",
+        "E tries patient R's chart: refused, offered emergency access",
+        "E uses emergency access with a reason: it opens, is logged with the reason, and ends at 72 hours",
+        "Every opening of P, Q and R is in the access log"
       ],
       "spec": "OUTSIDE-SPECIALIST",
       "passes": false
     },
     {
-      "id": "F23",
+      "id": "F25",
       "area": "outside",
       "story": "An outside specialist writes notes, not orders, and keeps access until removed.",
       "test_through_the_app": [
         "E writes a note on P: allowed",
         "E tries an order: refused",
-        "After the consult completes, E still opens P's chart",
+        "After the consult is done, E still opens P's chart",
         "An enroller removes E: P's chart refused"
       ],
       "spec": "OUTSIDE-SPECIALIST",
       "passes": false
     },
     {
-      "id": "F24",
+      "id": "F26",
+      "area": "roster",
+      "story": "Enrolment follows the deployment's one or two signatures, and every addition is visible to all.",
+      "test_through_the_app": [
+        "Set to two signatures: one enroller's invite does not enrol; a second's does",
+        "Every member sees the new person was added and by whom",
+        "Changing the threshold or removing an enroller needs the higher threshold"
+      ],
+      "spec": "D7",
+      "passes": false
+    },
+    {
+      "id": "F27",
       "area": "keys",
-      "story": "A phone idle 30 days gets a fresh key put in for it, or is removed if none is valid.",
+      "story": "Each phone changes its own key after 50 messages or 7 days, through the app.",
+      "test_through_the_app": [
+        "A sends 50 messages: A's phone changes its key; B still reads every message",
+        "A sends nothing for 7 days (clock moved): A's phone changes its key on next wake"
+      ],
+      "spec": "D22",
+      "passes": false
+    },
+    {
+      "id": "F28",
+      "area": "keys",
+      "story": "A phone whose key has not changed in 30 days gets a fresh key put in for it from its stock on the server, or is removed if none is valid.",
       "test_through_the_app": [
         "D's phone off; move the clock 30 days",
         "Another member replaces D's key from the server's stock",
-        "With no stock, D is removed",
-        "D comes back and rejoins or is told it was removed"
+        "With no valid stock, D is removed",
+        "D comes back: with a replaced key it reads new messages; if removed it is told so"
       ],
-      "spec": "RCC.16 9.5.4, idle-phone decision",
+      "spec": "RCC.16 9.5.4 (key not updated in 30 days), Grey 2026-12-16",
       "passes": false
     }
   ]

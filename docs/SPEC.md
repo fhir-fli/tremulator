@@ -135,6 +135,24 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   top. Order within the list, the return from archive and the consults on
   top are our own rules, unsourced.
 
+- Filled in while writing the feature list (2026-12-17), each from a
+  settled decision or marked as our rule:
+  - Calls are two people in the first version; larger calls are not built
+    now (D20).
+  - The consultant moves the consult's Task to in progress and to done
+    ("the performer updating Task.status", HL7 SDOH Clinical Care IG, in
+    CONSULT-REQUEST.md); signing the note does not close it by itself.
+  - A request to a kind of specialist goes to that specialty's on-duty
+    team, which the deployment sets up (IHI/NPSF: "ensure routing to
+    correct specialist"; the team list is our rule).
+  - A phone is marked lost by its owner from another device or by an
+    enroller (our rule; enrollers manage the roster, D7).
+  - "Each group" in the retention and history-sharing settings means the
+    deployment, set by its enrollers (our reading of Grey's answers).
+  - A phone whose key has not changed in 30 days gets a fresh key from its
+    stock on the server, or is removed if none is valid (Grey, 2026-12-16;
+    RCC.16 section 9.5.4).
+
 ## Open
 
 None. Every item is decided. Approved by Grey, 2026-12-17: "I think it
