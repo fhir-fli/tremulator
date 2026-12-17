@@ -85,8 +85,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
 7. [NEEDS CLARIFICATION] What a notification shows on a locked phone.
-   Recommendation, from LOCK-SCREEN.md: only "New message", "New consult
-   request" or "Incoming call"; no sender, no patient, no text. Calls still
-   ring.
+   Recommendation, from LOCK-SCREEN.md: every notification, locked or
+   not, says only "New message", "New consult request" or "Incoming call";
+   no sender, no patient, no text. Calls still ring.
 8. [NEEDS CLARIFICATION] How long messages live before they are thrown away.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
