@@ -97,9 +97,10 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 5. [NEEDS CLARIFICATION] Group conversations in the first version, or two
    people only?
 6. [NEEDS CLARIFICATION] Is a conversation tied to a patient?
-   Recommendation, from PATIENT-LINK.md: one patient or none, never
-   several. A consult is always tied to its patient; a chat started from a
-   chart is tied to that patient; other chats are tied to none. A tied
-   conversation shows the patient's name and a second identifier from the
-   chart at the top and opens the chart in one tap.
+   Recommendation, from PATIENT-LINK.md: one patient or none. A consult
+   is always tied to its patient; a chat started from a chart is tied to
+   that patient; other chats are tied to none; a wrong patient can be
+   changed, visibly. A tied conversation shows the name and a second
+   identifier from the chart and opens the chart in one tap. The link is
+   inside the encrypted message; the server never sees which patient.
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
