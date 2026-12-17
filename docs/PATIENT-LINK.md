@@ -23,7 +23,9 @@ FHIR's (FHIR allows a Group as subject).
   italicized").
 - The patient link travels inside the encrypted message, never in
   anything the server can read. The server sees who talked to whom and
-  when (threat model A1), not which patient.
+  when (threat model A1), not which patient a message is about. It does
+  hold the chart, including each consult order with its patient, its
+  consultant and its status.
 - A consultant outside the group, with no chart, sees the name and second
   identifier carried in the encrypted message. Whether they see more waits
   on open item 9.

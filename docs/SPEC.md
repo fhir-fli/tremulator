@@ -102,5 +102,6 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
    that patient; other chats are tied to none; a wrong patient can be
    changed, visibly. A tied conversation shows the name and a second
    identifier from the chart and opens the chart in one tap. The link is
-   inside the encrypted message; the server never sees which patient.
+   inside the encrypted message; the server does not learn which patient
+   a message is about (it does hold the consult orders in the chart).
 9. [NEEDS CLARIFICATION] How an outside specialist gets the app and joins.
