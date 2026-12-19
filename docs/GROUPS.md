@@ -18,7 +18,12 @@ people.
   member read any conversation, which threat model A6 forbids. (Grady
   let clinicians add themselves, inside Epic's own access rules; we have
   no such layer.)
-- Anyone can leave. In MLS a member cannot remove itself (RFC 9420
+- Anyone can leave, a consult's asker and consultant too. Any member can
+  remove someone, except a consult's asker or consultant. Each
+  organisation can keep a consult's asker and consultant in its chat until
+  sign-off, and limit who may remove (WhatsApp and Signal: admins only;
+  Teams: only if the organisation allows). Grey, 2026-12-19: "I think for right now we can let anyone do it, and allow the organization to change if they want"
+- In MLS a member cannot remove itself (RFC 9420
   section 12.4); another member's phone makes the removal, automatically.
 - Someone added later sees only what is sent after they join; MLS gives
   them no history. A covering clinician gets the history from the chart

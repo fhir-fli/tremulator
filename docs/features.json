@@ -108,11 +108,11 @@
     {
       "id": "F08",
       "area": "patient",
-      "story": "A patient can be attached to an untied chat later, or changed, and everyone sees the change. A chat is never tied to two patients.",
+      "story": "A patient can be attached to an untied chat later, and everyone sees it. A chat's patient is never changed (start a new chat for the wrong patient), and a chat is never tied to two patients.",
       "test_through_the_app": [
         "A attaches P to an untied group chat",
         "B and D see P attached and a line saying A attached P",
-        "A changes P to Q; all see the change; there is no way to add a second patient"
+        "A finds no way to change P or add a second patient; A can start a new chat about Q"
       ],
       "spec": "PATIENT-LINK, GROUPS",
       "passes": false

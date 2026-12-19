@@ -14,8 +14,9 @@ FHIR's (FHIR allows a Group as subject).
 - A plain chat started from a patient's chart is tied to that patient. A
   chat started anywhere else is tied to none, for coordination that is not
   about one patient. A patient can be attached later, as in Epic's Secure
-  Chat ("Attach Patient"). If the wrong patient was attached it can be
-  changed, and the change shows in the conversation for everyone.
+  Chat ("Attach Patient"), and everyone sees it. A chat's patient is never
+  changed: for the wrong patient, start a new chat. Grey, 2026-12-19:
+  "You can't change a chat about a patient. If it's the wrong patient, then you have to create a new chat. Because otherwise you could multiple patients in a single chat, that's confusing and dangerous."
 - A tied conversation shows the patient's name and a second identifier
   (date of birth or record number) at the top, and opens the chart in one
   tap. Nobody types identifiers into messages. Similar names are marked,
