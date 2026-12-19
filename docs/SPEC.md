@@ -138,7 +138,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 - Filled in while writing the feature list (2026-12-17), each from a
   settled decision or marked as our rule:
   - Calls are two people in the first version; larger calls are not built
-    now (D20).
+    now (D20). Grey confirmed, 2026-12-19: "for the first version they can
+    stay 2 people".
   - A consult shows three states, each set on purpose by the consulting
     team, never by signing a note (Grey, 2026-12-17: "there should be
     some way to say that a consult is ordered, that the team is
