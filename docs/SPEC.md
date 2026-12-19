@@ -94,8 +94,9 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 - A conversation is about one patient or none (Grey, 2026-12-16: "seems
   reasonable"). Evidence in PATIENT-LINK.md. A consult is always tied to
   its patient; a chat started from a chart is tied to that patient; other
-  chats are tied to none; a patient can be attached later and a wrong one
-  changed, visibly to everyone. A tied conversation shows the name and a
+  chats are tied to none; a patient can be attached later to a chat about
+  none, visibly to everyone. A chat's patient is never changed: for the
+  wrong patient, start a new chat (Grey, 2026-12-19: "You can't change a chat about a patient. If it's the wrong patient, then you have to create a new chat. Because otherwise you could multiple patients in a single chat, that's confusing and dangerous."). A tied conversation shows the name and a
   second identifier from the chart, marks similar names, and opens the
   chart in one tap. The link is inside the encrypted message; the server
   does not learn which patient a message is about.
@@ -104,7 +105,10 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
   "yes"). Evidence in GROUPS.md. A consult starts with the asker and the
   consultant; any member can add others from the roster (outsiders are
   enrolled first, D7); nobody adds themselves (threat model A6); anyone
-  can leave. Someone added can be sent up to 100 recent messages by the
+  can leave, a consult's asker and consultant too; any member can remove
+  someone, except a consult's asker or consultant. Each organisation can
+  change both: keep a consult's asker and consultant in its chat until
+  sign-off, and limit who may remove (Grey, 2026-12-19: "I think for right now we can let anyone do it, and allow the organization to change if they want"). Someone added can be sent up to 100 recent messages by the
   person adding them, as WhatsApp does; everyone in the group is told;
   each group can turn this off (Grey, 2026-12-17: "yes"). Only messages
   not yet deleted can be sent, and they keep their original deletion
