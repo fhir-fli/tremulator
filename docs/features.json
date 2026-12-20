@@ -169,13 +169,14 @@
     {
       "id": "F13",
       "area": "consult",
-      "story": "The consulting team marks the consult Following and later Signed off; writing or signing a note changes neither.",
+      "story": "The consulting team marks the consult Following and later Signed off on the order in the chart; the consult chat's header shows the stage and cannot change it. Writing or signing a note changes neither.",
       "test_through_the_app": [
-        "C accepts, then marks the consult Following: Task in-progress; A sees 'Following' on P's Orders page",
+        "C accepts, then marks the consult Following on P's order: Task in-progress; A sees 'Following' on P's Orders page and in the consult chat's header",
+        "The consult chat offers no way to change the stage",
         "C writes and signs a consult note: it is in P's chart; the consult still shows Following",
-        "C marks it Signed off: Task completed; A sees 'Signed off'"
+        "C marks it Signed off on the order: Task completed; A sees 'Signed off' on the Orders page and in the chat header"
       ],
-      "spec": "SPEC (Grey 2026-12-17: ordered, following, signed off), CONSULT-REQUEST, D8",
+      "spec": "SPEC (Grey 2026-12-17: ordered, following, signed off; 2026-12-20: header, changed on the order only), CONSULT-REQUEST, CONSULT-STAGE, D8",
       "passes": false
     },
     {
