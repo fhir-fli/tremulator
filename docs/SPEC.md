@@ -151,7 +151,8 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
     shouldn't do it."): Ordered (Task requested; accepted when someone
     takes it), Following (Task in-progress), Signed off (Task completed).
     The team updates the Task ("the performer updating Task.status", HL7
-    SDOH Clinical Care IG, in CONSULT-REQUEST.md).
+    SDOH Clinical Care IG, in CONSULT-REQUEST.md), on the order in the
+    chart only; the chat's header shows it (Grey, 2026-12-20).
   - A request to a kind of specialist goes to that specialty's on-duty
     team, which the deployment sets up (IHI/NPSF: "ensure routing to
     correct specialist"; the team list is our rule).
@@ -166,14 +167,18 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
 ## Open
 
-1. [NEEDS CLARIFICATION] Where the consulting team marks Following and
-   Signed off: from the chat, or only on the order in the chart.
-   Decided (Grey, 2026-12-20, after CONSULT-STAGE.md): the stage shows in
-   the conversation's header, "I think the label at the top makes more
-   sense. Like as part of the header for that converstaion. following
-   versus signed off". Not a strip of steps, and not a note in the
-   conversation when it changes. The stage is read from the order, which
-   stays the only record.
+None.
+
+Decided 2026-12-20 (was Open item 1, evidence in CONSULT-STAGE.md): the
+consult's stage shows in the conversation's header (Grey: "I think the
+label at the top makes more sense. Like as part of the header for that
+converstaion. following versus signed off"). It is changed in one place
+only, the order in the chart; the chat only shows it (Grey: "We don't want
+to duplicate work. So probably changed in one location, even if its
+displayed elsewhere"). No strip of steps, no buttons in the chat, no note
+in the conversation when it changes. Known risk, unmeasured for us: a stage
+set by hand was recorded 53.3% of the time in one Epic tracker (Layng
+2026, PMID 42569272).
 
 The rest was approved by Grey, 2026-12-17: "I think it looks ok."
 
