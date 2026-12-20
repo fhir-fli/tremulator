@@ -166,14 +166,14 @@ https://it.houstonmethodist.org/wp-content/uploads/2020/04/Secure-Chat-FAQs.pdf
 
 ## Open
 
-1. [NEEDS CLARIFICATION] Whether the consult's stage shows in the chat,
-   and whether the team changes it from there (Grey, 2026-12-19: "I just
-   dont' know if keeping track of it in the chat is helpful, again, its
-   not standard, but it doesn't make it wrong"). Settled: the consult is an
-   order, and its stage lives on the order. Open: the chat's consult strip
-   with Mark Following and Sign off (the-tinkering messages-v3 to v5, our
-   proposal). Evidence being gathered: how distance-consult services show
-   a case's progress next to its messages.
+1. [NEEDS CLARIFICATION] Where the consulting team marks Following and
+   Signed off: from the chat, or only on the order in the chart.
+   Decided (Grey, 2026-12-20, after CONSULT-STAGE.md): the stage shows in
+   the conversation's header, "I think the label at the top makes more
+   sense. Like as part of the header for that converstaion. following
+   versus signed off". Not a strip of steps, and not a note in the
+   conversation when it changes. The stage is read from the order, which
+   stays the only record.
 
 The rest was approved by Grey, 2026-12-17: "I think it looks ok."
 
