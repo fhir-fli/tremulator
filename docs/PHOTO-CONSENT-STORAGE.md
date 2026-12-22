@@ -2,7 +2,10 @@
 
 The camera's review screen asks "Did the patient agree to the photo?" with Yes or Could not
 ask, when the organisation turns the question on (messages-v7, accepted by Grey 2026-12-21).
-This file records where that answer goes in the record, and why. Status: proposal, for Grey.
+This file records where that answer goes in the record, and why. Status: DECIDED, Grey
+2026-12-21, on this recommendation: "I think so? I don't have all of the background evience
+you have". He agreed on the evidence summarised here, not his own review of it; reopen if
+new evidence turns up.
 
 ## What was searched (2026-12-21)
 
