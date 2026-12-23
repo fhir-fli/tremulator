@@ -87,6 +87,65 @@ nor PCF has a way to record that consent was not asked.
 Before building: diff the generated Consent against PCF's ex-consent-intermediate-data and
 ex-consent-basic-treat-infant (guardian), and validate against the PCF profile.
 
+## Who agreed (evidence, 2026-12-22; proposal for Grey)
+
+IHE PCF requires Consent.performer: "the Patient resource if the patient was presented, a
+RelatedPerson for parent or guardian" (ex-consent-basic-treat-infant names the mother). The
+camera's review screen asks only "Did the patient agree?" Yes / Could not ask, so it cannot
+fill that.
+
+What the sources say about who may agree to a clinical photo:
+
+- GMC, Making and using visual and audio recordings of patients, "Recordings made as part of
+  a patient's care" (read 2026-12-22): adults who lack capacity: "you must get consent from
+  someone who has legal authority to make the decision on the patient's behalf"; "Where no
+  individual has legal authority ... or where treatment must be provided immediately,
+  recordings may still be made where they form an integral part of an investigation or
+  treatment". Children: under 16 with capacity may consent; otherwise "you must get consent
+  from a person with parental responsibility". Also: "record the key elements of the
+  discussion in the patient's medical record."
+- NHS Lothian Clinical Photography Procedures (2023), 6.1: verbal consent is acceptable; "how,
+  when and by who consent was obtained should be documented"; minors: "those with parental
+  responsibility"; Welfare Guardian or Power of Attorney "must consent"; anaesthetised,
+  unconscious or confused: record, inform, consent "obtained retrospectively", quarantine if
+  refused.
+- WA Country Health Service Clinical Image Photography and Videography Policy (reviewed
+  2018), 2.7: "patient (or guardian)" throughout; verbal consent "noted in the patient health
+  record" for clinical care; a consultant or senior clinician may authorise capture without
+  consent for emergency care, a court order, or suspected non-accidental injury, "with
+  reason(s) for unauthorised capture documented".
+- USF Health policy (2024): minor patient: verify the identity of the parent or legal guardian
+  signing; consent form has a Parent/Guardian signature line.
+- NYU Langone photography policy (2025): consent is that of "the patient's or the patient's
+  authorized representative".
+- Castillo et al., Appl Clin Inform 2019, PMID 31747711 (Mayo Clinic PhotoExam app in a
+  pediatric ED): the app's consent step is an attestation only; consent was documented in the
+  EHR in 226 of 610 cases (37%). Authors: documentation should include "the mechanism (i.e.,
+  written, verbal) of consent, the person providing consent (e.g., patient, parent,
+  caregiver)", and "One option is to include prompts within the application which ask the
+  user whether consent was obtained in written or verbal form and from whom it was obtained."
+- PubMed (2026-12-22): 31 abstracts on clinical photograph consent documentation or proxy
+  consent with apps; none describes an app recording who agreed. The known positive
+  (31747711) was found by title search, not by the topic search, so the topic search is
+  incomplete.
+- TigerConnect training PDFs (3): no mention of consent.
+
+FHIR coding: Consent.performer may reference Patient or RelatedPerson.
+RelatedPerson.relationship is bound (preferred) to relatedperson-relationshiptype (v2-0131
+plus v3-RoleCode _PersonalRelationshipRoleType). That set holds MTH, FTH, PRN; v3-RoleCode
+GUARD (guardian) and HPOWATT (healthcare power of attorney) sit under RESPRSN, outside the
+preferred set, which a preferred binding allows.
+
+Proposal: the question becomes "Who agreed to the photo?" with
+- The patient
+- Someone for the patient: parent, guardian, or other person with legal authority, with
+  their name (saved as a RelatedPerson; relationship PRN, GUARD or HPOWATT)
+- Could not ask (unchanged: no Consent, a note on the photo)
+
+Every source names the patient or someone with legal authority for them; none lists other
+people. Verbal versus written is not asked: the camera records a verbal agreement (a written
+form is scanned separately), which sourceAttachment already says.
+
 ## Not decided
 
 - The camera asks only Yes or Could not ask, so it cannot say who agreed. PCF needs a
