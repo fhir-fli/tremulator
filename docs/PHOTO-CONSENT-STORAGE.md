@@ -168,7 +168,7 @@ OE-RULING-PHOTO-CONSENT-2026-12-22.md). Citations checked 2026-12-22:
   37530784) 78.4% prefer written consent; ACP/FSMB 2013 (PMID 23579867) "formal written
   consent". Their abstracts do not contain these claims.
 
-Revised plan (OE's corrections applied):
+Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
 
 1. The organisation's consent question is on by default (OE ruling 1: not a federal legal
    requirement for care-only photos, but professionally recommended).
@@ -212,7 +212,6 @@ Revised plan (OE's corrections applied):
 
 ## Not decided
 
-- Whether Grey accepts the revised plan (OpenEvidence review).
 - Each organisation that turns the question on must give its photography policy's address
   (policy.uri is required).
 - Who may see photos with no consent recorded (HIMSS-SIIM: vendors should be able to apply
