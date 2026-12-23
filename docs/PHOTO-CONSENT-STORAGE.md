@@ -67,9 +67,9 @@ IHE PCF 1.1.0 consentIntermediate (pattern: ex-consent-intermediate-data):
 | category | LOINC 59284-0 | as every PCF example |
 | patient | the chat's patient | PCF 1..1 |
 | dateTime | when saved | PCF 1..1 |
-| performer | the Patient, or a RelatedPerson when a parent or guardian agreed | PCF 1..* |
+| performer | the Patient and/or a RelatedPerson with legal authority (see Who agreed) | PCF 1..* |
 | organization | the organisation | PCF 1..* |
-| sourceAttachment | title "Verbal agreement, recorded in Scarab by" the clinician | PCF source[x] 1..1; there is no signed form |
+| source[x] | spoken: sourceAttachment titled "Spoken agreement, recorded in Scarab by" the clinician; signed form: sourceAttachment titled "Signed form, to be scanned" until the scan exists, then sourceReference to its DocumentReference | PCF source[x] 1..1 |
 | policy.uri | the organisation's photography policy | PCF 1..1; also meets ppc-1 |
 | provision.type | permit | PCF 1..1 (R4B base says "Not permitted in root rule"; PCF requires it; R5 moves it to Consent.decision) |
 | provision.purpose | v3-ActReason TREAT | as the PCF examples; clinical use only |
@@ -80,12 +80,14 @@ No provision.action: PCF forbids it (0..0): "The purpose is sufficient."
 The R4B search parameter `data` (Consent.provision.data.reference) finds the consent for a
 given photo, so no link is needed on the Media itself (R4B Media has no element for one).
 
-When the answer is Could not ask, no Consent is saved; the Media's note says "Patient could
-not be asked about the photo." Neither R4B Consent (no "not done" status; R5 adds not-done)
-nor PCF has a way to record that consent was not asked.
+When no one could agree, no Consent is saved; the Media's note records the reason and who
+approved (see Who agreed). Neither R4B Consent (no "not done" status; R5 adds not-done) nor
+PCF has a way to record that consent was not asked.
 
 Before building: diff the generated Consent against PCF's ex-consent-intermediate-data and
-ex-consent-basic-treat-infant (guardian), and validate against the PCF profile.
+ex-consent-basic-treat-infant, and validate against the PCF profile. That example puts the
+mother in as a Patient resource; we use RelatedPerson (base R4B allows either), so that one
+element will differ on purpose.
 
 ## Who agreed (evidence, 2026-12-22; proposal for Grey)
 
@@ -134,8 +136,9 @@ Sources (fresh review 2026-12-22 checked each quote against the saved text):
 - Others who agree in the sources: caregivers (Castillo; PMID 35537986 "Consent was obtained
   from caregivers and permission from patients"); an adult child for an elderly mother (PCF
   example narrative).
-- PubMed (2026-12-22): 31 abstracts (my query) and 87 (the reviewer's broader query) on photo
-  consent documentation; none describes an app recording who agreed. Both topic queries missed
+- PubMed (2026-12-22): 31 abstracts on photo consent documentation (read), and 86 from the
+  reviewer's query on photograph or image capture, consent, and apps (keyword-scanned, not each
+  read); none describes an app recording who agreed. Both topic queries missed
   31747711 (found by its title words), so whether such an app exists is unknown.
 - TigerConnect training PDFs (3): no mention of consent, agreement, permission or
   authorisation.
@@ -148,27 +151,37 @@ and HPOWATT sit under RESPRSN, outside it, which a preferred binding allows.
 Proposal: the review screen asks two things.
 
 1. "Who agreed?" (one or more)
-   - The patient
-   - Someone for the patient: name and relationship (parent or person with parental
-     responsibility, guardian, power of attorney or other legal decision-maker, family member
-     or caregiver). Saved as a RelatedPerson performer. Whether that person has authority is
-     the organisation's policy and law, not the app's.
-   - Both may be ticked (a child and parent; GMC, USF).
-   - No one could agree yet, with a reason: needed for urgent care; patient cannot agree and
-     no one is here for them; suspected abuse or neglect; other (typed). No Consent is saved;
-     the photo is marked for clinical care only and "ask later" (Lothian, WACHS, USF, GMC).
-2. "How?" Spoken / Signed form (Castillo, Lothian). Signed form: the form is scanned into the
-   chart and the Consent's source points to it.
+   - The patient.
+   - Someone with legal authority for the patient: name and relationship (person with
+     parental responsibility, guardian, power of attorney or other legal decision-maker;
+     PRN, MTH, FTH, GUARD, HPOWATT, POWATT). Saved as a RelatedPerson performer. GMC 18 and
+     Lothian 6.1.1 accept consent only from such a person for someone who cannot decide.
+   - Both may be ticked (a child and parent; GMC 21, USF form).
+   - No one could agree, with a reason and the senior clinician who approved it (WACHS 2.7
+     "Consultant or Senior Clinician may authorise"; Lothian 6.1.2 "consultant authority").
+     No Consent is saved; the photo is for clinical care only (WACHS). Reasons, each with
+     what follows:
+     - The patient cannot agree now (unconscious, sedated, confused) and no one with
+       authority is here: ask later (Lothian 6.1.1, retrospective consent). Family or carers'
+       views may be typed in; they are views, not consent (Lothian: "taken into account").
+     - Needed for urgent care: ask later (GMC 19). Some organisations do not allow photos
+       during an emergency or resuscitation (USF), so each organisation chooses which reasons
+       it allows.
+     - Suspected abuse or neglect: never ask later; the guardian may be the person suspected
+       (WACHS, Lothian, USF, NYU).
+     - Other: typed.
+2. "How?" Spoken / Signed form (Castillo, Lothian).
 
-Asking later: when the patient or someone for them later agrees, a Consent is added; if they
-refuse, the photo is restricted (Lothian "quarantined"). Who may restrict, and what restricted
-means, is a later screen.
+Asking later: when the patient or someone with authority later agrees, a Consent is added; if
+they refuse, the photo is restricted (Lothian "quarantined").
+
+Withdrawing: anyone who agreed may withdraw at any time (WACHS 2.7 "may be revoked at any time
+and without prejudice"); the Consent becomes inactive and the photo is restricted. Who may
+restrict, and what restricted means, is a later screen.
 
 ## Not decided
 
-- The camera asks only Yes or Could not ask, so it cannot say who agreed. PCF needs a
-  performer; a parent or guardian is a RelatedPerson. Whether the screen asks "Who agreed?"
-  is a screen question for Grey.
+- Whether the camera's review screen asks "Who agreed?" and "How?" as proposed (Grey).
 - Each organisation that turns the question on must give its photography policy's address
   (policy.uri is required).
 - Who may see photos with no consent recorded (HIMSS-SIIM: vendors should be able to apply
