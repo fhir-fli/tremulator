@@ -120,7 +120,7 @@ What the sources say about who may agree to a clinical photo:
   authorized representative".
 - Castillo et al., Appl Clin Inform 2019, PMID 31747711 (Mayo Clinic PhotoExam app in a
   pediatric ED): the app's consent step is an attestation only; consent was documented in the
-  EHR in 226 of 610 cases (37%). Authors: documentation should include "the mechanism (i.e.,
+  EHR in 226 of 619 encounters (37%). Authors: documentation should include "the mechanism (i.e.,
   written, verbal) of consent, the person providing consent (e.g., patient, parent,
   caregiver)", and "One option is to include prompts within the application which ask the
   user whether consent was obtained in written or verbal form and from whom it was obtained."
