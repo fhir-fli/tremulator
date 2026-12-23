@@ -150,47 +150,69 @@ RelatedPerson.relationship is bound (preferred) to relatedperson-relationshiptyp
 plus v3-RoleCode _PersonalRelationshipRoleType): MTH, FTH, PRN are in it; v3-RoleCode GUARD
 and HPOWATT sit under RESPRSN, outside it, which a preferred binding allows.
 
-Proposal: the review screen asks two things.
+Proposal: superseded by the OpenEvidence review below.
 
-1. "Who agreed?" (one or more)
+## OpenEvidence review (2026-12-22) and the revised plan
+
+OpenEvidence reviewed the whole plan (answer kept verbatim, with its 29 references, in
+OE-RULING-PHOTO-CONSENT-2026-12-22.md). Citations checked 2026-12-22:
+- DeMartino et al., NEJM 2017, PMID 28402767 (full text, PMC5527273): "Of the 51
+  jurisdictions, 41 have a provision allowing for appointment of a default surrogate";
+  "Four states are silent". Matches.
+- Wyatt et al., JMIR 2020, PMID 32396127 (abstract): "52% (33/63) of patients preferred to
+  provide consent verbally, and 21% (13/63) of them did not think a specific consent process
+  was necessary." Matches.
+- Not checked (full text blocked to automated fetch): AAP clinical report (Christian 2015,
+  PMID 25917988) "many states permit photographing suspected abusive injuries without
+  parental consent"; American College of Surgeons 2019 abuse guidelines; Kim 2023 (PMID
+  37530784) 78.4% prefer written consent; ACP/FSMB 2013 (PMID 23579867) "formal written
+  consent". Their abstracts do not contain these claims.
+
+Revised plan (OE's corrections applied):
+
+1. The organisation's consent question is on by default (OE ruling 1: not a federal legal
+   requirement for care-only photos, but professionally recommended).
+2. "Who agreed?"
    - The patient.
-   - Someone with legal authority for the patient: name and relationship (person with
-     parental responsibility, guardian, power of attorney or other legal decision-maker;
-     PRN, MTH, FTH, GUARD, HPOWATT, POWATT). Saved as a RelatedPerson performer. GMC 18 and
-     Lothian 6.1.1 accept consent only from such a person for someone who cannot decide.
-   - Both may be ticked (a child and parent: the USF form has the parent sign for ages 12 to
-     under 18 after it is explained to the child; PMID 35537986 consent from caregivers and
-     permission from patients).
-   - No one could agree, with a reason and the senior clinician who approved it (WACHS 2.7
-     "Consultant or Senior Clinician may authorise"; Lothian 6.1.2 "consultant authority").
-     No Consent is saved; the photo is for clinical care only (WACHS). Reasons, each with
-     what follows:
-     - The patient cannot agree now (unconscious, sedated, confused) and no one with
-       authority is here: ask later (Lothian 6.1.1, retrospective consent). Family or carers'
-       views may be typed in; they are views, not consent (Lothian: "taken into account").
-     - Needed for urgent care, and the patient cannot be asked now (GMC 19 permits the
-       recording; WACHS lets a senior clinician authorise it). Ask later: our inference, no
-       source says so. Some organisations do not allow photos during an emergency or
-       resuscitation (USF), so each organisation chooses which reasons it allows.
-     - Suspected abuse or neglect of a child, where the person with authority may be the
-       person suspected (WACHS, Lothian 6.1.2, USF "Child abuse investigations", NYU V.B.2
-       for cases reported to the state registry). No ask-later prompt: our inference, no
-       source says so; the organisation's safeguarding process decides. This reason is not
-       for adults who can agree: NYU IV.B.a.iv requires the patient's consent for photos of
-       assault, including domestic violence, so the patient is asked.
-     - Other: typed.
-2. "How?" Spoken / Signed form (Castillo, Lothian).
-
-Asking later: when the patient or someone with authority later agrees, a Consent is added; if
-they refuse, the photo is restricted (Lothian "quarantined").
-
-Withdrawing: anyone who agreed may withdraw at any time (WACHS 2.7 "may be revoked at any time
-and without prejudice"); the Consent becomes inactive and the photo is restricted. Who may
-restrict, and what restricted means, is a later screen.
+   - A legal decision-maker for the patient, chosen from a list set per jurisdiction: in most
+     US states this includes default surrogates in the state's order (spouse, adult child,
+     parent; DeMartino), not only document-holders. Family without legal authority: views
+     only, not consent.
+   - A minor: "minor alone" (minor-consent service, emancipated), "minor's assent plus parent
+     consent", or "parent only", replacing a fixed 12-to-17 rule (AAP adolescent
+     confidentiality 2024).
+   - Asked and declined: the photo is not saved; care is unaffected.
+   - No one could agree, with a reason:
+     - The patient cannot agree now and no legal decision-maker is available: selectable
+       only then. Later the patient or decision-maker is told and offered the chance to
+       object (OE ruling 2: notify plus opportunity to object, not "ask for consent"). An
+       objection restricts the photo: care and legal access stay, all secondary use is
+       blocked. Restrict or delete is set per jurisdiction. The ask-later task has an owner,
+       fires when capacity returns or before discharge, and closes as agreed, objected,
+       died, discharged unasked, or capacity never regained.
+     - Suspected abuse or neglect of a child, or of an adult who cannot decide where the
+       surrogate is suspected: no consent prompt later; record whether and when the guardian
+       was informed (timing by the treating and child protection teams); seek the child's
+       assent when developmentally possible; a guardian's objection does not restrict the
+       photo. Each organisation's counsel signs off on this reason.
+     - Other, typed.
+   - The responsible attending is named (themself if the photographer is the attending) and
+     co-signs within a set time. No hard stop before the photo (OE ruling 5).
+3. "How?": spoken, or signed electronically on the device; a paper form is tracked as
+   pending until scanned.
+4. Also recorded or added (OE table of gaps): interpreter used and type (family should not
+   interpret); a sensitive-image flag with explicit consent and a chaperone for breast,
+   genital or rectal photos, no release to proxy portals by default; adolescents'
+   confidential photos kept from proxy access; consent covers care only (teaching,
+   publication and research need separate consent); a prompt to leave out faces,
+   wristbands, tattoos and bystanders when not needed; a separate forensic pathway; proxy or
+   partner access blocked for partner-violence and abuse photos; one consent may cover a
+   series (serial wound photos); what happens when a child and parent disagree on
+   withdrawal (open).
 
 ## Not decided
 
-- Whether the camera's review screen asks "Who agreed?" and "How?" as proposed (Grey).
+- Whether Grey accepts the revised plan (OpenEvidence review).
 - Each organisation that turns the question on must give its photography policy's address
   (policy.uri is required).
 - Who may see photos with no consent recorded (HIMSS-SIIM: vendors should be able to apply
