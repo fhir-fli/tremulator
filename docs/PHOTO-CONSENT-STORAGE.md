@@ -1,8 +1,10 @@
 # Where the photo consent answer is stored
 
-The camera's review screen asks "Did the patient agree to the photo?" with Yes or Could not
-ask, when the organisation turns the question on (messages-v7, accepted by Grey 2026-12-21).
-This file records where that answer goes in the record, and why. Status: DECIDED, Grey
+The camera's review screen asks about consent when the organisation turns the question on
+(messages-v7, accepted by Grey 2026-12-21, asks "Did the patient agree to the photo?" Yes or
+Could not ask; "Who agreed" below proposes replacing that). This file records where the
+answer goes in the record, and why. Status of the storage (one PCF Consent per save, none
+when no one agreed): DECIDED, Grey
 2026-12-21, on this recommendation: "I think so? I don't have all of the background evience
 you have". He agreed on the evidence summarised here, not his own review of it; reopen if
 new evidence turns up.
@@ -57,7 +59,7 @@ modeled".
 
 ## Proposal: IHE PCF consentIntermediate, one Consent per save
 
-When the answer is Yes, save one Consent with the photos, in the same save, conforming to
+When someone agreed, save one Consent with the photos, in the same save, conforming to
 IHE PCF 1.1.0 consentIntermediate (pattern: ex-consent-intermediate-data):
 
 | Element | Value | Source |
@@ -136,7 +138,7 @@ Sources (fresh review 2026-12-22 checked each quote against the saved text):
 - Others who agree in the sources: caregivers (Castillo; PMID 35537986 "Consent was obtained
   from caregivers and permission from patients"); an adult child for an elderly mother (PCF
   example narrative).
-- PubMed (2026-12-22): 31 abstracts on photo consent documentation (read), and 86 from the
+- PubMed (2026-12-22): 31 abstracts from a query on clinical photograph consent documentation (read; some off topic, e.g. 41845874 laser for scarring), and 86 from the
   reviewer's query on photograph or image capture, consent, and apps (keyword-scanned, not each
   read); none describes an app recording who agreed. Both topic queries missed
   31747711 (found by its title words), so whether such an app exists is unknown.
@@ -156,7 +158,9 @@ Proposal: the review screen asks two things.
      parental responsibility, guardian, power of attorney or other legal decision-maker;
      PRN, MTH, FTH, GUARD, HPOWATT, POWATT). Saved as a RelatedPerson performer. GMC 18 and
      Lothian 6.1.1 accept consent only from such a person for someone who cannot decide.
-   - Both may be ticked (a child and parent; GMC 21, USF form).
+   - Both may be ticked (a child and parent: the USF form has the parent sign for ages 12 to
+     under 18 after it is explained to the child; PMID 35537986 consent from caregivers and
+     permission from patients).
    - No one could agree, with a reason and the senior clinician who approved it (WACHS 2.7
      "Consultant or Senior Clinician may authorise"; Lothian 6.1.2 "consultant authority").
      No Consent is saved; the photo is for clinical care only (WACHS). Reasons, each with
@@ -164,11 +168,16 @@ Proposal: the review screen asks two things.
      - The patient cannot agree now (unconscious, sedated, confused) and no one with
        authority is here: ask later (Lothian 6.1.1, retrospective consent). Family or carers'
        views may be typed in; they are views, not consent (Lothian: "taken into account").
-     - Needed for urgent care: ask later (GMC 19). Some organisations do not allow photos
-       during an emergency or resuscitation (USF), so each organisation chooses which reasons
-       it allows.
-     - Suspected abuse or neglect: never ask later; the guardian may be the person suspected
-       (WACHS, Lothian, USF, NYU).
+     - Needed for urgent care, and the patient cannot be asked now (GMC 19 permits the
+       recording; WACHS lets a senior clinician authorise it). Ask later: our inference, no
+       source says so. Some organisations do not allow photos during an emergency or
+       resuscitation (USF), so each organisation chooses which reasons it allows.
+     - Suspected abuse or neglect of a child, where the person with authority may be the
+       person suspected (WACHS, Lothian 6.1.2, USF "Child abuse investigations", NYU V.B.2
+       for cases reported to the state registry). No ask-later prompt: our inference, no
+       source says so; the organisation's safeguarding process decides. This reason is not
+       for adults who can agree: NYU IV.B.a.iv requires the patient's consent for photos of
+       assault, including domestic violence, so the patient is asked.
      - Other: typed.
 2. "How?" Spoken / Signed form (Castillo, Lothian).
 
