@@ -190,6 +190,12 @@ Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
        blocked. Restrict or delete is set per jurisdiction. The ask-later task has an owner,
        fires when capacity returns or before discharge, and closes as agreed, objected,
        died, discharged unasked, or capacity never regained.
+       Where it shows: a separate to-do list in Scarab, not in Messages (Grey 2026-12-23:
+       "ok, separate list"). Epic puts items awaiting signature in In Basket's Cosign
+       folders, apart from Secure Chat (University of Massachusetts and TriHealth In Basket
+       guides); Microsoft Teams and Slack put reminders in an Activity list apart from chats;
+       GitHub puts review requests in a notifications inbox cleared as Done. The same list
+       holds the attending's co-sign below.
      - Suspected abuse or neglect of a child, or of an adult who cannot decide where the
        surrogate is suspected: no consent prompt later; record whether and when the guardian
        was informed (timing by the treating and child protection teams); seek the child's
