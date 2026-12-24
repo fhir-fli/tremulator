@@ -47,8 +47,8 @@ limit shorter than the medical-record retention period?
   "The retention period for clinical images is the same as for other health records"
   (typically seven years from last contact, longer for children); delete copies on personal
   devices once saved to the record.
-- NYU Langone clinical photography policy (2025): keep consent documentation under the
-  organisation's records retention policy; delete images from devices once confirmed in the
+- NYU Langone clinical photography policy (2025): keep consent documentation "for a minimum of six (6) years"
+  or per its retention policy; delete images from devices once confirmed in the
   record.
 - United States: HIPAA sets no retention period ("State laws generally govern", HHS FAQ);
   hospital Conditions of Participation, 42 CFR 482.24(b)(1): records "retained in their
