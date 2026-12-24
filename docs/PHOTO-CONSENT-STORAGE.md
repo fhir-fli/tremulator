@@ -204,6 +204,12 @@ Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
      - Other, typed.
    - The responsible attending is named (themself if the photographer is the attending) and
      co-signs within a set time. No hard stop before the photo (OE ruling 5).
+     The attending may decline, with a reason. A decline never deletes the photo and no
+     deletion timer runs: the photo is kept for the record-retention period, restricted to
+     care and legal use, and sent to review by a clinical or records lead who is neither
+     the photographer nor the attending (OE ruling 2026-12-24,
+     docs/OE-RULING-PHOTO-DECLINE-2026-12-24.md). A decline plus the patient's objection
+     quarantines it. Retention is a per-country setting; blank means hold, never delete.
 3. "How?": spoken, or signed electronically on the device; a paper form is tracked as
    pending until scanned.
 4. Also recorded or added (OE table of gaps): interpreter used and type (family should not
