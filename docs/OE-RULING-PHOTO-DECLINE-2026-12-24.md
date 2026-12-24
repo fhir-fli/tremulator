@@ -3,7 +3,7 @@
 Asked by Grey through OpenEvidence on 2026-12-24 (question: what happens to a photo taken
 without consent when the responsible attending declines to co-sign; should any care photo
 have a time limit shorter than record retention). The question is deleted from
-OPENEVIDENCE.md; this file keeps the ruling.
+OPENEVIDENCE.md; this file keeps the ruling. Verbatim answer: docs/OE-ANSWER-PHOTO-DECLINE-2026-12-24-verbatim.md.
 
 ## Ruling
 
