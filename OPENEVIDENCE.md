@@ -33,7 +33,7 @@ the patient's objection quarantines it (records, privacy and legal access only).
   (2015) marks most notes delinquent at 7 days and suspension-eligible at 10 to 22 days,
   with notices to the provider, then division chief and Chief Medical Officer. Vanderbilt
   GME: documentation not complete in 14 days is delinquent and escalated through clinical
-  leadership. Residency policies we read escalate unsigned items at 21 days.
+  leadership.
 - PubMed: no paper on unanswered co-signature of clinical photos. Two papers touch
   countersignature timeliness (Metheny 2014, PMID 24949137; Mekhjian 2002, PMID 12223505);
   neither addresses escalation design.
