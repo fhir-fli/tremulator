@@ -210,6 +210,12 @@ Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
      the photographer nor the attending (OE ruling 2026-12-24,
      docs/OE-RULING-PHOTO-DECLINE-2026-12-24.md). A decline plus the patient's objection
      quarantines it. Retention is a per-country setting; blank means hold, never delete.
+     If the attending never answers: silence is never a co-sign and never changes the
+     photo's use; the photo stays visible, labelled "co-sign pending"; reminders before and
+     at the due time; move to the covering attending; escalate to the chief at the
+     delinquent threshold, within 30 days of discharge; the records lead may close it as
+     "not co-signed, supervisor unavailable" but never co-signs (PROPOSED, awaiting Grey:
+     docs/OE-RULING-PHOTO-COSIGN-UNANSWERED-2026-12-24.md).
 3. "How?": spoken, or signed electronically on the device; a paper form is tracked as
    pending until scanned.
 4. Also recorded or added (OE table of gaps): interpreter used and type (family should not
