@@ -214,7 +214,7 @@ Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
      photo's use; the photo stays visible, labelled "co-sign pending"; reminders before and
      at the due time; move to the covering attending; escalate to the chief at the
      delinquent threshold, within 30 days of discharge; the records lead may close it as
-     "not co-signed, supervisor unavailable" but never co-signs (PROPOSED, awaiting Grey:
+     "not co-signed, supervisor unavailable" but never co-signs (DECIDED, Grey 2026-12-24:
      docs/OE-RULING-PHOTO-COSIGN-UNANSWERED-2026-12-24.md).
 3. "How?": spoken, or signed electronically on the device; a paper form is tracked as
    pending until scanned.

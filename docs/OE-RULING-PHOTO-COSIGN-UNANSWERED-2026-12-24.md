@@ -1,6 +1,6 @@
 # Ruling: a photo co-sign the attending never answers (OpenEvidence, 2026-12-24)
 
-Status: PROPOSED, awaiting Grey. Verbatim answer:
+Status: DECIDED (Grey 2026-12-24: "I think that's ok"). Verbatim answer:
 OE-ANSWER-PHOTO-COSIGN-UNANSWERED-2026-12-24-verbatim.md.
 
 ## The rule
