@@ -216,6 +216,24 @@ Revised plan (OE's corrections applied). ACCEPTED by Grey 2026-12-22 ("yes"):
      delinquent threshold, within 30 days of discharge; the records lead may close it as
      "not co-signed, supervisor unavailable" but never co-signs (DECIDED, Grey 2026-12-24:
      docs/OE-RULING-PHOTO-COSIGN-UNANSWERED-2026-12-24.md).
+     Every photo taken when no one could agree is "care and legal use only" from the moment
+     it is taken, co-signed or not: a co-sign attests supervision, not consent. Care and
+     legal use includes patient access, incident and safeguarding review, mandatory
+     reporting, and billing or audit; the treating team keeps sight of it on referral and
+     transfer. The photo keeps two fields: review status (co-sign pending; declined, under
+     review; closed, appropriate; closed, concern upheld) and permitted use. A reviewer may
+     close a decline as appropriate (with the privacy officer where a trigger applied;
+     always with the privacy officer for a child; two people for a sensitive image, whose
+     thumbnail is hidden), but never changes permitted use. Only the patient, once able to
+     decide, opens teaching or research use, with consent for each use. Only the patient
+     withdrawing the objection, a court or a formal legal decision ends a quarantine; a
+     quarantined photo leaves a visible note that an image exists, the written findings, and
+     audited emergency access. A decline from the wrong supervisor is rerouted by the
+     reviewer, kept and marked "misrouted". A photo taken after a capable patient refused is
+     an incident. Reviews are acknowledged within 1 working day and decided within 7 (a
+     default, not law); a named outside reviewer where staff are too few. Photos are kept
+     because they are part of the clinical record; patients may ask for erasure through
+     records (DECIDED, Grey 2026-12-24: docs/OE-RULING-PHOTO-LIFT-RESTRICTION-2026-12-24.md).
 3. "How?": spoken, or signed electronically on the device; a paper form is tracked as
    pending until scanned.
 4. Also recorded or added (OE table of gaps): interpreter used and type (family should not
