@@ -94,10 +94,20 @@ By country (OpenEvidence; read where marked):
 
 - All 11 journal references exist in PubMed: 1 PMID 41181838, 4 PMID 35146611, 5 PMID
   15827316, 6 PMID 29715061, 7 PMID 32718268, 8 PMID 40448112, 9 PMID 41074049, 10 PMID
-  41634172, 11 PMID 31856126, 12 PMID 40545522, 13 PMID 41808188. References 2 (ACR–SIR–SPR
-  practice parameter) and 3 (ACS trauma guideline, 2019) are not in PubMed and were not
-  read; the capable-refusal point (rule 6) and the minors and abuse points (rule 8) rest on
-  them as OpenEvidence gave them.
+  41634172, 11 PMID 31856126, 12 PMID 40545522, 13 PMID 41808188.
+- Reference 2, the ACR–SIR–SPR Practice Parameter on Informed Consent for Image-Guided
+  Procedures (revised 2026, Resolution 20; ACR gravitas portal copy), section IV.C.3: "The
+  emergency exception to the requirement of informed consent does not extend to a conscious
+  adult patient with decision-making capacity who is otherwise able to give informed consent
+  and who has refused to consent to a treatment or a procedure." Rule 6 holds.
+- Reference 3, ACS Trauma Quality Programs, Best Practices Guidelines for Trauma Center
+  Recognition of Child Abuse, Elder Abuse, and Intimate Partner Violence (2019, facs.org
+  copy), photographic documentation: "Parental consent is not required to use images for
+  documentation of physical exam findings in the EMR", and photographs taken by a forensic
+  examiner "must be maintained following the rules of a chain of custody". Both confirmed.
+  The guideline says nothing about a parent's objection or about proxy portals (searched:
+  0 hits for "portal"); that part of rule 8 is OpenEvidence's, and matches our photo plan's
+  abuse rule (a guardian's objection does not restrict the photo).
 - The NHS precedent is confirmed in the full text of reference 1 (PMC12572805), quoting a
   trust policy: "Level 1–Registered Healthcare Professional authorises photographs/
   recordings to be taken in the patient's best interest for MEDICAL RECORD ONLY."
