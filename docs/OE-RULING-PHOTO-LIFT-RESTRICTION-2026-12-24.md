@@ -1,6 +1,6 @@
 # OpenEvidence ruling: lifting a restriction after a declined photo co-sign (2026-12-24)
 
-Status: PROPOSED, awaiting Grey. Verbatim answer:
+Status: DECIDED (Grey 2026-12-24: "yes"). Verbatim answer:
 OE-ANSWER-PHOTO-LIFT-RESTRICTION-2026-12-24-verbatim.md.
 
 OpenEvidence says photography guidance does not cover declined co-signs, so this is a policy
@@ -183,7 +183,7 @@ By country (OpenEvidence; read where marked):
 
 ## What this changes in what we built
 
-Not applied until Grey decides.
+Grey accepted 2026-12-24; being applied.
 - The camera: every photo taken without consent gets "care and legal only" as its permitted
   use when it is taken, whether or not the attending co-signs.
 - Photo reviews screen: add "closed, appropriate" (clears the decline flag, never the
