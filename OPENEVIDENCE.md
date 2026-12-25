@@ -21,22 +21,30 @@ a clinical or records lead who is neither the photographer nor the attending. A 
 the patient's objection quarantines it (records, privacy and legal access only).
 
 **What we found.**
-- CMS (S&C-09-10, 2009, interpretive guidance for 42 CFR 482.24(c)(1)): when State law or
-  hospital policy requires countersignature of entries by residents or non-physicians, "the
-  medical staff rules and regulations must address counter-signature requirements and
-  processes", and "failure to disapprove an entry within a specific time period is not
-  acceptable as authentication."
-- 42 CFR 482.24(c)(2) (2024 text): orders must be authenticated promptly "by the ordering
-  practitioner or by another practitioner who is responsible for the care of the patient",
-  if State law, hospital policy and medical staff bylaws allow.
-- Hospital delinquent-record policies escalate rather than close: Seattle Children's
-  (2015) marks most notes delinquent at 7 days and suspension-eligible at 10 to 22 days,
-  with notices to the provider, then division chief and Chief Medical Officer. Vanderbilt
-  GME: documentation not complete in 14 days is delinquent and escalated through clinical
-  leadership.
-- PubMed: no paper on unanswered co-signature of clinical photos. Two papers touch
-  countersignature timeliness (Metheny 2014, PMID 24949137; Mekhjian 2002, PMID 12223505);
-  neither addresses escalation design.
+- CMS survey memo S&C-09-10 (October 24, 2008), interpretive guidance for 42 CFR
+  482.24(c)(1): "When State law and/or hospital policy requires that entries in the medical
+  record made by residents or non-physicians be countersigned by supervisory or attending
+  medical staff members, then the medical staff rules and regulations must address
+  counter-signature requirements and processes." A separate paragraph, on authentication of
+  any entry, says "failure to disapprove an entry within a specific time period is not
+  acceptable as authentication." We could not open the current State Operations Manual
+  Appendix A to confirm this text is still there.
+- 42 CFR 482.24(c)(1) (2024 text): record entries are authenticated "by the person
+  responsible for providing or evaluating the service provided". (c)(2), which covers orders,
+  not photos, allows authentication "by the ordering practitioner or by another practitioner
+  who is responsible for the care of the patient", the latter only if State law (including
+  scope of practice), hospital policy and medical staff bylaws, rules and regulations allow.
+  We use (c)(2) only as an analogy for moving the item to a covering attending.
+- Hospital delinquent-record policies escalate rather than close. Seattle Children's
+  (2015): notes are delinquent at 7 to 14 days by type and suspension-eligible at 10 to 22
+  days, with notices to the provider, then the division chief and Chief Medical Officer.
+  Vanderbilt Health Information Management (2026): documentation not complete within 14
+  days is delinquent and "escalated through the appropriate clinical leadership structure."
+- PubMed: we found no paper on unanswered co-signature of clinical photos (two searches;
+  the second finds Scheinfeld 2004 on photography and the law, PMID 15096377, but nothing on
+  co-signature). Two papers measure countersignature timeliness of verbal or telephone
+  orders (Metheny 2014, PMID 24949137; Mekhjian 2002, PMID 12223505); neither addresses
+  escalation design.
 
 **Our proposal (please correct).**
 1. Silence never counts as a co-sign, and never deletes the photo or changes its use.
@@ -51,13 +59,16 @@ the patient's objection quarantines it (records, privacy and legal access only).
 6. Discharge does not close the item.
 
 **Questions.**
-a. Is the proposal right? Which steps are required, recommended, or only our inference?
+a. Is the proposal right? For each step, say whether it is required (by CMS Conditions of
+   Participation, The Joint Commission, state law, or another country's rules),
+   recommended, or only our inference.
 b. While the co-sign is pending, should the photo be visible to the care team as usual, or
    restricted until co-signed?
 c. Should an unanswered co-sign past the delinquent threshold be treated like a decline
    (restricted to care and legal use, sent for review), or stay an ordinary delinquent item?
-d. Does the answer differ in the UK, Uganda or Honduras, where countersignature may not be
-   required by law? If no rule requires a co-sign, should the organisation be able to turn
-   the step off?
+d. Where no law or hospital policy requires countersignature (CMS itself says "when State
+   law and/or hospital policy requires"), whether in a US state, the UK, Uganda or
+   Honduras, should the organisation be able to turn the co-sign step off? Does anything
+   else change by country?
 e. Any published thresholds for how fast a supervising clinician should countersign
    clinical photographs or similar entries?
