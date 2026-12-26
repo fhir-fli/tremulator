@@ -340,3 +340,67 @@ recommendation), and where root keys live (it says offline; ours are enroller
 phones, which are online).
 
 Next: rewrite the design on TUF's roles, then a fresh review, then the screens.
+
+## No outside security review (Grey, 2026-12-25)
+
+Grey: "nope. we dont' have money for that." Checks stay with fresh reviewers
+and published designs. Settled.
+
+## Design on TUF (proposed 2026-12-25)
+
+Everything a phone trusts about people comes from signed, numbered, expiring
+files, checked the way TUF's client workflow checks them. Where this departs
+from TUF or adds to it, it says "ours".
+
+1. **Root file: the enrollers.** Lists each enroller's phone keys and the D7
+   setting t (one or two). A new version must carry t signatures from the old
+   version's keys and t from the new version's (TUF "Update the root role", step
+   4). Adding or removing an enroller, or changing t, is a new root version. A
+   phone's first root comes from an enroller's QR in person (ENROLLER-SCREENS);
+   TUF: "The client-side of the framework MUST ship with trusted root keys".
+   - With t = 2 the root must list at least three enroller keys, so one lost
+     phone can always be rotated out (derived from TUF's rotation rule). The
+     set-up screen refuses fewer.
+   - With t = 1, TUF calls a single key "insecure"; the set-up screen says what
+     one stolen enroller phone can do. D7 allows it; Grey's call, already made.
+2. **People file: people and their phones.** Signed by t enroller keys (the
+   root names the keys and threshold, as TUF's root does for targets). Adding a
+   person or phone, or removing one, is a new version. A removal is a version
+   without the entry; old versions cannot come back (version numbers, TUF
+   "rollback").
+3. **Fast removals file (ours).** Research found one administrator may remove
+   (NIST AC-2 approval is for creating accounts; Slack, Entra, Bitwarden,
+   Keybase). TUF has one threshold per file, so fast removals go in their own
+   file: signed by any one enroller, or by any of the person's own phones for
+   that person's phones only (MIMI room policy's "canRemoveOwnClient";
+   SPEC.md "marked lost by its owner from another device"). A phone is trusted
+   only if it is in the people file and not in the removals file. The next people
+   file drops it for good. Entries here can only take trust away.
+4. **Timestamp file: freshness, on the server.** The server holds only a
+   timestamp key (TUF: "the risk posed to clients by the compromise of this key
+   is minimal"), signing the current versions of the other files. It expires in
+   one day (PEP 458, PyPI's TUF: timestamp and snapshot "SHOULD each expire in
+   one day"); root and people files in one year (PEP 458: "one year, because
+   these metadata files are expected to change very rarely"), re-signed by
+   enrollers before then.
+5. **What phones do.** Fetch root versions in order, then timestamp, then the
+   other files, checking signatures, thresholds, versions and expiry (TUF
+   "Detailed client workflow"). With a current timestamp: trust exactly what the
+   files say. With an expired one (server down or withholding): keep the last
+   good files, show "list not checked since {time}" on every person, keep
+   messaging (TUF: the framework "must detect when a client is unable to update",
+   not stop it). A broken server can delay a removal by at most a day before
+   every phone shows that.
+6. **Into chats.** When the files drop a phone, any member's phone commits an MLS
+   Remove (RFC 9420 3.2); the server orders commits (D4, RFC 9750 5.2.1). Phones
+   reject outside proposals other than Remove, and accept an outside Remove only
+   for a phone the files no longer trust (ours).
+7. **Quiet for 30 days** (SPEC.md, Grey 2026-12-16): the server flags it to
+   enrollers, who remove it through the fast removals file. The server cannot
+   remove it alone.
+8. **New phone of a known person:** an enroller signs it into the people file,
+   as the approved F01 plan says. Unchanged.
+
+Limits, stated: TUF and MLS both say a server can always refuse delivery (TUF
+Goals note; RFC 9750 5.2). A threshold of stolen enroller keys is unrecoverable
+in-band (TUF: "safely recovering from it is nearly impossible").
