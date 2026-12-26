@@ -293,10 +293,28 @@ Still open: a deployment whose only enroller loses their only phone (start a new
 list, everyone re-invited, as Keybase re-invites a reset user); and a stolen
 key signing onto an old copy of the list (ENROLLER-SCREENS hole 3).
 
-## Grey's question: removal signatures
+## Removal signatures: answered by research, not by Grey (2026-12-25)
 
-In a group that needs two enroller signatures to add someone, should removing an
-ordinary clinician or their phone need one or two? One: a lost or misused phone
-goes fast, but one enroller, or a thief with one enroller's phone, can cut any
-clinician off, and getting back needs two signatures. Two: no one acts alone, but
-a removal waits for a second enroller. Removing an enroller always needs two (D7).
+Removing an ordinary clinician or phone takes **one enroller**, whatever the
+setting for adding. Every source read lets one authorised administrator remove
+access, and puts a second approver only on creating accounts or as an optional
+add-on:
+- NIST SP 800-53 Rev. 5 AC-2 asks for approvals only "for requests to create
+  accounts"; removal is a procedure with no approver count. PS-4: "Disable
+  system access within [Assignment: organization-defined time period]".
+- NIST AC-3(2) dual authorization is "Not part of any baseline" and does not name
+  account removal.
+- HIPAA 45 CFR 164.308(a)(3)(ii)(C): "Implement procedures for terminating access
+  to electronic protected health information"; no approver count, no deadline.
+- One admin removes: Slack ("Owners and admins can deactivate members' accounts"),
+  Microsoft Entra (User Administrator), Bitwarden (one confirmation), Keybase
+  teams (one admin-signed link).
+- Optional second approver: Intune multi admin approval (device wipe, retire,
+  delete; not user removal), Google Workspace multi-party approval (settings, not
+  suspending or deleting users).
+- TigerConnect: not readable (its help centre needs a login).
+Read via csf.tools (a mirror of NIST SP 800-53 Rev. 5.2.0), law.cornell.edu, and
+each vendor's help pages, 2026-12-25.
+
+The one exception stays: removing an enroller, or an enroller's phone, needs the
+higher setting (D7), so one enroller cannot strip the others.
