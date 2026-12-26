@@ -211,8 +211,13 @@ service (RFC 9750). Until then, no prototype.
    one signature to two, from some phones. Two enrollers signing at once both build
    on the same last entry. A stolen key can sign onto the list as it was before
    its removal.
-4. **Which server holds the list:** the ground main server, or the internet-facing
-   server of D11 an enroller in the capital can reach. Not checked.
+4. **Which server holds the list: the group's internet-facing Tremulator server.**
+   D2 gives the list to fhirant; D11 (amended 2026-12-08) says Tremulator needs the
+   internet, each group runs its own internet-facing server, and D4 has that server
+   order messages. So enroller sign-ins and the list go there, which an enroller in
+   the capital can reach. Where this proposal says "main server" about the
+   person's role and charting approval, it means the ground fhirant; for the list,
+   it means the internet-facing one.
 
 ## Grey's question: who is blocked at 2 a.m.
 
