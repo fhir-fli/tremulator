@@ -539,3 +539,12 @@ Nine rounds of fresh review, each finding holes in the last fix, two reviews
 contradicting each other on the central point. Not converging by this method.
 The holes cluster where D7's flexibility meets an untrusted server: one-signature
 groups, a changing set of enrollers, and newcomers who never meet an enroller.
+
+## Asked the TUF maintainers (2026-12-26)
+
+Grey approved ("Yes, do it"). Posted as Dokotela:
+https://github.com/theupdateframework/specification/issues/336 . It asks four
+questions: freshness of removals (the bins/bin-n pattern), threshold 1 and root
+key changes, two enrollers writing at once, and a newcomer held at an old root.
+Their open question issues from 2020-2022 (#139-#200) are still open, so a reply
+may be slow or may not come. The design waits on it; nothing is built on it.
