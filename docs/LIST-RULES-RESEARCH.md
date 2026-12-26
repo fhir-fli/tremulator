@@ -228,30 +228,43 @@ A fresh review showed the status-service design did not do what it claimed:
 
 What MLS itself says a server can always do: refuse or delay delivery, and show
 different members different views, detectable "only by out-of-band comparison"
-(RFC 9750 5.2); a refusal seen by everyone "other clients cannot generally
-detect". No design read prevents that. D7 promises something narrower and
+(RFC 9750 5.2); refusing to relay to and from one client, "other clients
+cannot generally detect". No design read prevents that. D7 promises something narrower and
 achievable: "a compromised server cannot invent a consultant."
 
 1. **Adds need enroller signatures, checked by phones** (D7). A server cannot
    add anyone. Phones reject every outside Add.
-2. **Removals: who may sign.** Each is checked by phones, never taken on the
-   server's word. All of these rules are ours; D7 covers adds and removing an
-   enroller, and RFC 9420 3.2 leaves who may remove to the application.
-   - **The owner removes their own phone** from another of their phones on the
-     list (SPEC.md: "marked lost by its owner from another device or by an
-     enroller"). No enroller is needed, so a lost phone goes at once (D22).
-   - **An enroller removes any phone or person** with one signature, even where
-     two are set for adding. Removing only takes access away; Grey's 2 a.m. rule
-     (D7: "A rule that blocks care at 2 a.m. is worse than the risk it removes")
-     argues against making it slower than adding. To confirm with Grey.
-   - **Removing someone as an enroller** needs the higher setting (D7). Removing
-     one phone of an enroller is a phone removal, not this: the enroller or any
-     enroller cuts off a stolen enroller phone at once.
-   - **A phone quiet for 30 days** is removed automatically (SPEC.md, Grey
-     2026-12-16). The server may propose it as an outside sender (RFC 9420
-     5.3.2: "the DS could also monitor the tree for expired credentials and issue
-     external Remove proposals"), and each phone checks the claim against its
-     own copy of the chat: when that phone last changed its key.
+2. **Removals: who may sign** (third revision after fresh review). Each is
+   checked by phones. All of these rules are ours unless a source is named; D7
+   covers adds and removing an enroller, and RFC 9420 3.2 leaves who may remove to
+   the application.
+   - **A person's first phone on the list is their main phone, and only it removes
+     their other phones**, with no enroller, so a lost second phone goes at once
+     (D22). Precedent: Signal, where linked devices are managed only from the
+     primary device (ROSTER-SURVEY.md). If the main phone is lost, an enroller
+     removes it. A thief holding the main phone can remove the owner's other
+     phones, as in Signal; the owner then asks an enroller, and every removal is
+     on the visible list.
+   - **An enroller removes an ordinary person or phone.** How many signatures is
+     Grey's question (below).
+   - **Removing an enroller, or any phone of an enroller, needs the higher
+     setting** (D7), except the enroller's own main phone removing their other
+     phone. Otherwise one enroller could remove the others' phones one by one and
+     take over, which D7 exists to stop ("Otherwise one enroller sets it to one and
+     adds themselves").
+   - **A phone quiet for 30 days.** SPEC.md: it "gets a fresh key from its stock
+     on the server, or is removed if none is valid". MLS records no time for a key
+     change, so phones cannot check quietness themselves, and checking against
+     their own arrival times would make phones disagree and split the chat. So
+     phones accept this removal on the server's word, as an outside Remove (RFC
+     9420 12.1.8: "an automated service might propose removing a member of a group
+     who has been inactive for a long time"). The fresh key is the same phone's own
+     signed key package, added back by a member in the same commit. What a broken
+     server gains: it can force anyone to be re-added, which is less than it can
+     already do by refusing delivery (RFC 9750 5.2). It still cannot add anyone.
+   - **No replay.** Each signed removal names the list entry it removes. A key
+     signed back in later gets a new entry, so an old removal no longer matches it.
+
 3. **What a removal names, and where its signature travels.** An MLS Remove
    names only a seat number, which differs from chat to chat (RFC 9420: `uint32
    removed`). So the signed removal names the phone's signing key, and travels in
@@ -265,9 +278,10 @@ achievable: "a compromised server cannot invent a consultant."
    trusted to break ties when two members send a Commit message at the same
    time", and clients "only apply the first valid Commit for an epoch".
 6. **A server that withholds a removal from everyone** cannot be caught by
-   comparing views, since everyone then agrees. What can catch it: the phone that
-   signed the removal watches for it to be committed in each chat, and says so if
-   it is not (ours). A lost phone plus a server withholding its removal is
+   comparing views, since everyone then agrees. A main phone removing its owner's
+   other phone is in the same chats and can see whether the removal was committed,
+   and says so if not (ours). An enroller is not in every chat and cannot; that
+   case rests on delivery, a limit of MLS (RFC 9750 5.2). A lost phone plus a server withholding its removal is
    outside what MLS can promise; THREAT-MODEL.md A7 ("anything sent after
    revocation") should say so.
 7. **A new person waits for an enroller** (the survey's work tools). **A known
@@ -278,3 +292,11 @@ achievable: "a compromised server cannot invent a consultant."
 Still open: a deployment whose only enroller loses their only phone (start a new
 list, everyone re-invited, as Keybase re-invites a reset user); and a stolen
 key signing onto an old copy of the list (ENROLLER-SCREENS hole 3).
+
+## Grey's question: removal signatures
+
+In a group that needs two enroller signatures to add someone, should removing an
+ordinary clinician or their phone need one or two? One: a lost or misused phone
+goes fast, but one enroller, or a thief with one enroller's phone, can cut any
+clinician off, and getting back needs two signatures. Two: no one acts alone, but
+a removal waits for a second enroller. Removing an enroller always needs two (D7).
