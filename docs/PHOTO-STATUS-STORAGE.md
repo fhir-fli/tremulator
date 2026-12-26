@@ -1,6 +1,6 @@
 # Where a photo's review status and permitted use are stored
 
-Status: PROPOSED 2026-12-26, revision 2 after fresh review. Not built. Asked by the Miami screens session, so that Scarab
+Status: PROPOSED 2026-12-26, revision 3 after two fresh reviews. Not built. Asked by the Miami screens session, so that Scarab
 notes and Tremulator's camera use one photo record (R4B Media; PHOTO-CONSENT-STORAGE.md).
 
 The rulings (PHOTO-CONSENT-STORAGE.md item 2; OE rulings of 2026-12-24) give each photo two
@@ -46,15 +46,18 @@ opened by the patient for teaching or research).
   Signature.type to ASTM E1762. The validator (4.3.0) warns that provenance-example-sig's
   AU and VERF are outside these. ASTM E1762 1.2.840.10065.1.12.1.6 "Validation Signature":
   "a signature validating a health information document for inclusion in the patient
-  record", its example a resident's entry signed by the attending; .5 "Verification" has
-  a countersigned verbal order. A co-sign of a trainee's photo is the .6 case.
+  record", its example a resident's entry signed by the attending; .5 "Verification
+  Signature": "a signature verifying the information contained in a document", its example
+  a countersigned verbal order. The photo is valid when taken (rulings), so the co-sign
+  does not admit it to the record: .5, not .6. .15 "Addendum" needs "a new amended
+  document"; a reversal changes nothing, so it does not fit either.
 - v3-ActReason: TRAIN sits under HOPERAT with HLEGAL and RECORDMGT, so permitting HOPERAT
   permits teaching. No code exists for publication.
 - IHE PCF volume 1 implicit policies: Policy-basic-normal permits "Treatment use, but does
   not authorize other access", which blocks legal, billing and audit; Policy-all-normal
   permits teaching. Neither is "care and legal only".
 
-## Proposal (revision 2)
+## Proposal (revision 3)
 
 The rulings set three levels of use (PHOTO-CONSENT-STORAGE item 2; OE rulings): care and
 legal only; restricted by the patient's objection (care and legal kept, all secondary use
@@ -62,52 +65,62 @@ blocked: the same set, recorded as the patient's wish); quarantined (decline plu
 objection: records, privacy and legal access, and audited emergency access only).
 
 Use, on the Media:
-1. **Every photo taken without the patient's consent:** meta.security v3-PurposeOfUse TREAT
-   (R4B: data may be tagged with "collection context using compartment or purposeOfUse")
-   and v3-ActCode NOREUSE ("no reuse beyond purpose of use"). R4B says data "would not
-   typically" carry refrain codes; we do, because no PCF default policy is "care and legal
-   only" and teaching sits under operations. Legal, billing, audit and patient access are
-   not reuse beyond care; the server's access rules allow them by purpose.
+Every label below carries DS4P sec-label-basis (required once more than one policy is in
+meta) and, where a Consent is behind it, sec-label-related-artifact pointing at it.
+1. **Every photo (with or without the patient's consent; consent covers care only):**
+   meta.security v3-PurposeOfUse for each permitted purpose (R4B: data may be tagged with
+   "collection context using compartment or purposeOfUse"): TREAT, HLEGAL, HPAYMT, PATRQT,
+   PATSFTY (incident and safeguarding review), PUBHLTH (mandatory reporting), HCOMPL
+   (audit) and RECORDMGT; plus v3-ActCode NOREUSE ("no reuse beyond purpose of use
+   initially authorized"), so those purposes and no others. TRAIN, HRESCH and the rest of
+   HOPERAT are left out. R4B says data "would not typically" carry refrain codes; we do,
+   because no PCF default policy is "care and legal only" and teaching sits under
+   operations. The list of purposes is ours, read from the rulings.
 2. **Patient objects (restricted):** a PCF Consent, provision.type deny, provision.data the
-   Media, with nested permit provisions for TREAT, HLEGAL, RECORDMGT, HPAYMT and PATRQT. On
-   the Media: meta.security PRS and v3-Confidentiality R (DS4P), each with
-   sec-label-related-artifact pointing at that Consent.
-3. **Quarantined:** the deny Consent's nested permits narrow to HLEGAL and RECORDMGT, plus
-   ETREAT for audited emergency access (BTG on the request, per R4B security labels).
-   Labels as 2.
+   Media, with nested permit provisions for the same purposes as 1. On the Media:
+   meta.security PRS and v3-Confidentiality R (DS4P).
+3. **Quarantined:** the deny Consent's nested permits narrow to HLEGAL, RECORDMGT, HCOMPL
+   (privacy officer; ours, nearest code) and BTG (audited emergency access; not ETREAT,
+   which also covers ERTREAT, emergency room treatment). Labels as 2.
 4. **Legal hold, or photo of suspected abuse by a guardian:** v3-Confidentiality V (DS4P's
-   two examples), no PRS, with sec-label-basis naming the policy. Proxy access to abuse
-   photos is blocked whether or not anyone objects; a guardian's objection does not
-   restrict the photo (rulings).
+   two examples), no PRS. Proxy access to abuse photos is blocked whether or not anyone
+   objects; a guardian's objection does not restrict the photo (rulings).
 5. **Sensitive image:** v3-Confidentiality R and the content's sensitivity code (SEX, SDV,
-   VIO), sec-label-classifier the clinician. Each label carries its own basis, so lifting a
-   quarantine removes only the labels whose related artifact is that Consent.
+   VIO), sec-label-classifier the clinician. Because each label has its own basis, lifting a
+   quarantine removes only the labels whose related artifact is that Consent. (Not yet
+   checked: whether two R codings differing only in extensions validate; else one R whose
+   basis lists both.)
 6. **Lifting:** the Consent becomes inactive; a Provenance on it records who, when and the
    reason (R4B Consent has no status reason).
 7. **Opened for teaching or research:** a PCF permit Consent with provision.purpose TRAIN or
-   HRESCH (publication has no code: ours, text) and provision.data the Media. Given by the
+   HRESCH, or our own system's code for publication (none exists; provision.purpose is a
+   Coding, so it cannot be text), and provision.data the Media. Given by the
    patient once able; for a minor, parental permission plus the child's agreement, asked
    again at adulthood (lift ruling 8). NOREUSE stays; the Consent is the exception.
 
 Review, around the Media:
 8. **Co-sign request:** a Task. focus the Media; for the patient; owner the attending;
    requester the photographer; restriction.period the due time; code ours ("Co-sign
-   clinical photo"). Status requested, then in-progress when opened.
+   clinical photo"). Status requested; received when the attending opens it; in-progress
+   only once they act on it.
 9. **Co-signed:** a Provenance: target the Media; activity v3-ParticipationType VRF; agent
    type provenance-participant-type verifier, who the attending; signature type
-   1.2.840.10065.1.12.1.6. The Task completes with businessStatus "co-signed" and output
+   1.2.840.10065.1.12.1.5. The Task completes with businessStatus "co-signed" and output
    pointing at it.
 10. **Declined on substance:** the Task completes with businessStatus "declined" and the
     reason in Task.output. Not rejected: R4B rejected means "decided not to execute it prior
     to performing any action".
-11. **Misrouted ("not my patient"):** the Task is rejected with statusReason "misrouted"; the
-    reviewer's new Task to the right attending is basedOn it. The right attending's co-sign
-    ends a decline the same way.
+11. **Misrouted ("not my patient"):** the Task, still received, is rejected with statusReason
+    "misrouted" (R4B: "prior to performing any action"). The reviewer sends a new Task to
+    the right attending, with Task.input (our type "rerouted from") pointing at the old one
+    (basedOn is for requests such as ServiceRequest). If the wrong supervisor raised a
+    substantive concern, it is recorded in the rejected Task's output and a review Task
+    (14) is opened as well (lift ruling 7). The right attending's co-sign ends a decline.
 12. **Covering attending, escalation to the chief:** Task.owner changes; history keeps each
     owner. **Supervisor unavailable:** the records lead cancels the Task with businessStatus
     "not co-signed, supervisor unavailable"; never a co-sign.
-13. **Attending reverses a decline:** a new Provenance (as 9) with signature type
-    1.2.840.10065.1.12.1.15 "Addendum"; the decline stays in the record.
+13. **Attending reverses a decline:** a new co-sign Provenance (as 9) whose reason says it
+    reverses the decline; the declined Task stays in the record.
 14. **Review of a decline:** a Task partOf the co-sign Task; owner the reviewer; businessStatus
     "under review", then "closed, appropriate" or "closed, concern upheld". A second approver
     or the privacy officer each sign it with their own Provenance (Task.owner holds one).
@@ -118,9 +131,10 @@ Review, around the Media:
 
 ## Open before building
 
-- Validate every resource with the HL7 validator at 4.3.0, against provenance-example-sig
+- Validate every resource (written as fixture files; the validator takes no piped input) with the HL7 validator at 4.3.0, against provenance-example-sig
   and PCF's ex-consent-basic-reject and ex-consent-intermediate-data (PCF 1.1.0 declares
   FHIR 4.0.1; check it validates on R4B).
+- Owner history in 12 relies on the server keeping versions (fhirant does: check).
 - The shape of the review's findings (lift ruling 10), and deletion after review.
 - A note's link to a Media labelled R or V shows no inline image; the note says an image
   exists.
