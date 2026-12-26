@@ -73,7 +73,7 @@ Everyone else sees: conversation-level status, not per-device approval. Verified
 
 Manual (older Proteus) verification: per-device fingerprint. "Wire gives every device a unique fingerprint. Compare them with %1$s and verify your conversation."; "Verify that this device fingerprint matches the fingerprint shown on %s's device."; own device: "To verify your own device, compare this key fingerprint with the same key fingerprint on another device."; status "Verified" / "Not Verified"; "DEVICE KEY FINGERPRINT".
 
-Every addition visible, with fingerprint: legal hold adds a recording device that everyone is told about: "All future messages will be recorded by the device with fingerprint:"; "Legal hold activated for %1$s."; "At least one person in this conversation is subject to legal hold." with "Send Anyway".
+Legal hold: the person under hold is asked to accept it and shown the recording device's fingerprint ("All future messages will be recorded by the device with fingerprint:", with "Enter your password to confirm.", "Accept" / "Not Now"); everyone else sees "Legal hold activated for %1$s." and "At least one person in this conversation is subject to legal hold." with "Send Anyway", with no fingerprint (corrected after fresh review: the fingerprint string belongs to the held person's dialog, strings.xml line 1753).
 
 Two-person approval: none found.
 
@@ -130,13 +130,13 @@ Sources (opened 2026-12-25):
 - https://bitwarden.com/help/log-in-with-device/
 - In-app words: Bitwarden web client source, https://github.com/bitwarden/clients/blob/main/apps/web/src/locales/en/messages.json (fetched raw 2026-12-25)
 
-New member (person vouching): lifecycle Invited > Accepted > Confirmed. "Accepted": "User has accepted the invitation to join the organization and is awaiting confirmation by an administrator." Admin: Members > select Accepted > "Confirm selected" (source: "Confirm user" / "Confirm members"). Dialog shows the member's fingerprint phrase: "To ensure the integrity of your encryption keys, please verify the user's fingerprint phrase before continuing."; compare with what the member sees in Settings > My account; "If they match, select Submit." How: "coordinate with the Bitwarden user with a secondary form of communication, like phone or messaging." Opt-out: "Never prompt to verify fingerprint phrases for invited users (not recommended)". Invite links: "Require admin confirmation" (hint: "An admin must manually approve new members before they're added to the organization vault."); off means "Members are confirmed automatically". Why: the phrase is "used to confirm a Bitwarden user's identity during encryption-related processes". Confirming is the step where the organisation key is encrypted to the member's public key.
+New member (person vouching): lifecycle Invited > Accepted > Confirmed. "Accepted": "User has accepted the invitation to join the organization and is awaiting confirmation by an administrator." Admin: Members > select Accepted > "Confirm selected" (source: "Confirm user" / "Confirm members"). Dialog shows the member's fingerprint phrase: "To ensure the integrity of your encryption keys, please verify the user's fingerprint phrase before continuing."; compare with what the member sees in Settings > My account; "If they match, select Submit." How: "coordinate with the Bitwarden user with a secondary form of communication, like phone or messaging." Opt-out: "Never prompt to verify fingerprint phrases for invited users (not recommended)". Invite links: "Require admin confirmation" (hint: "An admin must manually approve new members before they're added to the organization vault."); off means "(an automatic-confirm policy exists; see below; the words "Members are confirmed automatically" were not found in the source and are withdrawn)". Why: the phrase is "used to confirm a Bitwarden user's identity during encryption-related processes". Confirming is the step where the organisation key is encrypted to the member's public key.
 
 New device, approved by the same person from a trusted device: new device shows "Device approval required" and "Approve from your other device"; approving device sees "You have a pending login request from another device." / "Review login request"; "Make sure the Fingerprint phrase matches the one below before approving."; buttons "Confirm access" (help page) and "Deny login"/"Deny access" (source). Requests "expire after 15 minutes". Requesting device: "You will be notified once the request is approved".
 
 New device, approved by an admin ("Request admin approval"): who: "Organization admins and owners, or a custom user with the Manage account recovery permission". Page "Device approvals": "Approve login requests below to allow the requesting member to finish logging in. Unapproved requests expire after 1 week. Verify the member's information before approving." Fingerprint shown on the member's device and in the admin's member column; comparison optional. Buttons "Approve request", "Deny request", "Approve all requests", "Deny all requests". After approval: "The user must take action by logging in to the new device within 12 hours, or the approval will expire." Mechanism: approving client encrypts "the user's account encryption key using the auth-request public key". Policy text: "New devices will need to be approved by an existing trusted device or by an administrator."
 
-What other members see: nothing per addition (no member-facing notice found). Key change: no notice to others found.
+What other members see: nothing per addition (no member-facing notice found). Key change: no notice to others found. The organisation's event log keeps a record: "Confirmed user $ID$.", "Approved device for $ID$.", "Requested device approval." (messages.json). A policy can confirm new members automatically: "New users invited to the organization vault will be automatically confirmed when an admin's device is unlocked." (messages.json).
 Two-person approval: none. Bulk approve exists ("Approve all requests").
 
 ## 1Password: confirm a new member; link a new device (Unlock with SSO); Device Trust approvals
@@ -210,25 +210,46 @@ Source: Signal Android, https://github.com/signalapp/Signal-Android/blob/main/ap
 - Verification record in chat: "You marked your safety number with %s verified" (and "... from another device"; "... unverified").
 - Contacts are NOT told when someone links a device (linked devices share the account identity key; no contact-facing string found).
 
+## Wire: comparing key fingerprints (help page)
+Source: https://support.wire.com/hc/en-us/articles/207692235 (pasted by Grey 2026-12-25; the page refuses automated readers)
+- "You can verify your conversations by comparing your contact's key fingerprints as shown on your device with those shown on their device."
+- Steps: contact's profile > "Devices" > pick "the device name and ID" > "Verify with your contact that the key fingerprint listed on your device matches the key fingerprint shown on theirs" > "Verified".
+- "If your contact uses Wire on more than one device, each key fingerprint should be compared and verified. If you use Wire on additional devices, you will need to verify them as well to have a verified conversation."
+- "Once all your and your contact's devices are verified, the conversation is marked verified".
+
+## Wire: ID Shield (help page)
+Source: https://support.wire.com/hc/en-us/articles/9211300150685-ID-Shield (pasted by Grey 2026-12-25)
+- "ID Shield uses end-to-end identity ... The device verification takes place automatically using a certificate and replaces the previous manual process by comparing key fingerprints."
+- "ID Shield is based on the usage of Messaging Layer Security (MLS)".
+- "When your team uses ID Shield automatic device authentication ensures that you know you are communicating with people using authenticated devices. You will get a certificate on all your devices."
+- What the person does: "Enter your identity provider's credentials to automatically get a verification certificate for this device." No human approver.
+
+## Bank dual authorisation: Lloyds Bank and Bank of Scotland (help pages)
+Sources: https://www.lloydsbank.com/business/banking-online/online-payment-control-service.html and https://business.bankofscotland.co.uk/help/online-banking/online-payment-control.html (both pasted by Grey 2026-12-25; same wording)
+- "Online payment controls allow you to manage who can make and approve payments ... You need to be a Full Access User to set up or amend online payment controls."
+- "Set payment limits for each user, above which they will require a second user to approve; or Require all payments to have 2 or 3 users approve the payment."
+- "View Only Users cannot create or approve payments. The ability to approve a payment created by another user can only be done in the web version ... and not in the app."
+- The expandable sections (individual limits, two and three authorised users) did not come through in the paste.
+
 ## Summary: where most agree, where they split
 
 | Question | Most agree | Split / exceptions |
 |---|---|---|
 | Who vouches for a NEW DEVICE | The same person, from a device of theirs already trusted (WhatsApp, Signal, Element, Keybase, Apple, Google, Bitwarden, 1Password) | Org-issued: Wire E2EI (identity-provider sign-in, backend certificate, no human tap); Bitwarden and 1Password Device Trust also allow an admin to approve |
-| Who vouches for a NEW PERSON | An org admin role (Bitwarden "Confirm user", 1Password Provision Managers, Keybase team admins, Slack invite approvals, TigerConnect Add User) | Consumer messengers: nobody; each person checks each contact themselves (Signal, WhatsApp, Element, Apple) |
+| Who vouches for a NEW PERSON | An org admin role (Bitwarden "Confirm user", or automatically by policy when an admin's device is unlocked; 1Password Provision Managers, Keybase team admins, Slack invite approvals, TigerConnect Add User) | Consumer messengers: nobody; each person checks each contact themselves (Signal, WhatsApp, Element, Apple) |
 | How the two devices are tied together | QR scan from the trusted device, or a short code typed/compared (WhatsApp, Signal, Element, Keybase, 1Password, Apple six-digit code) | Google: tap + optional number match; Wire E2EI: none; Bitwarden admin path: none (fingerprint optional) |
-| What the approver is shown | Device name/type plus a check value (emoji, number, words, fingerprint phrase, QR); some add place: IP (Element), map (Apple), location and time (Google) | No product shows the person's photo; Bitwarden shows the member's fingerprint phrase; Keybase shows only device name |
+| What the approver is shown | Device name/type plus a check value (emoji, number, words, fingerprint phrase, QR); some add place: IP (Element), map (Apple), location and time (Google) | A photo of the person is not mentioned on the Keybase, Apple and 1Password pages read; the other apps were read from string files, which cannot show a photo, so for them the photo question is untested; Bitwarden shows the member's fingerprint phrase; Keybase shows device name and type, the secret words or QR |
 | Approver's buttons | Two-way: confirm vs refuse ("They match"/"They don't match"; "Yes, it was me"; "Link device"/"Don't link"; "Approve request"/"Deny request"; "Confirm"/"Reject"; "Approve and deploy"/"Reject") | 1Password and Keybase approve by action ("Transfer key", "authorize") with no named refuse button on the pages read |
-| Advice on how to compare | In person or another trusted channel (Signal, Element "do this in person or use a trusted way to communicate", Apple "in person, via FaceTime", Bitwarden "phone or messaging", 1Password "secure channels ... Slack is not good enough") | Wire E2EI and Google: no comparison |
+| Advice on how to compare | In person or another trusted channel (Signal, Element "do this in person or use a trusted way to communicate", Apple "in person, via FaceTime", Bitwarden "phone or messaging", 1Password "secure channels ... Slack is not good enough") | Wire E2EI: no comparison; Google: an optional number match only |
 | Waiting screen for the newcomer | Shows which trusted device to go to and a code/QR; can retry or use a recovery key; Bitwarden: "You will be notified once the request is approved" | Expiry differs: Bitwarden 15 min (own device) / 1 week (admin) then 12 h to use; AWS 24 h; GitHub none stated |
 | Owner told of own new device | Yes (Signal "You linked a new device", Element "New login. Was this you?", Wire "Your account was used on", Apple sign-in notice) | |
-| Other members told of a new device | Mostly NO when the owner signed it (Signal, Element, Apple, Keybase in-app) | Wire: whole conversation drops to "no longer verified ... started using a new device"; Keybase: public sigchain anyone can audit; Wire legal hold names the recording device's fingerprint to all |
-| Key change (reinstall, reset) | Announced in the chat to every contact (Signal, WhatsApp, Element, Apple, Keybase "reset their account since you last followed them") | Blocks sending only if the viewer had verified (Signal, Element); Wire asks "Do you still want to send the message?"; Keybase teams: admin must re-invite |
-| Removal / revocation | Owner or admin removes; others stop encrypting (Keybase "revoke" link; Wire revoked certificate "All other devices won't trust") | Signal/WhatsApp: only the owner's primary device unlinks |
-| Two-person approval | Not in any messenger or password manager read | Exists in admin/finance tools: GitHub (N reviews, no self-approval, stale approval voided), Google Workspace multi-party approval, AWS M-of-N (min 2 of 3, 24 h, non-response = reject, team changes need team approval), Citi maker-checker (mandatory for user/entitlement changes, separate logins, independent device) |
+| Other members told of a new device | Mostly NO when the owner signed it (Signal, Element, Apple; Keybase: no new-device message among its chat system messages, from a look at the source tree, not a full search) | Wire: whole conversation drops to "no longer verified ... started using a new device"; Keybase: public sigchain anyone can audit; Wire legal hold: everyone told a person is under legal hold, without a fingerprint |
+| Key change (reinstall, reset) | Announced in the chat to every contact (Signal, WhatsApp, Element, Keybase; Apple only to users who turned on Contact Key Verification; "reset their account since you last followed them") | Blocks sending only if the viewer had verified (Signal, Element); Wire asks "Do you still want to send the message?"; Keybase teams: admin must re-invite |
+| Removal / revocation | Owner or admin removes; others stop encrypting (Keybase "revoke" link; Wire revoked certificate "All other devices won't trust") | Signal: relink only from the primary device, and linked devices unlink after 45 days idle; WhatsApp: unlinking not covered by the pages read |
+| Two-person approval | Not in any messenger or password manager read | Exists in admin/finance tools: Lloyds and Bank of Scotland (limits per user above which a second approves, or 2 or 3 approvers for all; set only by a Full Access User; approve on the web, not in the app); GitHub (N reviews, no self-approval, stale approval voided), Google Workspace multi-party approval, AWS M-of-N (min 2 of 3, 24 h, non-response = reject, team changes need team approval), Citi maker-checker (mandatory for user/entitlement changes, separate logins, independent device) |
 
 ## Could not find
-- Wire: official text on a team admin adding a member (support.wire.com refused); whether E2EI enrolment needs any human approval beyond identity-provider sign-in.
+- Wire: official text on a team admin adding a member. E2EI needs no human approval beyond identity-provider sign-in (ID Shield page, pasted).
 - Apple: wording of the refuse button on the sign-in notice; exact alert text when a contact's verification code changes.
 - Google: wording of the allow button on "Trying to sign in?".
 - 1Password: what confirming a member does to keys (not stated on the pages read).
@@ -239,9 +260,9 @@ Source: Signal Android, https://github.com/signalapp/Signal-Android/blob/main/ap
 - Bank dual authorisation help from Lloyds and Bank of Scotland (error pages, see below); Barclays page gives no buttons or expiry.
 
 ## Pages to paste
-- https://support.wire.com/hc/en-us/articles/207692235 (403 Forbidden; Wire device verification help)
-- https://support.wire.com/hc/en-us/articles/9211300150685-ID-Shield (same site refuses; not tried)
 - https://cashflow360.bill.com/hc/en-us/articles/360004103931 (403 Forbidden; Chase payment dual control)
-- https://www.lloydsbank.com/business/banking-online/online-payment-control-service.html (served an error page)
 - https://www.lloydsbank.com/business/banking-online/payment-control-examples.html (served an error page)
-- https://business.bankofscotland.co.uk/help/online-banking/online-payment-control.html (served "Error: 1007")
+
+## Fresh review, 2026-12-25
+
+Quotes from downloaded source (Element, Wire, Signal, Bitwarden, Keybase, Citi, TigerConnect) all found, but for one, withdrawn above. Corrected: Wire legal hold, Signal and WhatsApp removal, Apple key-change scope, Keybase approver view, Google comparison, Bitwarden automatic confirm and event log. Added from Grey's pastes: Wire fingerprints, Wire ID Shield, Lloyds and Bank of Scotland. Still open: the other help-page quotes have not had a second reader; the photo question is untested for apps read from string files; Teams for healthcare and TigerConnect "none found" rest on thin reads (TigerConnect: a 2020 staging PDF); no search yet for multi-admin approval in Microsoft products (Intune is said to have one, unverified). 18 sections of products now.
