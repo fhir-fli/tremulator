@@ -231,6 +231,13 @@ Sources: https://www.lloydsbank.com/business/banking-online/online-payment-contr
 - "View Only Users cannot create or approve payments. The ability to approve a payment created by another user can only be done in the web version ... and not in the app."
 - The expandable sections (individual limits, two and three authorised users) did not come through in the paste.
 
+## Two-person approval: Microsoft Intune multi admin approval
+Source: https://learn.microsoft.com/en-us/mem/intune/fundamentals/multi-admin-approval (read by a second reader 2026-12-25)
+- "use Microsoft Intune multi admin approval *access policies* to require that a second administrative account approves a change before the change is applied."
+- Covers: app deployments, compliance and configuration policies, device actions (wipe, retire, delete), role-based access control (role, permission, group changes), Windows scripts, device categories.
+- One other admin approves; an admin cannot approve their own request. Approvers are direct members of a security group assigned to an Intune role.
+- Approver: "Received requests" > "Business justification" > review pane with "Approver notes"; buttons "Approve request" / "Reject request". The requester then selects "Complete". Unprocessed requests expire after 3 days. Intune sends no notification of new requests.
+
 ## Summary: where most agree, where they split
 
 | Question | Most agree | Split / exceptions |
@@ -246,7 +253,7 @@ Sources: https://www.lloydsbank.com/business/banking-online/online-payment-contr
 | Other members told of a new device | Mostly NO when the owner signed it (Signal, Element, Apple; Keybase: no new-device message among its chat system messages, from a look at the source tree, not a full search) | Wire: whole conversation drops to "no longer verified ... started using a new device"; Keybase: public sigchain anyone can audit; Wire legal hold: everyone told a person is under legal hold, without a fingerprint |
 | Key change (reinstall, reset) | Announced in the chat to every contact (Signal, WhatsApp, Element, Keybase; Apple only to users who turned on Contact Key Verification; "reset their account since you last followed them") | Blocks sending only if the viewer had verified (Signal, Element); Wire asks "Do you still want to send the message?"; Keybase teams: admin must re-invite |
 | Removal / revocation | Owner or admin removes; others stop encrypting (Keybase "revoke" link; Wire revoked certificate "All other devices won't trust") | Signal: relink only from the primary device, and linked devices unlink after 45 days idle; WhatsApp: unlinking not covered by the pages read |
-| Two-person approval | Not in any messenger or password manager read | Exists in admin/finance tools: Lloyds and Bank of Scotland (limits per user above which a second approves, or 2 or 3 approvers for all; set only by a Full Access User; approve on the web, not in the app); GitHub (N reviews, no self-approval, stale approval voided), Google Workspace multi-party approval, AWS M-of-N (min 2 of 3, 24 h, non-response = reject, team changes need team approval), Citi maker-checker (mandatory for user/entitlement changes, separate logins, independent device) |
+| Two-person approval | Not in any messenger or password manager read | Exists in admin/finance tools: Microsoft Intune (a second admin approves role changes and device wipes; no self-approval; expires in 3 days); Lloyds and Bank of Scotland (limits per user above which a second approves, or 2 or 3 approvers for all; set only by a Full Access User; approve on the web, not in the app); GitHub (N reviews, no self-approval, stale approval voided), Google Workspace multi-party approval, AWS M-of-N (min 2 of 3, 24 h, non-response = reject, team changes need team approval), Citi maker-checker (mandatory for user/entitlement changes, separate logins, independent device) |
 
 ## Could not find
 - Wire: official text on a team admin adding a member. E2EI needs no human approval beyond identity-provider sign-in (ID Shield page, pasted).
@@ -265,4 +272,10 @@ Sources: https://www.lloydsbank.com/business/banking-online/online-payment-contr
 
 ## Fresh review, 2026-12-25
 
-Quotes from downloaded source (Element, Wire, Signal, Bitwarden, Keybase, Citi, TigerConnect) all found, but for one, withdrawn above. Corrected: Wire legal hold, Signal and WhatsApp removal, Apple key-change scope, Keybase approver view, Google comparison, Bitwarden automatic confirm and event log. Added from Grey's pastes: Wire fingerprints, Wire ID Shield, Lloyds and Bank of Scotland. Still open: the other help-page quotes have not had a second reader; the photo question is untested for apps read from string files; Teams for healthcare and TigerConnect "none found" rest on thin reads (TigerConnect: a 2020 staging PDF); no search yet for multi-admin approval in Microsoft products (Intune is said to have one, unverified). 18 sections of products now.
+Quotes from downloaded source (Element, Wire, Signal, Bitwarden, Keybase, Citi, TigerConnect) all found, but for one, withdrawn above. Corrected: Wire legal hold, Signal and WhatsApp removal, Apple key-change scope, Keybase approver view, Google comparison, Bitwarden automatic confirm and event log. Added from Grey's pastes: Wire fingerprints, Wire ID Shield, Lloyds and Bank of Scotland. Still open: the other help-page quotes have not had a second reader; the photo question is untested for apps read from string files; Teams for healthcare and TigerConnect "none found" rest on thin reads (TigerConnect: a 2020 staging PDF); Microsoft Intune multi admin approval since added. 18 sections of products now.
+
+## Second reader, live pages, 2026-12-25
+
+Found as quoted: Apple "in person, via FaceTime" (118246); Google prompt shows "device, location, and time" (7026266), with "No, don't allow" (no allow-button wording on the page); Bitwarden "Confirm selected" and the fingerprint phrase, admin buttons "Approve request" / "Deny request", approval used "within 12 hours", unapproved requests expire "after 1 week"; AWS "Sessions expire 24 hours after the initial request" and "Expired sessions and non-responses from approvers count as rejections"; Google Workspace "a second administrator must approve changes to sensitive settings" (2-Step Verification, account recovery, role assignment and more).
+Wording from app source, not help pages: Element "To be secure, do this in person or use a trusted way to communicate." (en_EN.json); Bitwarden "You will be notified once the request is approved" and "15 minutes" (messages.json).
+Not checked: 1Password confirm-member page (the cited address is gone, 404), so its wording, "Slack is not good enough" included, has no second reader; Apple's code-changed alert text (on 118247, not read); TigerConnect's community portal (support.tigerconnect.com/s/, not read); its public support pages show no approval of users or devices.
