@@ -68,9 +68,11 @@ class MailboxError implements Exception {
 }
 
 /// The token source would not give a token: the person signed out, or the
-/// main server refused them. [cause] is what the source threw. Not an
-/// outage: retrying will not help until someone signs in again (Scarab
-/// stops the client at sign-out and lock, F01 plan step 4).
+/// main server refused them (waiting, refused, deactivated, the phone
+/// unknown). [cause] is what the source threw. Not an outage: a timeout or
+/// a dead link on the way to the token is a plain [MailboxError]. Retrying
+/// will not help until the person is let in again, so tremulator_client
+/// stops retrying on it.
 class MailboxSignInError extends MailboxError {
   /// Wraps what the token source threw.
   MailboxSignInError(this.cause) : super('sign-in refused: $cause');

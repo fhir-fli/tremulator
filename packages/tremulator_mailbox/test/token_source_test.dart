@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
-
 import 'package:tremulator_test_server/tremulator_test_server.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 const _password = 'a-long-enough-password-123';
 
@@ -112,4 +114,50 @@ void main() {
       await w.close();
     },
   );
+
+  test(
+    'a dead link on the way to the token is an outage, not a refusal',
+    () async {
+      for (final failure in <Future<String?> Function()>[
+        () => Completer<String?>().future, // never answers: the time limit
+        () async => throw http.ClientException('connection refused'),
+      ]) {
+        final m = Mailbox(
+          base: server.base,
+          tokens: ({required fresh}) => failure(),
+          requestTimeout: const Duration(milliseconds: 300),
+        );
+        addTearDown(m.close);
+        await expectLater(
+          m.register(deviceName: 'x', publicKey: Uint8List(1)),
+          throwsA(
+            isA<MailboxError>().having(
+              (e) => e is MailboxSignInError,
+              'a sign-in refusal',
+              isFalse,
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('the wake-up socket is opened with the connector handed in', () async {
+    final token = await good();
+    final seen = <Map<String, String>>[];
+    final m = Mailbox(
+      base: server.base,
+      tokens: ({required fresh}) async => token,
+      connectSocket: (u, h) {
+        seen.add(h);
+        return WebSocketChannel.connect(u);
+      },
+    );
+    addTearDown(m.close);
+    await m.register(deviceName: 'phone', publicKey: Uint8List(32));
+    // The server wants the token, which this connector drops: the bind
+    // fails, and only the connector handed in can have been used.
+    await expectLater(m.wakeups(), throwsA(anything));
+    expect(seen.single['Authorization'], 'Bearer $token');
+  });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -34,6 +35,7 @@ class Mailbox {
     String? token,
     TokenSource? tokens,
     http.Client? client,
+    this.connectSocket,
     this.requestTimeout = const Duration(seconds: 30),
   }) : assert(token == null || tokens == null, 'give token or tokens'),
        _fixed = token,
@@ -50,6 +52,11 @@ class Mailbox {
 
   final String? _fixed;
   final TokenSource? _tokens;
+
+  /// Opens the wake-up websocket; null uses the platform's trust store. A
+  /// phone talking to a main server known by its pinned certificate passes
+  /// one built on the pinned client, as it passes [client] for HTTP.
+  final SocketConnector? connectSocket;
   final http.Client _client;
   String? _device;
 
@@ -74,6 +81,11 @@ class Mailbox {
     } else {
       try {
         t = await source(fresh: fresh).timeout(requestTimeout);
+      } on TimeoutException catch (e) {
+        throw MailboxError('token request failed: $e');
+      } on http.ClientException catch (e) {
+        // A dead link on the way to the token, not a refusal.
+        throw MailboxError('token request failed: $e');
       } catch (e) {
         throw MailboxSignInError(e);
       }
@@ -395,6 +407,7 @@ class Mailbox {
       socket: socket,
       subscriptionId: id,
       headers: await _auth(fresh: false),
+      connect: connectSocket,
     );
   }
 

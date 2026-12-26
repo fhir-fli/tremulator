@@ -231,6 +231,27 @@ class Client {
   Timer? _retry;
   bool _closed = false;
 
+  /// Set once the token source refused (signed out, refused, deactivated at
+  /// the main server): no more retries, since none can succeed until the
+  /// person is let in again. Reported once as `sign-in-refused`.
+  bool _refused = false;
+
+  /// True, and retries stopped, when [e] is a sign-in refusal.
+  bool _stopIfRefused(Object e) {
+    if (e is! MailboxSignInError) {
+      return false;
+    }
+    if (!_refused) {
+      _refused = true;
+      _retry?.cancel();
+      _retry = null;
+      _tickRetry?.cancel();
+      _tickRetry = null;
+      report({'event': 'sign-in-refused', 'error': e.message});
+    }
+    return true;
+  }
+
   /// Opens the keys, registers the Device and tops the key package stock up
   /// to [stock].
   static Future<Client> start({
@@ -552,7 +573,7 @@ class Client {
               .map((e) => e.key)
               .firstOrNull;
       if (k == null) {
-        if (failed.isNotEmpty && !_closed) {
+        if (failed.isNotEmpty && !_closed && !_refused) {
           _tickRetry ??= Timer(collectRetry, () {
             _tickRetry = null;
             unawaited(flushTicks());
@@ -621,6 +642,10 @@ class Client {
         }
       } on Object catch (e) {
         _tickKeyFailures.remove(k);
+        if (_stopIfRefused(e)) {
+          failed.add(k);
+          continue;
+        }
         // A dead link (MailboxError), or an answer that was not what a
         // server sends (a captive portal's page: FormatException). Kept,
         // and tried again for as long as it lasts: an outage has no end we
@@ -880,12 +905,18 @@ class Client {
   }
 
   void _collectOrRetry() {
+    if (_refused) {
+      return;
+    }
     unawaited(
       collect().then<void>(
         (_) {},
         onError: (Object e) {
+          if (_stopIfRefused(e)) {
+            return;
+          }
           report({'event': 'collect-failed', 'error': '$e'});
-          if (!_closed) {
+          if (!_closed && !_refused) {
             _retry ??= Timer(collectRetry, () {
               _retry = null;
               _collectOrRetry();
