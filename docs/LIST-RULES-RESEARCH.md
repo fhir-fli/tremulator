@@ -272,3 +272,71 @@ each vendor's help pages, 2026-12-25.
 
 The one exception stays: removing an enroller, or an enroller's phone, needs the
 higher setting (D7), so one enroller cannot strip the others.
+
+## The published design to copy: The Update Framework (TUF), read 2026-12-25
+
+Source: TUF specification, https://raw.githubusercontent.com/theupdateframework/specification/master/tuf-spec.md
+(fetched with curl, read in full for the sections cited). TUF signs lists of
+trusted files; the same machinery fits a list of trusted people and phones.
+Mapping it to us is ours and is marked "for us".
+
+What TUF protects against (Goals): "Rollback attacks", "Indefinite freeze
+attacks" ("An attacker cannot respond to client requests with the same, outdated
+metadata without the client being aware of the problem"), "Mix-and-match
+attacks", and "Vulnerability to key compromises" ("An attacker, who is able to
+compromise a single key or less than a given threshold of keys, cannot compromise
+clients"). It says plainly what it cannot stop: "an attacker positioned to
+intercept and modify a client's communication can always perform a denial of
+service. Nevertheless, the framework must detect when a client is unable to
+update." Same limit as RFC 9750 5.2.
+
+Roles: "All roles can use one or more keys and require a threshold of signatures
+of the role's keys in order to trust a given metadata file."
+- **Root** "delegates trust to specific keys trusted for all other top-level
+  roles". For us: the enrollers' keys and the D7 setting.
+- **Changing root**: version N+1 "MUST have been signed by: (1) a THRESHOLD of
+  keys specified in the trusted root metadata file (version N), and (2) a
+  THRESHOLD of keys specified in the new root metadata file". For us: this is
+  D7's "changing the threshold requires the higher threshold, and so does
+  removing an enroller", in a tested form. A phone that missed several changes
+  walks them one by one ("incrementally downloading all intermediate root
+  metadata files").
+- **Targets** says which files are trusted, and "can delegate full or partial
+  trust to other roles"; "Any delegation can be revoked at any time: the
+  delegating role needs only to sign new metadata that no longer contains that
+  delegation." For us: the list of people and phones, signed by enrollers. A
+  removal is a new signed version without that phone; no separate removal
+  message, no replay (each version has a number). Partial delegation ("paths")
+  could let a person's own key sign their own phones, as Keybase does, inside
+  limits the enrollers set.
+- **Timestamp**: "an automated process periodically signs a timestamped statement
+  containing the hash of the snapshot file. Even though this timestamp key must
+  be kept online, the risk posed to clients by the compromise of this key is
+  minimal." Every file has an expiry; "Clients MUST NOT trust an expired file."
+  For us: the server holds only the timestamp key. It can delay a removal only
+  until the timestamp expires, then phones know they are stale. It cannot add
+  anyone.
+- **Rollback**: version numbers checked against the last trusted version.
+
+Losing keys, from TUF: "If less than a threshold of Root keys are compromised,
+the repository should revoke trust on the compromised keys" by a normal root
+rotation; "If a threshold of root keys is compromised, the Root keys should be
+updated out-of-band, however, the threshold should be chosen so that this is
+extremely unlikely." And on a single key: "it is possible to use the framework
+with a single key ... This is considered to be insecure".
+For us, derived:
+- A stolen enroller phone is one root key; the others rotate it out with a new
+  root version, provided enough keys remain to meet the threshold. So the number
+  of enroller keys must exceed the threshold: with two signatures set, three or
+  more enroller keys (enrollers, or an enroller's several phones). With two keys
+  and two signatures, one lost phone freezes the list, the dead end the last
+  revision hit.
+- With one signature set (D7 allows it), one stolen enroller phone can sign a new
+  root on its own: TUF calls a single key "insecure". That is the cost of setting
+  one, and the set-up screen should say so.
+
+What TUF leaves to us: expiry lengths (its examples use a fixed far date, not a
+recommendation), and where root keys live (it says offline; ours are enroller
+phones, which are online).
+
+Next: rewrite the design on TUF's roles, then a fresh review, then the screens.
