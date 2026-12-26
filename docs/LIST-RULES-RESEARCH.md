@@ -224,37 +224,57 @@ A fresh review showed the status-service design did not do what it claimed:
   client MUST refuse the connection". The RFC 9420 "not authorized ... invalid"
   sentence belongs to the new-member paragraph.
 
-## Revised design (proposed 2026-12-25)
+## Revised design (proposed 2026-12-25, second revision after fresh review)
 
 What MLS itself says a server can always do: refuse or delay delivery, and show
 different members different views, detectable "only by out-of-band comparison"
-(RFC 9750 5.2). No design read prevents that. D7 promises something narrower and
+(RFC 9750 5.2); a refusal seen by everyone "other clients cannot generally
+detect". No design read prevents that. D7 promises something narrower and
 achievable: "a compromised server cannot invent a consultant."
 
-1. **Adds and removals are both signed by enrollers, and phones check both.**
-   A phone adds a person or phone only with enough enroller signatures (D7), and
-   commits a Remove only on a removal signed by enough enrollers (removing an
-   enroller needs the higher setting, D7). A server cannot add or remove anyone.
-   The server, as an MLS external sender, may deliver a Remove proposal (RFC 9420
-   12.1.8: an outside sender may propose "add", "remove", "psk", "reinit",
-   "group_context_extensions"); phones accept it only with the enroller-signed
-   removal attached, and never an external Add. That restriction is ours.
-2. **One order, chosen by the server.** D4 already makes the internet-facing
+1. **Adds need enroller signatures, checked by phones** (D7). A server cannot
+   add anyone. Phones reject every outside Add.
+2. **Removals: who may sign.** Each is checked by phones, never taken on the
+   server's word. All of these rules are ours; D7 covers adds and removing an
+   enroller, and RFC 9420 3.2 leaves who may remove to the application.
+   - **The owner removes their own phone** from another of their phones on the
+     list (SPEC.md: "marked lost by its owner from another device or by an
+     enroller"). No enroller is needed, so a lost phone goes at once (D22).
+   - **An enroller removes any phone or person** with one signature, even where
+     two are set for adding. Removing only takes access away; Grey's 2 a.m. rule
+     (D7: "A rule that blocks care at 2 a.m. is worse than the risk it removes")
+     argues against making it slower than adding. To confirm with Grey.
+   - **Removing someone as an enroller** needs the higher setting (D7). Removing
+     one phone of an enroller is a phone removal, not this: the enroller or any
+     enroller cuts off a stolen enroller phone at once.
+   - **A phone quiet for 30 days** is removed automatically (SPEC.md, Grey
+     2026-12-16). The server may propose it as an outside sender (RFC 9420
+     5.3.2: "the DS could also monitor the tree for expired credentials and issue
+     external Remove proposals"), and each phone checks the claim against its
+     own copy of the chat: when that phone last changed its key.
+3. **What a removal names, and where its signature travels.** An MLS Remove
+   names only a seat number, which differs from chat to chat (RFC 9420: `uint32
+   removed`). So the signed removal names the phone's signing key, and travels in
+   the message's `authenticated_data` ("It is up to the application to decide
+   what authenticated_data to..."). Phones check it there.
+4. **Outside proposals.** RFC 9420 12.1.8 lets an outside sender propose "add",
+   "remove", "psk", "reinit" and "group_context_extensions". Phones accept only
+   Remove, and only as in point 2; the other four are rejected (ours).
+5. **One order, chosen by the server.** D4 already makes the internet-facing
    server the one that orders messages. RFC 9750 5.2.1: "The Delivery Service is
    trusted to break ties when two members send a Commit message at the same
    time", and clients "only apply the first valid Commit for an epoch".
-3. **A lost phone, normal case (server honest): removed at once** (D22). The
-   enroller signs the removal; the first member online commits it; the removed
-   phone gets no keys from the next epoch (RFC 9420 3.2: "The Commit message
-   provides new entropy to all members of the group except the removed member").
-4. **A server that holds back a removal** is the delivery attack RFC 9750 5.2
-   says cannot be prevented, only detected by comparing views out of band. Stated
-   as a limit, not hidden. No status service: it did not change this.
-   THREAT-MODEL.md A7 promises a lost phone cannot read "anything sent after
-   revocation". That holds while the server delivers the removal; a lost phone
-   together with a server that withholds it is outside what MLS can promise, and
-   A7 should say so.
-5. **Unchanged from the survey:** a new person or phone waits for an enroller.
+6. **A server that withholds a removal from everyone** cannot be caught by
+   comparing views, since everyone then agrees. What can catch it: the phone that
+   signed the removal watches for it to be committed in each chat, and says so if
+   it is not (ours). A lost phone plus a server withholding its removal is
+   outside what MLS can promise; THREAT-MODEL.md A7 ("anything sent after
+   revocation") should say so.
+7. **A new person waits for an enroller** (the survey's work tools). **A known
+   clinician's new phone also waits** for an enroller: that is our choice, from
+   D7 and the F01 plan, against the survey's majority, where people approve their
+   own new phones.
 
-Still to settle in the build plan: whether phones compare views from time to time
-(RFC 9750 5.2's `epoch_authenticator` comparison) and how a mismatch is shown.
+Still open: a deployment whose only enroller loses their only phone (start a new
+list, everyone re-invited, as Keybase re-invites a reset user); and a stolen
+key signing onto an old copy of the list (ENROLLER-SCREENS hole 3).
