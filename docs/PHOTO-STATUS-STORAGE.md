@@ -66,7 +66,11 @@ objection: records, privacy and legal access, and audited emergency access only)
 
 Use, on the Media:
 Every label below carries DS4P sec-label-basis (required once more than one policy is in
-meta) and, where a Consent is behind it, sec-label-related-artifact pointing at it.
+meta) and, where a Consent is behind it, sec-label-related-artifact: a RelatedArtifact of
+type justification whose url is the Consent's full URL, as DS4P's example
+Observation-example-extension-sec-label-related-artifact-consent (a Reference fails
+validation: the extension takes RelatedArtifact only). Which policy code goes in
+sec-label-basis is per country: the sketch's HIPAAConsentCD is US only.
 1. **Every photo (with or without the patient's consent; consent covers care only):**
    meta.security v3-PurposeOfUse for each permitted purpose (R4B: data may be tagged with
    "collection context using compartment or purposeOfUse"): TREAT, HLEGAL, HPAYMT, PATRQT,
@@ -87,9 +91,9 @@ meta) and, where a Consent is behind it, sec-label-related-artifact pointing at 
    objects; a guardian's objection does not restrict the photo (rulings).
 5. **Sensitive image:** v3-Confidentiality R and the content's sensitivity code (SEX, SDV,
    VIO), sec-label-classifier the clinician. Because each label has its own basis, lifting a
-   quarantine removes only the labels whose related artifact is that Consent. (Not yet
-   checked: whether two R codings differing only in extensions validate; else one R whose
-   basis lists both.)
+   quarantine removes only what that Consent justified. Two R codings are refused by the
+   validator ("Duplicate Security Label"), so a photo that is both sensitive and restricted
+   carries one R; lifting the objection removes the Consent link and keeps the R.
 6. **Lifting:** the Consent becomes inactive; a Provenance on it records who, when and the
    reason (R4B Consent has no status reason).
 7. **Opened for teaching or research:** a PCF permit Consent with provision.purpose TRAIN or
@@ -129,9 +133,17 @@ Review, around the Media:
 15. **Shown on screen:** review status is read from these Tasks; nothing about it is stored on
     the Media.
 
+## Validated (2026-12-26)
+
+HL7 validator, FHIR 4.3.0, with DS4P 1.0.0, no terminology server: the three sketches in
+docs/photo-status-examples (restricted Media; co-sign Provenance, item 9; objection deny
+Consent with nested permits, item 2) give 0 errors. Every security label warns "not found
+in the value set SecurityLabels", including v3-Confidentiality R, which is in it: that
+warning is the missing terminology server, not the codes. PCF profiles were not loaded.
+
 ## Open before building
 
-- Validate every resource (written as fixture files; the validator takes no piped input) with the HL7 validator at 4.3.0, against provenance-example-sig
+- Validate the rest (Tasks, quarantine, teaching Consent) with the HL7 validator at 4.3.0, against provenance-example-sig
   and PCF's ex-consent-basic-reject and ex-consent-intermediate-data (PCF 1.1.0 declares
   FHIR 4.0.1; check it validates on R4B).
 - Owner history in 12 relies on the server keeping versions (fhirant does: check).
