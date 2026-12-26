@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:tremulator_mailbox/src/connect_web.dart'
+    if (dart.library.io) 'package:tremulator_mailbox/src/connect_io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// The kept-open connection that tells the phone something arrived (D13).
@@ -19,14 +21,16 @@ class Wakeup {
   /// One event per `ping`.
   Stream<void> get pings => _pings.stream;
 
-  /// Connects to [socket] (ws://host:port/ws) and binds [subscriptionId].
-  /// Returns once the server has answered `bound`.
+  /// Connects to [socket] (ws://host:port/ws) with [headers] (the bearer
+  /// token, where the server wants one) and binds [subscriptionId]. Returns
+  /// once the server has answered `bound`.
   static Future<Wakeup> bind({
     required Uri socket,
     required String subscriptionId,
+    Map<String, String> headers = const {},
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    final channel = WebSocketChannel.connect(socket);
+    final channel = connectSocket(socket, headers);
     await channel.ready.timeout(timeout);
     final pings = StreamController<void>.broadcast();
     final bound = Completer<void>();

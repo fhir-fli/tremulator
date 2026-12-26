@@ -66,3 +66,15 @@ class MailboxError implements Exception {
   @override
   String toString() => 'MailboxError: $message';
 }
+
+/// The token source would not give a token: the person signed out, or the
+/// main server refused them. [cause] is what the source threw. Not an
+/// outage: retrying will not help until someone signs in again (Scarab
+/// stops the client at sign-out and lock, F01 plan step 4).
+class MailboxSignInError extends MailboxError {
+  /// Wraps what the token source threw.
+  MailboxSignInError(this.cause) : super('sign-in refused: $cause');
+
+  /// What the token source threw.
+  final Object cause;
+}

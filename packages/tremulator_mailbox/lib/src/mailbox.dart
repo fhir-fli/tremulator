@@ -50,8 +50,6 @@ class Mailbox {
 
   final String? _fixed;
   final TokenSource? _tokens;
-  String? _current;
-  bool _haveCurrent = false;
   final http.Client _client;
   String? _device;
 
@@ -64,17 +62,22 @@ class Mailbox {
     return d;
   }
 
+  /// The authorization headers for one request. The source is asked every
+  /// time, not cached here: it keeps its own token while it is good, renews
+  /// it before it runs out, and refuses once the person has signed out
+  /// (fhirant `_personToken`). A source that throws is a [MailboxSignInError].
   Future<Map<String, String>> _auth({required bool fresh}) async {
     final source = _tokens;
+    final String? t;
     if (source == null) {
-      final t = _fixed;
-      return {if (t != null) 'Authorization': 'Bearer $t'};
+      t = _fixed;
+    } else {
+      try {
+        t = await source(fresh: fresh).timeout(requestTimeout);
+      } catch (e) {
+        throw MailboxSignInError(e);
+      }
     }
-    if (fresh || !_haveCurrent) {
-      _current = await source(fresh: fresh);
-      _haveCurrent = true;
-    }
-    final t = _current;
     return {if (t != null) 'Authorization': 'Bearer $t'};
   }
 
@@ -388,7 +391,11 @@ class Mailbox {
       scheme: base.scheme == 'https' ? 'wss' : 'ws',
       path: '${base.path}/ws',
     );
-    return Wakeup.bind(socket: socket, subscriptionId: id);
+    return Wakeup.bind(
+      socket: socket,
+      subscriptionId: id,
+      headers: await _auth(fresh: false),
+    );
   }
 
   /// Releases the HTTP client.
@@ -416,7 +423,8 @@ class Mailbox {
       if (first.statusCode != 401 || _tokens == null) {
         return first;
       }
-      return await request(await _auth(fresh: true)).timeout(requestTimeout);
+      final again = await _auth(fresh: true);
+      return await request(again).timeout(requestTimeout);
     } on MailboxError {
       rethrow;
     } catch (e) {
