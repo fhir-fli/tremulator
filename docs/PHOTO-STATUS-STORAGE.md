@@ -30,8 +30,15 @@ opened by the patient for teaching or research).
   v3-Confidentiality R "restricted".
 - IHE PCF 1.1.0 volume 1: patient-specific parameters "may be used to permit or deny";
   data tagging with sensitivity and confidentiality codes "is not defined in PCF".
-- Data Segmentation for Privacy guide 1.0.0 (hl7.org/fhir/uv/security-label-ds4p): front
-  page only; its inline-label pages are not read yet.
+- HL7 Data Segmentation for Privacy (DS4P) 1.0.0, hl7.org/fhir/uv/security-label-ds4p, read
+  2026-12-26 (conceptual structure, detailed specification, inline labels, use cases):
+  "a patient may request that the Covered Entity custodian restrict access/use/disclosure
+  of their PHI, and the Covered Entity may agree to this request by labeling with a
+  Confidentiality Code R (restricted)". V applies "in ad hoc situations such as when
+  patient information is under legal hold or when there are patient safety concerns (e.g.,
+  a patient is currently being stalked or at risk of abuse by a guardian)". Its
+  sec-label-basis extension names the policy behind a label with a policy code, not a
+  reference to a Consent.
 
 ## Proposal
 
@@ -55,7 +62,10 @@ opened by the patient for teaching or research).
    Media. Only the patient, once able, gives it.
 8. **Quarantined (patient's objection):** a PCF Consent with provision.type deny and
    provision.data pointing at the Media, and on the Media meta.security v3-ActCode PRS plus
-   v3-Confidentiality R, so any system that does not read Consents still restricts it.
+   v3-Confidentiality R (DS4P: a patient's restriction request is labelled R), so any system
+   that does not read Consents still restricts it. Where a court or legal decision holds
+   it, or the photo documents suspected abuse by a guardian, V instead of R (DS4P's two
+   examples for V).
    Lifting it (objection withdrawn, court, formal legal decision) inactivates that Consent
    and removes the two labels.
 9. **Sensitive image** (thumbnail hidden, two reviewers): meta.security v3-Confidentiality R;
@@ -65,7 +75,5 @@ opened by the patient for teaching or research).
 
 - Diff each resource against its published example: provenance-example-sig, PCF
   ex-consent-basic-reject (deny), ex-consent-intermediate-data.
-- Read the Data Segmentation for Privacy guide's inline label pages for anything that
-  changes items 8 and 9.
 - A note's link to a Media labelled R shows no inline image; the note shows that an image
   exists.
