@@ -404,3 +404,66 @@ from TUF or adds to it, it says "ours".
 Limits, stated: TUF and MLS both say a server can always refuse delivery (TUF
 Goals note; RFC 9750 5.2). A threshold of stolen enroller keys is unrecoverable
 in-band (TUF: "safely recovering from it is nearly impossible").
+
+## Design on TUF: fresh review and revision 2 (2026-12-25)
+
+Review findings, all accepted:
+- **A broken server can hold back a removal until the people file expires, not
+  one day.** Dropping TUF's separate roles left the online timestamp key free to
+  keep pointing at an old people file. PEP 458 Table 4: with timestamp and
+  snapshot keys compromised, a freeze is "limited by earliest root, targets, or
+  bins metadata expiry time". With one-year files, that was a year. (The reply to
+  Grey that said "a day at most" was wrong.)
+- Fast removals let one enroller strip other enrollers' phones (D7) and remove
+  every phone with no undo.
+- The threshold counted keys, so one enroller with two phones met t = 2 alone.
+- Point 7 rewrote Grey's 30-day rule (SPEC.md line 164) without saying so.
+- No snapshot: the people and removals files could be mixed.
+- Expired root or people files, phone clocks, a far-away newcomer, two enrollers
+  signing at once: not covered.
+- Misreadings: MIMI's canRemoveOwnClient is a client removing itself; PEP 458's
+  one-year reason ("expected to change very rarely") does not fit a people file;
+  TUF's "insecure" is about a single key in the whole system.
+- Not checked: whether PyPI runs TUF today (PEP 458 is "Accepted").
+
+Revision 2:
+1. **Threshold counts enrollers, not keys** (D7: "one or two people";
+   ENROLLER-SCREENS: "the two must be different enrollers"). Ours on top of TUF,
+   which counts unique key IDs. Each enroller may hold several phone keys; at
+   t = 2 the root lists at least three enrollers.
+2. **Short expiry without extra work: enroller phones re-sign automatically.**
+   Root and people files expire after 2 days; any t enroller phones that are
+   online re-sign the current versions daily in the background, with no tap.
+   That makes the freeze bound 2 days. The number is ours: PEP 458 uses one day
+   for files signed by online keys; our signers are enroller phones, often but not
+   always online, so one day of slack. If no t enroller phones come online for 2
+   days, every phone shows "list not checked since {time}" and keeps messaging
+   (TUF: detect, not stop). A forgotten re-sign then cannot freeze anything.
+3. **Snapshot restored.** The server's online key signs a snapshot naming the
+   current versions of the people and removals files, and the timestamp names the
+   snapshot, as in TUF. Mix-and-match then fails the version checks.
+4. **Fast removals, narrowed.** One enroller may fast-remove an ordinary person
+   or phone (NIST AC-2; Slack, Entra, Bitwarden, Keybase). Not an enroller's
+   phone: that is a root change at threshold t (D7), and at t = 2 with three
+   enrollers the other two do it at once. A phone may remove itself (MIMI
+   canRemoveOwnClient). A person's other phone may remove it (SPEC.md "marked lost
+   by its owner from another device"; ours; a thief can do the same, and the owner
+   then needs an enroller). Undo: the next t-signed people file may list the
+   phone again with a note; entries never vanish otherwise.
+5. **30-day rule as Grey set it** (SPEC.md: "gets a fresh key from its stock on
+   the server, or is removed if none is valid"). A member re-adds the phone from
+   its own signed key package. If the server says none is valid, the phone is
+   removed from chats; because it is still on the people file, it can rejoin by
+   itself when it comes back (RFC 9420 external commit), so a server lying about
+   the stock cannot shut a listed phone out for good.
+6. **Two enrollers signing at once:** the server orders (D4); the second signer's
+   version is refused and rebuilt on top of the first, as RFC 9750 5.2.1 does for
+   commits.
+7. **Clocks:** expiry is checked on the phone's clock. Scarab already warns when a
+   phone's clock is off (fhirant #207); a phone with a warning shows "list not
+   checked" instead of trusting freshness.
+8. **Still open, stated:** a newcomer who never meets an enroller in person (the
+   IETF key transparency draft: without a third party or peer contact, forks go
+   undetected); a threshold of stolen enroller keys (TUF: "safely recovering from
+   it is nearly impossible"); a server refusing delivery (TUF Goals note; RFC
+   9750 5.2).
