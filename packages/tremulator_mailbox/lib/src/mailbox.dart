@@ -13,18 +13,32 @@ import 'package:tremulator_mailbox/src/wakeup.dart';
 String conversationKey(Uint8List id) =>
     id.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
 
+/// Hands the mailbox a bearer token. Called with `fresh: false` for the
+/// first request, and with `fresh: true` when the server refused the last
+/// one (401), so the source signs in again rather than answer from its own
+/// cache. Null means no token (a server with authentication off). In Scarab
+/// this is the signed-in person's main-server token (fhirant
+/// `MainServerSync.access`, five-minute tokens).
+typedef TokenSource = Future<String?> Function({required bool fresh});
+
 /// One phone's view of the group's server.
 ///
 /// Every call is one FHIR request. Nothing here reads a payload.
 class Mailbox {
   /// A mailbox on [base] (the server root, e.g. `http://10.42.0.1:8080`),
-  /// signed in with [token] (null on a server with authentication off).
+  /// signed in with a fixed [token], or with tokens from [tokens], asked
+  /// again once whenever the server refuses one. Give at most one; neither
+  /// means a server with authentication off.
   Mailbox({
     required this.base,
-    this.token,
+    String? token,
+    TokenSource? tokens,
     http.Client? client,
     this.requestTimeout = const Duration(seconds: 30),
-  }) : _client = client ?? http.Client();
+  }) : assert(token == null || tokens == null, 'give token or tokens'),
+       _fixed = token,
+       _tokens = tokens,
+       _client = client ?? http.Client();
 
   /// How long one request may take before it counts as failed. A dead link
   /// otherwise holds a request open for the socket's own timeout, which on a
@@ -34,8 +48,10 @@ class Mailbox {
   /// The server root.
   final Uri base;
 
-  /// The bearer token, or null.
-  final String? token;
+  final String? _fixed;
+  final TokenSource? _tokens;
+  String? _current;
+  bool _haveCurrent = false;
   final http.Client _client;
   String? _device;
 
@@ -48,9 +64,19 @@ class Mailbox {
     return d;
   }
 
-  Map<String, String> get _headers => {
-    if (token != null) 'Authorization': 'Bearer $token',
-  };
+  Future<Map<String, String>> _auth({required bool fresh}) async {
+    final source = _tokens;
+    if (source == null) {
+      final t = _fixed;
+      return {if (t != null) 'Authorization': 'Bearer $t'};
+    }
+    if (fresh || !_haveCurrent) {
+      _current = await source(fresh: fresh);
+      _haveCurrent = true;
+    }
+    final t = _current;
+    return {if (t != null) 'Authorization': 'Bearer $t'};
+  }
 
   /// Registers this phone as a Device named [deviceName] carrying its
   /// public signing key, or finds the one already there. Returns the id.
@@ -72,12 +98,12 @@ class Mailbox {
       status: FHIRDeviceStatus.active,
     );
     final r = await _send(
-      FhirCreateRequest(
+      (h) => FhirCreateRequest(
         base: base,
         resourceType: 'Device',
         resource: device.toJsonString(),
         headers: {
-          ..._headers,
+          ...h,
           'If-None-Exist': 'identifier=$deviceNameSystem|$deviceName',
         },
         client: _client,
@@ -100,7 +126,7 @@ class Mailbox {
   /// The public signing key of Device [deviceId], from its identifier.
   Future<Uint8List?> signingKeyOf(String deviceId) async {
     final r = await _send(
-      _client.get(_uri('Device/$deviceId'), headers: _headers),
+      (h) => _client.get(_uri('Device/$deviceId'), headers: h),
     );
     _check(r, [200]);
     final d = Device.fromJsonString(r.body);
@@ -143,11 +169,11 @@ class Mailbox {
         continue;
       }
       final r = await _send(
-        FhirDeleteRequest(
+        (h) => FhirDeleteRequest(
           base: base,
           resourceType: 'Communication',
           id: id,
-          headers: _headers,
+          headers: h,
           client: _client,
         ).sendRequest(),
       );
@@ -192,12 +218,12 @@ class Mailbox {
       ),
     );
     final r = await _send(
-      FhirCreateRequest(
+      (h) => FhirCreateRequest(
         base: base,
         resourceType: 'Communication',
         resource: c.toJsonString(),
         headers: {
-          ..._headers,
+          ...h,
           'If-None-Exist': 'identifier=$uploadSystem|$key',
         },
         client: _client,
@@ -235,12 +261,12 @@ class Mailbox {
       ),
     );
     final r = await _send(
-      FhirCreateRequest(
+      (h) => FhirCreateRequest(
         base: base,
         resourceType: 'Communication',
         resource: c.toJsonString(),
         headers: {
-          ..._headers,
+          ...h,
           'If-None-Exist': 'identifier=$commitSystem|$key',
         },
         client: _client,
@@ -322,11 +348,11 @@ class Mailbox {
   /// Deletes a collected blob so the server keeps nothing (D8).
   Future<void> acknowledge(String id) async {
     final r = await _send(
-      FhirDeleteRequest(
+      (h) => FhirDeleteRequest(
         base: base,
         resourceType: 'Communication',
         id: id,
-        headers: _headers,
+        headers: h,
         client: _client,
       ).sendRequest(),
     );
@@ -375,9 +401,22 @@ class Mailbox {
   /// [MailboxError], so callers catch one type. run4 P4: a bare
   /// TimeoutException escaped through the wake-up handler and killed the
   /// client.
-  Future<http.Response> _send(Future<http.Response> request) async {
+  ///
+  /// [request] builds the request from the authorization headers, so that
+  /// when a token source's token is refused (401) the token is fetched again
+  /// and the request sent once more. Only once: a second refusal is returned
+  /// to the caller, which reports it.
+  Future<http.Response> _send(
+    Future<http.Response> Function(Map<String, String> auth) request,
+  ) async {
     try {
-      return await request.timeout(requestTimeout);
+      final first = await request(
+        await _auth(fresh: false),
+      ).timeout(requestTimeout);
+      if (first.statusCode != 401 || _tokens == null) {
+        return first;
+      }
+      return await request(await _auth(fresh: true)).timeout(requestTimeout);
     } on MailboxError {
       rethrow;
     } catch (e) {
@@ -449,11 +488,11 @@ class Mailbox {
 
   Future<String> _create(Resource resource) async {
     final r = await _send(
-      FhirCreateRequest(
+      (h) => FhirCreateRequest(
         base: base,
         resourceType: resource.resourceType.toString(),
         resource: resource.toJsonString(),
-        headers: _headers,
+        headers: h,
         client: _client,
       ).sendRequest(),
     );
@@ -462,7 +501,7 @@ class Mailbox {
   }
 
   Future<Bundle> _search(String type, Map<String, String> params) async {
-    final r = await _send(_client.get(_uri(type, params), headers: _headers));
+    final r = await _send((h) => _client.get(_uri(type, params), headers: h));
     _check(r, [200]);
     return Bundle.fromJsonString(r.body);
   }
