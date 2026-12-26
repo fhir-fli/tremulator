@@ -1,6 +1,8 @@
 # Who may message: the enroller's screens (proposal)
 
-Status: PROPOSED 2026-12-25, revision 2 after a fresh review the same day.
+Status: PROPOSED 2026-12-25, revision 3 after two fresh reviews the same day.
+**Not ready for a prototype:** the rules of the signed list itself are open (see
+"Open: the list's own rules" at the end), and so is Grey's 2 a.m. question.
 Built from decision D7 (DECISIONS.md), the F01 plan's "identity first" revision
 (F01-PLAN.md) and the survey of 18 products (ROSTER-SURVEY.md). Nothing here is
 built. Where the proposal goes beyond the survey or the decisions, it says "ours".
@@ -38,7 +40,7 @@ left for the prototype.
   QR, which carries a fingerprint of the opening entry. From then on the phone
   accepts only list entries that chain back to it. A server that sends a different
   list is refused. (Ours, on the pattern the survey shows: trust passes by a QR
-  scan between two phones, in WhatsApp, Signal, Element, Keybase, 1Password.)
+  scan between two phones, in WhatsApp, Signal, Element, Keybase.)
 - **Every change to the list is signed**, and phones check the signatures and the
   setting themselves.
 
@@ -57,7 +59,7 @@ left for the prototype.
 - Removing an enroller does not undo the people they signed. Their signatures were
   valid when made. Anyone they signed who should go is removed one by one.
 - Survey support for putting changes to the approvers under the stricter rule: AWS
-  ("team changes need team approval") and Citi (user and entitlement changes under
+  ("changes to the team require team approval to take effect") and Citi (user and entitlement changes under
   maker-checker).
 
 ## Screen 1. The newcomer's waiting screen (their own phone)
@@ -88,22 +90,26 @@ entered, and the check below is what counts.
 - **In person (the normal case):** each phone scans the other's QR. The enroller's
   phone reads the newcomer's key; the newcomer's phone reads the list's opening
   fingerprint. Survey: QR scan between two phones (WhatsApp, Signal, Element,
-  Keybase, 1Password).
+  Keybase).
 - **At a distance (enroller in the capital):** the enroller's screen and the
   newcomer's screen each show the same long number, 60 digits in groups of five,
   read aloud on a call to a number the enroller already knows. Survey: WhatsApp's
-  60-digit security code, Keybase's 8 or 9 words, Bitwarden's fingerprint phrase,
-  all read in person or over another trusted channel (Signal, Element, Apple,
+  60-digit security code and Bitwarden's fingerprint phrase, read in person or over another trusted channel (Signal, Element, Apple,
   Bitwarden, 1Password). Not a short code: a short fingerprint of a key can be
-  matched by making many keys (a fresh review made a million keys in 31 seconds on
-  one core).
+  matched by making many keys: a fresh review measured 31,563 new keys a second on
+  one core (Python cryptography library), so a 6-digit match takes about 30
+  seconds. DESIGN.md section 5 still asks for a short code per conversation; that
+  is settled in the list's rules below.
+  **Open:** this path proves the newcomer to the enroller, not the enroller to the
+  newcomer, so a newcomer far away can be given a fake list. See the open rules.
 - The enroller sees the person's details, then the buttons "Add to messaging" and
   "Refuse". Refuse asks one line of why. Survey: a named confirm and a named refuse
   in almost every product.
 - **Photo (ours):** the enroller takes the person's photo during the check, and it
   goes into the signed entry. That photo, unlike the one from the main server, is
   proof that this enroller saw this face. Grey 2026-12-18 wanted providers'
-  photos; no surveyed product shows one to its approver (see the survey's caveat).
+  photos; no surveyed product whose screens could be checked shows one (the
+  survey's caveat: untested for apps read only from string files).
 - The enroller cannot sign their own new person or phone. Where two signatures are
   set, the two must be different enrollers. Survey: GitHub (no self-approval),
   Intune (an admin cannot approve their own request), Citi (maker cannot be
@@ -126,7 +132,8 @@ entered, and the check below is what counts.
 - A list, "Added to messaging", in Messages settings: every person and every phone
   added or removed, who signed, when. Every phone can see it, and it is read from
   the signed list, so the server cannot hide an entry from a phone that has the
-  later ones. (D7: visible, not an approval step.)
+  later ones, provided the list's rules stop the server holding back new entries
+  (open, below). (D7: visible, not an approval step.)
 - No message in every chat for a new person. A chat's details show "Added by
   {enroller}, {date}".
 
@@ -138,8 +145,11 @@ entered, and the check below is what counts.
 - The survey's majority differs: the person approves their own new phone from a
   phone they already use (Signal, WhatsApp, Element, Keybase, 1Password, Apple,
   Google), after a phone-lock check (WhatsApp, Signal). We keep the enroller
-  because D7 and the F01 plan ask for it, and because a Scarab phone is often
-  handed between staff, so holding an unlocked Scarab session is weak proof.
+  because D7 and the F01 plan ask for it.
+- The key is per person per phone: most phones have one user (Grey 2026-12-13),
+  and where two share one, each keeps their own key in their own encrypted store
+  (F01 plan). The list binds each key to one person on one phone, so two people on
+  one phone cannot message as each other.
 - Other members are not told in their chats. Survey: a new phone the owner added is
   not announced to contacts (Signal, Element, Apple). It is on the "Added to
   messaging" list.
@@ -161,9 +171,11 @@ patients, as settled.
 
 - An enroller removes a person or one phone (two signatures if the person is an
   enroller). Every chat removes them at its next change, and shows "{name} was
-  removed from messaging". Survey: revocation stops others encrypting to them
-  (Keybase, Wire).
-- A lost phone: an enroller removes that phone only.
+  removed from messaging". Removal is at once (D22: "a lost phone is removed at
+  once"), not at the routine key change. Survey: revocation stops others
+  encrypting to them (Keybase, Wire).
+- A lost phone: its owner from another of their phones, or an enroller, marks it
+  lost (SPEC.md), and it is removed at once.
 
 ## Not decided here
 
@@ -179,3 +191,33 @@ Prototype in the-tinkering, a fresh reviewer, the Miami screens session, then Gr
 The build then carries tests that a phone refuses: a list not chaining to the
 opening entry it scanned; a person or phone signed by too few enrollers, by
 themselves, or by a removed enroller; a setting change with one signature.
+
+## Open: the list's own rules
+
+Two fresh reviews found holes that screens cannot fix. They are rules of the list
+itself, and they will be designed from published designs, not by hand: Keybase's
+signed chains and Merkle tree, the IETF key transparency work, WhatsApp's and
+Signal's published key transparency, and the MLS architecture's authentication
+service (RFC 9750). Until then, no prototype.
+
+1. **Losing the only enroller's phone.** One enroller cannot sign their own second
+   phone, so if their phone is lost nobody can sign again, and the thief holds a
+   working enroller key. A deployment needs a way to start over, and a stolen
+   enroller phone must be cut off without waiting for two more enrollers.
+2. **The check at a distance** proves only the newcomer, so a server under someone
+   else's control plus a phone call from a fake enroller gives a newcomer a fake
+   list. Outside specialists are the most exposed.
+3. **Held-back entries and forks.** The server can keep a removal, or a change from
+   one signature to two, from some phones. Two enrollers signing at once both build
+   on the same last entry. A stolen key can sign onto the list as it was before
+   its removal.
+4. **Which server holds the list:** the ground main server, or the internet-facing
+   server of D11 an enroller in the capital can reach. Not checked.
+
+## Grey's question: who is blocked at 2 a.m.
+
+Every new or reinstalled phone needs an enroller, two where two are set. D7 names
+the risk: "One enroller asleep or out of signal blocks a consult." Consumer
+messengers do not block: anyone can message at once, and each person may check a
+contact's code later (Signal, WhatsApp). Whether an unchecked newcomer may message,
+marked "not yet checked", or must wait, is a change to D7 and is Grey's to make.
