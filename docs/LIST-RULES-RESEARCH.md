@@ -176,3 +176,26 @@ identity-provider sign-in; the group's issuer would be run by the enrollers, not
 by the server. What does not map: D7's two signatures (no standard two-signature
 issuer: FROST is Informational, NIST's call is open), and Wire's own
 revocation, which is not built.
+
+## The question this leaves (for Grey, resting on D7, 2026-09-21)
+
+D7 says: "Phones trust the signature, not the server, so a compromised server
+cannot invent a consultant." Read as "no always-on party is trusted at all",
+no design read meets it and still handles removal and stale lists:
+- The IETF draft: without "a trusted third party, anonymous communication, or
+  peer-to-peer communication", such systems "are not secure" (3.4).
+- Short-lived certificates (RFC 9608) need an issuer that is always on, to renew
+  them; enrollers' phones are not always on.
+- Wire splits the trust: a certificate needs both its server's proof
+  (`wire-dpop-01`) and the person's identity-provider sign-in (`wire-oidc-01`),
+  and the issuer (step-ca) is a separate service. Breaking the messaging server
+  alone does not issue a certificate.
+
+The nearest standard-backed reading of D7: an always-on issuer on the group's
+internet-facing server, separate from fhirant, that issues short-lived
+certificates only to a phone an enroller has signed for (the enroller's check
+standing where Wire has the identity-provider sign-in). Phones pin that issuer
+at join. A removed or lost phone is simply not renewed. What it costs: whoever
+breaks the issuer itself can issue certificates, as with any certificate
+authority (RFC 9750 4: AS compromise lets an adversary "impersonate group
+members"). Two signatures would be checked by the issuer, not by phones.
