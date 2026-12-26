@@ -517,3 +517,25 @@ So revision 3 removes the additions and copies TUF as written:
    for as long as it controls delivery (RFC 9750 5.2; TUF Goals note). A newcomer
    who never meets an enroller in person, and a threshold of stolen enroller
    keys, stay open (IETF key transparency draft 3.4; TUF Root role).
+
+## Revision 3 review, and where this stands (2026-12-25)
+
+Revision 3's review found five serious holes, among them:
+- A phone that knows of a removal can refuse to send to a chat still holding the
+  removed phone (RFC 9750 8; ENROLLER-SCREENS "revocation stops others encrypting
+  to them"), so list freshness does matter. This contradicts the argument revision
+  3 rested on, and an earlier review that said the opposite.
+- "Never sign below the highest version seen" does not stop a second enroller,
+  kept from version N, signing a different version N that still lists a removed
+  person.
+- A server can stop serving newer roots to a newcomer, who then trusts a removed
+  enroller for up to the root's expiry.
+- At t = 1 a stolen enroller phone adds two dummy enrollers and then removes the
+  real ones. The three-enroller minimum falls back to the two-enroller dead end.
+- PEP 458's one year is for rarely changing files; frequently changing content
+  sits in a one-day file signed by an online key.
+
+Nine rounds of fresh review, each finding holes in the last fix, two reviews
+contradicting each other on the central point. Not converging by this method.
+The holes cluster where D7's flexibility meets an untrusted server: one-signature
+groups, a changing set of enrollers, and newcomers who never meet an enroller.
