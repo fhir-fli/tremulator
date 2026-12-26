@@ -140,3 +140,39 @@ at join; a removed or lost phone simply stops being renewed, so a held-back
 removal ends when the certificate runs out, with no list freshness rule. Still
 open in every design read: a stolen issuer key, and a newcomer who never meets
 anyone in person.
+
+## Wire's certificate route, read from its source and server docs (2026-12-25)
+
+Sources: wireapp/core-crypto at a15c793 (2026-12-23), cloned and read;
+wireapp/wire-server `docs/src/understand/team-feature-settings.md` and
+`docs/src/developer/reference/config-options.md` (read via the GitHub API).
+
+- Each device gets an X.509 certificate from an ACME server (RFC 8555) that the
+  organisation runs; Wire's test setup uses step-ca. Server docs: "The client
+  enrolls using the Automatic Certificate Management Environment (ACME) protocol".
+- Two proofs before a certificate is issued: `wire-dpop-01` (the Wire server
+  vouches for the device) and `wire-oidc-01` (the person signs in to the
+  organisation's identity provider). e2e-identity/README.md.
+- Renewal: "After the grace period has expired, the client will not allow the
+  user to use the application until they have logged to refresh the
+  certificate. The default value is 1 day (86400s)." (`verificationExpiration`).
+- Certificate lifetime: not stated in the docs read; the test walkthrough's
+  `notAfter` is 10 years ahead, a test value. Unknown.
+- Revocation: certificate revocation lists through a "CRL proxy" (`crlProxy`).
+  But core-crypto's device status says "Note: revocation is not yet implemented."
+  (crypto-ffi/src/identity/wire.rs).
+- What others see: a conversation is `Verified` ("All clients have a valid E2EI
+  certificate"), `NotVerified` ("Some clients are either still Basic or their
+  certificate is expired") or `NotEnabled` (conversation_state.rs). A device is
+  Valid, Expired or Revoked.
+- Trust anchor: the app adds the organisation's root with `add_trust_anchor`
+  ("A trust anchor can only be added once", pki_env/mod.rs). Where the app gets
+  that root from is not in core-crypto. Unknown.
+- One issuer, no two-signature rule: nothing in what was read resembles D7's
+  "one or two signatures".
+
+What maps to us: the enroller's in-person check takes the place of Wire's
+identity-provider sign-in; the group's issuer would be run by the enrollers, not
+by the server. What does not map: D7's two signatures (no standard two-signature
+issuer: FROST is Informational, NIST's call is open), and Wire's own
+revocation, which is not built.
