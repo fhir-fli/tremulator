@@ -250,6 +250,10 @@ achievable: "a compromised server cannot invent a consultant."
 4. **A server that holds back a removal** is the delivery attack RFC 9750 5.2
    says cannot be prevented, only detected by comparing views out of band. Stated
    as a limit, not hidden. No status service: it did not change this.
+   THREAT-MODEL.md A7 promises a lost phone cannot read "anything sent after
+   revocation". That holds while the server delivers the removal; a lost phone
+   together with a server that withholds it is outside what MLS can promise, and
+   A7 should say so.
 5. **Unchanged from the survey:** a new person or phone waits for an enroller.
 
 Still to settle in the build plan: whether phones compare views from time to time
