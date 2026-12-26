@@ -467,3 +467,53 @@ Revision 2:
    undetected); a threshold of stolen enroller keys (TUF: "safely recovering from
    it is nearly impossible"); a server refusing delivery (TUF Goals note; RFC
    9750 5.2).
+
+## Design on TUF: revision 3, by taking things out (2026-12-25)
+
+Revision 2's review (accepted in full): automatic re-signing let a server feed an
+enroller phone an old list and have it re-signed, so a removed person came back
+for good; the removals file had no expiry; an expired root would stop removals
+from applying; at t = 1 one enroller could remove another; three enrollers fell
+to two on first use; the self-rejoin let any listed phone join any chat and let a
+copied key back in (RFC 9420 12.4.3.2, 16); the phone clock warning does not
+exist (fhirant #207 warns on the main server only); the removals file could be
+shrunk by any phone. The review also corrected the earlier one: MIMI roles
+belong to users, so canRemoveOwnClient does support a person's other phone
+removing it.
+
+Root cause, from every round: each fix tried to bound how long a broken server
+can delay a removal. That cannot be bounded. The removal has to reach chats as
+an MLS commit through that same server, and "a DS can simply refuse to relay
+messages" (RFC 9750 5.2); TUF says the same ("an attacker positioned to intercept
+and modify a client's communication can always perform a denial of service").
+A tighter list expiry buys nothing against a server that can withhold the commit.
+What can be guaranteed is D7's promise: the server cannot add anyone, and cannot
+bring back anyone removed.
+
+So revision 3 removes the additions and copies TUF as written:
+1. **Root file (enrollers), people file, removals file, snapshot, timestamp**, as
+   TUF roles. Expiry as PEP 458: timestamp and snapshot one day, root and people
+   one year, re-signed by enrollers by hand before then (the app reminds them a
+   month ahead). No automatic re-signing.
+2. **Signing rules phones check:** a threshold counts distinct enrollers (ours,
+   from D7 and ENROLLER-SCREENS); an enroller phone never signs a version lower
+   than the highest it has seen, and co-signs only the exact bytes it shows its
+   enroller (ours, closing the replay and unseen-content attacks).
+3. **Enrollers:** at least three. Removing an enroller needs two signatures from
+   enrollers other than the one removed, whatever t is (D7: "the higher
+   threshold"; ENROLLER-SCREENS line 56). After a removal leaves two, the app asks
+   for a replacement before another enroller can be removed.
+4. **Removals file:** signed by one enroller (ordinary people and phones only) or
+   by one of the person's own phones for their phones (MIMI canRemoveOwnClient,
+   read correctly). Append-only: each version must contain every earlier entry,
+   and phones refuse one that does not (ours). An undo is a later t-signed people
+   file that re-lists the key as a new entry; a removal names the entry it
+   removes, so it does not touch the new one.
+5. **30-day rule exactly as SPEC.md says**: a fresh key from the phone's stock, or
+   removed from chats if none is valid. The phone stays on the people file, so a
+   member adds it back when it has fresh keys. No self-rejoin, no external
+   commits.
+6. **Limits, stated:** a broken server can delay any removal, or keep a phone out,
+   for as long as it controls delivery (RFC 9750 5.2; TUF Goals note). A newcomer
+   who never meets an enroller in person, and a threshold of stolen enroller
+   keys, stay open (IETF key transparency draft 3.4; TUF Root role).
