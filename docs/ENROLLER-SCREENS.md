@@ -226,3 +226,6 @@ the risk: "One enroller asleep or out of signal blocks a consult." Consumer
 messengers do not block: anyone can message at once, and each person may check a
 contact's code later (Signal, WhatsApp). Whether an unchecked newcomer may message,
 marked "not yet checked", or must wait, is a change to D7 and is Grey's to make.
+
+Grey 2026-12-25: "I feel like they should wait for an enroller", and the answer
+must come from research, not a guess. Research under way; D7 stands until then.
