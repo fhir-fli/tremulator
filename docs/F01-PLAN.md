@@ -52,6 +52,19 @@ fhirant), tested on laptops; Scarab's Messages tab with an empty list
 Ticks (F02), offline (F03), notifications (F04), the patient line (F05, F07)
 and groups (F19 on) are left out of F01, as the feature list orders them.
 
+## Revision 2026-12-25: identity first
+
+Step 2's "a Device names its person" was worked out in F01-WHOSE-PHONE.md and
+withdrawn after a fresh review: trusting the server's list of a person's
+phones breaks D7 ("Phones trust the signature, not the server"), and today's
+client already adds any key package it is handed. So F01 needs the signed
+roster (D7; feature F26) under it: an enroller signs the binding of a person
+to each of their phones' signing keys; a phone adds another phone to a chat
+only when a valid roster entry vouches for it, and checks the key package's
+credential against that key. Enrolling needs an enroller's screen, so it goes
+through the screen process (survey, prototype, fresh review, Miami screens,
+Grey) before it is built. Step 1 (the token) stands.
+
 ## Who else this touches
 
 - fhirant (step 1) is another session's repo: the change is ours, made in a
