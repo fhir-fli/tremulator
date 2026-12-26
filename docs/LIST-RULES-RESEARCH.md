@@ -88,29 +88,55 @@ configuration "is pre-distributed to users through a trustworthy channel".
   TigerConnect. Keybase's own email invites are called a "server-trusted TOFU
   system", where "the admin has to take Keybase's word".
 
-## What this means for each hole (recommendation)
+## Fresh review, 2026-12-25: recommendations withdrawn
 
-1. **Lost or stolen enroller phone.** An enroller's authority belongs to the
-   person, with a key on each of their phones, as Keybase sibkeys. Any of their
-   phones can revoke another of theirs at once; earlier signatures stay valid
-   (Keybase). Removing the person as an enroller still needs two others (D7). A
-   group whose only enroller loses every phone starts a new list; every phone is
-   told and must acknowledge before messaging on (Matrix's rule for a changed
-   master key; Keybase's reset). So a group should have two enrollers on two
-   phones from the start, and the set-up screen says why.
-2. **Newcomer far away.** Their phone learns the list's start from the join step
-   and checks it against every real member it talks to: each message carries the
-   sender's list head, encrypted (Apple's gossip, KT 3.4). A mismatch stops
-   messaging and says so. The enroller's call check stays for the newcomer's key.
-3. **Held back and forked.** Each entry carries a sequence number and the hash of
-   the one before (Keybase). Phones keep the newest they have seen, refuse an older
-   or forked list, and keep proof of it (Keybase, KT). The server orders entries; an
-   entry built on an old head is refused and signed again on the new one (RFC 9750
-   5.2.1). A phone whose list is more than 48 hours old cannot start a new chat
-   until it updates (Apple's 48 hours; KT 7.1's bound). Each message's list head
-   (point 2) catches a server holding back a removal from some phones.
-4. **Where it lives:** the internet-facing Tremulator server (D2, D4, D11).
+All 37 quotes were found in the sources (fetched with plain curl, all 200). But the
+first recommendations used them for things they do not say:
+- Restarting the list "on a click" is trust on first use; Keybase makes a reset
+  user be re-invited, and Matrix's rule is for one user's changed key.
+- Apple's 48 hours is a promise signed by Apple's server; the IETF draft's
+  staleness limit rests on heads "signed by the transparency log". Our server
+  signs nothing, so a list-age rule either does nothing or blocks every quiet
+  48 hours.
+- Gossip only catches a split between people who talk to each other (draft 3.4:
+  "gossiping users are reasonably expected to form a connected graph"). A
+  newcomer given a whole fake list never meets the real one.
+- Checks are for consistency, not equality, and a fork needs a way to be reported.
+- "Two enrollers from the start" does not survive one lost enroller; three are
+  needed under two signatures, and nobody was named to sign an enroller's own
+  second phone.
+- Matrix's "SHOULD NOT be displayed" is about devices their owner has not signed.
+  So "wait" is supported for a new person (work tools), not for a known
+  clinician's new phone, where eight products let the person approve it. Waiting
+  there stays our choice, from D7 and the F01 plan.
 
-2 a.m.: wait for an enroller, as Grey leans and D7 says. Every work tool surveyed
-makes a newcomer wait for an admin, and Matrix hides messages from unsigned
-devices. Only consumer messengers let strangers message unchecked.
+The draft's own verdict (3.4): "Applications that do not provide their users with
+a trusted third party, anonymous communication, or peer-to-peer communication are
+not secure."
+
+## The standard route MLS itself names: an organisation's certificates
+
+- RFC 9420 3: "MLS assumes a trusted AS but a largely untrusted DS." Credential
+  types are `basic` and `x509` (5.3, read as a summary, to be read verbatim).
+- RFC 9750 2.2: in a PKI, "the AS would comprise the certificate issuance and
+  validation processes"; 4: "the compromise of the AS could allow an adversary to,
+  among other things, impersonate group members".
+- RFC 9608 (Standards Track): short-lived certificates make revocation
+  unnecessary, because "the certificate validity period is shorter than the time
+  needed to detect, report, and distribute revocation information."
+- RFC 9420 3.2: "members that don't update SHOULD eventually be removed from the
+  group."
+- Wire's ID Shield runs MLS with certificates from the organisation's identity
+  provider (pasted help page, ROSTER-SURVEY.md). Wire's docs read did not say
+  who issues, how long a certificate lives, or what others see; its core-crypto
+  library "provides end-to-end identity (E2EI) support via X509 credentials".
+- Threshold signing for an issuer: FROST (RFC 9591) is Informational, not a
+  standard; NIST's threshold call takes submissions until 2027-03-15. No standard
+  two-signature issuer exists yet.
+
+What this would mean for us (to be checked, not decided): enrollers issue
+short-lived certificates to each person's phone; phones pin the group's issuer
+at join; a removed or lost phone simply stops being renewed, so a held-back
+removal ends when the certificate runs out, with no list freshness rule. Still
+open in every design read: a stolen issuer key, and a newcomer who never meets
+anyone in person.
