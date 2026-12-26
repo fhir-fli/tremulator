@@ -198,7 +198,7 @@ Two fresh reviews found holes that screens cannot fix. They are rules of the lis
 itself, and they will be designed from published designs, not by hand: Keybase's
 signed chains and Merkle tree, the IETF key transparency work, WhatsApp's and
 Signal's published key transparency, and the MLS architecture's authentication
-service (RFC 9750). Until then, no prototype.
+service (RFC 9750). Read 2026-12-25; the recommended rule for each hole is in LIST-RULES-RESEARCH.md, awaiting a fresh review and Grey.
 
 1. **Losing the only enroller's phone.** One enroller cannot sign their own second
    phone, so if their phone is lost nobody can sign again, and the thief holds a
@@ -228,4 +228,4 @@ contact's code later (Signal, WhatsApp). Whether an unchecked newcomer may messa
 marked "not yet checked", or must wait, is a change to D7 and is Grey's to make.
 
 Grey 2026-12-25: "I feel like they should wait for an enroller", and the answer
-must come from research, not a guess. Research under way; D7 stands until then.
+must come from research, not a guess. Research done (LIST-RULES-RESEARCH.md): every work tool surveyed makes a newcomer wait for an admin, and Matrix hides messages from unsigned devices. Recommendation: wait, as D7 says.
