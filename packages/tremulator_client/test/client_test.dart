@@ -286,6 +286,12 @@ void main() {
     expect(log.where((e) => e['event'] == 'sign-in-refused'), hasLength(1));
     expect(log.where((e) => e['event'] == 'collect-failed'), isEmpty);
     expect(fay.signInRefused, isTrue);
+    expect(
+      await fay.flushTicks(),
+      isFalse,
+      reason: 'nothing goes while refused',
+    );
+    expect(asks, asked, reason: 'and no token is asked for');
 
     // Let in again: resume fetches what waited.
     signedIn = true;
