@@ -267,8 +267,8 @@ Source: https://learn.microsoft.com/en-us/mem/intune/fundamentals/multi-admin-ap
 - Bank dual authorisation help from Lloyds and Bank of Scotland (error pages, see below); Barclays page gives no buttons or expiry.
 
 ## Pages to paste
-- https://cashflow360.bill.com/hc/en-us/articles/360004103931 (403 Forbidden; Chase payment dual control)
-- https://www.lloydsbank.com/business/banking-online/payment-control-examples.html (served an error page)
+
+None left. Grey tried the last two on 2026-12-25: the Chase dual-control article (cashflow360.bill.com) needs a Chase login and sent him to chase.com; the Lloyds "payment control examples" address showed the same page as the Lloyds payment-control page already recorded, with its expandable sections empty. So Chase dual control is not covered.
 
 ## Fresh review, 2026-12-25
 
