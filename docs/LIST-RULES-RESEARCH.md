@@ -203,58 +203,54 @@ A split keeps D7 whole, on a standard precedent:
   removal reaches chats as an MLS Remove. These go in the design, each with its
   source, before any prototype.
 
-## Design from sources: status answers and removal (proposed 2026-12-25)
+## Design from sources: status answers and removal (withdrawn 2026-12-25)
 
-Sources read verbatim this time: CA/Browser Forum Baseline Requirements (BR.md,
-cabforum/servercert main) section 4.9.10; RFC 6960 4.2.2.1-4.2.2.2; RFC 6066
-section 8; RFC 7633 4.2-4.3; RFC 9420 3.2 and 12.1.8.
+A fresh review showed the status-service design did not do what it claimed:
+- The removal commit travels through the same server, so a server that holds
+  back the removal can hold back the commit too. RFC 9750 5.2: "a DS can simply
+  refuse to relay messages to and from a given client ... other clients cannot
+  generally detect this form of Denial-of-Service."
+- Inside one MLS epoch every member holds the keys, so "no messages to or from"
+  a removed phone cannot be enforced until the Remove is committed.
+- A stolen phone that only listens never triggers a status check; with the
+  status service down, the 8-hour bound is gone.
+- Phones acted on "removed" from the status service or the server, neither of
+  which carried an enroller's signature: a broken server could remove anyone,
+  enrollers included, bypassing D7.
+- Wrong section numbers: the BR quotes are from 4.9.9, not 4.9.10; the RFC 7633
+  "MUST NOT distinguish" sentence is 4.2.3.1. BR applies to public web server
+  certificates; its 8 hours is an operations floor, not a safety bound. RFC 7633
+  4.3.3 is stricter than quoted: where policy mandates a valid certificate "the
+  client MUST refuse the connection". The RFC 9420 "not authorized ... invalid"
+  sentence belongs to the new-member paragraph.
 
-### 1. How long a status answer lasts
+## Revised design (proposed 2026-12-25)
 
-- BR 4.9.10: "OCSP responses for Subscriber Certificates MUST have a validity
-  interval greater than or equal to eight hours and less than or equal to ten
-  days." For intervals under sixteen hours, a new answer comes "prior to one-half
-  of the validity period before the `nextUpdate`".
-- Proposal: **8 hours, renewed after 4** (the band's short end, and its rule for
-  short answers). A removal held back by the server then ends within 8 hours.
-  Cost: each phone asks every 4 hours, small for a group of clinicians
-  (unmeasured). A phone offline longer simply asks again when it reconnects;
-  Tremulator needs the internet anyway (D11).
+What MLS itself says a server can always do: refuse or delay delivery, and show
+different members different views, detectable "only by out-of-band comparison"
+(RFC 9750 5.2). No design read prevents that. D7 promises something narrower and
+achievable: "a compromised server cannot invent a consultant."
 
-### 2. Who carries the answer
+1. **Adds and removals are both signed by enrollers, and phones check both.**
+   A phone adds a person or phone only with enough enroller signatures (D7), and
+   commits a Remove only on a removal signed by enough enrollers (removing an
+   enroller needs the higher setting, D7). A server cannot add or remove anyone.
+   The server, as an MLS external sender, may deliver a Remove proposal (RFC 9420
+   12.1.8: an outside sender may propose "add", "remove", "psk", "reinit",
+   "group_context_extensions"); phones accept it only with the enroller-signed
+   removal attached, and never an external Add. That restriction is ours.
+2. **One order, chosen by the server.** D4 already makes the internet-facing
+   server the one that orders messages. RFC 9750 5.2.1: "The Delivery Service is
+   trusted to break ties when two members send a Commit message at the same
+   time", and clients "only apply the first valid Commit for an epoch".
+3. **A lost phone, normal case (server honest): removed at once** (D22). The
+   enroller signs the removal; the first member online commits it; the removed
+   phone gets no keys from the next epoch (RFC 9420 3.2: "The Commit message
+   provides new entropy to all members of the group except the removed member").
+4. **A server that holds back a removal** is the delivery attack RFC 9750 5.2
+   says cannot be prevented, only detected by comparing views out of band. Stated
+   as a limit, not hidden. No status service: it did not change this.
+5. **Unchanged from the survey:** a new person or phone waits for an enroller.
 
-- Each phone fetches its own answer and attaches it to what it sends: its key
-  package, and its messages from time to time. Precedent: RFC 6066 section 8,
-  where the certificate holder sends its status "in the TLS handshake, saving
-  roundtrips". A phone that gets none from a sender asks the status service
-  itself (RFC 7633: validity may be "established through other means (for
-  example, by successfully obtaining the OCSP data from another source)").
-
-### 3. What a phone does with no answer, or a "removed" answer
-
-- RFC 7633 4.2.3.1: a client "SHOULD reject" a missing required status, but "MAY
-  accept ... if the validity ... can be established through other means", and
-  4.2: a client accepting anyway "MUST NOT distinguish that connection as
-  secure". Wire: an expired or revoked credential is "A-OK" but the conversation
-  turns `NotVerified`.
-- Proposal: **"removed": no messages to or from that phone, and its removal is
-  committed** (below). **No answer** (status service unreachable): messages still
-  go, and that person shows "not checked since {time}" in the chat, never the
-  verified mark. A 2 a.m. consult is never blocked by an unreachable status
-  service; it is blocked only by a known removal.
-
-### 4. How a removal reaches every chat
-
-- RFC 9420 12.1.8: an outside party may propose a removal, "an automated service
-  might propose removing a member", if it is "pre-provisioned" in the group's
-  `external_senders` extension; "External proposals that are not authorized are
-  considered invalid." Wire's server holds a key that "is used by the server to
-  sign External Remove Proposals" (Wire MLS docs).
-- RFC 9420 3.2: "Any member of the group can send a Remove proposal followed by
-  a Commit message."
-- Proposal: an enroller signs the removal; the status service answers "removed"
-  from then on; the server, listed as an external sender, sends a Remove
-  proposal to every chat the phone is in; the first member online commits it.
-  Any member's phone that sees "removed" commits the removal itself, so a server
-  that holds back its proposal does not stop it. Phones accept only Remove from
-  the external sender, never Add (adds come only with enroller signatures).
+Still to settle in the build plan: whether phones compare views from time to time
+(RFC 9750 5.2's `epoch_authenticator` comparison) and how a mismatch is shown.
