@@ -234,66 +234,18 @@ achievable: "a compromised server cannot invent a consultant."
 
 1. **Adds need enroller signatures, checked by phones** (D7). A server cannot
    add anyone. Phones reject every outside Add.
-2. **Removals: who may sign** (fourth revision, 2026-12-25). Hand-made rules kept
-   failing review (a stolen enroller phone that nobody could remove; a server
-   removing anyone through the 30-day branch). So this revision copies one
-   published, working design, Keybase, and departs from it only where D7 says so.
-   - **Keybase's rules:** an account has several device keys ("sibkeys"), "any
-     number of sibling keys (called sibkeys) which can all sign links"; any of
-     them can revoke another ("revoke" link: "they can no longer sign new
-     links"). Teams: "An admin can add or remove admins, readers, and writers to
-     the team", by a single admin-signed `team.change_membership` link.
-   - **So:** any of a person's phones on the list removes another of their phones,
-     at once (D22; SPEC.md "marked lost by its owner from another device"). An
-     enroller removes any ordinary person or phone with one signature (NIST AC-2,
-     Slack, Entra, Bitwarden, Keybase; see the next section).
-   - **D7's departure:** removing someone as an enroller needs the higher setting.
-     Removing an enroller's phone is a phone removal (one enroller, or the
-     enroller's own other phone), so a stolen enroller phone is always removable
-     at once. (Revision 3 had extended D7 to enroller phones; with two enrollers
-     and one phone stolen, nobody could remove it. Withdrawn.)
-   - **A phone quiet for 30 days** (SPEC.md, RCC.16 9.5.4): the server cannot be
-     believed about quietness or about its key stock, so it only flags the phone
-     on the enrollers' screens; an enroller signs the removal. NIST AC-2(3) has
-     the organisation disable inactive accounts within a time it defines; it
-     does not hand that to the server. (Revision 3 let the server remove on its
-     own word. Withdrawn.)
-   - **Main phone** (revision 3, from a reading of Signal that the survey does not
-     support for removal): withdrawn.
-   - **What a removal names:** the list entry for that phone (its signing key and
-     the entry's number), so an old removal cannot be replayed against a key
-     signed back in later under a new entry. See point 3.
+**Status 2026-12-25: points 2 to 7 of this design are withdrawn.** Four rounds
+of hand-made removal rules each failed fresh review. The fourth let one enroller,
+or a thief with one enroller's phone, remove every other enroller's phones and
+take over for good; it also misread Keybase (an admin there removes users, not
+other people's devices), overturned Grey's 2026-12-16 30-day rule without saying
+so, and gave Grey a one-sided question about new phones. Kept from this section:
+point 1 (adds need enroller signatures, checked by phones) and the delivery limit
+of RFC 9750 5.2.
 
-3. **What a removal names, and where its signature travels.** An MLS Remove
-   names only a seat number, which differs from chat to chat (RFC 9420: `uint32
-   removed`). So the signed removal names the phone's list entry (signing key and
-   entry number), and travels in
-   the message's `authenticated_data` ("It is up to the application to decide
-   what authenticated_data to..."). Phones check it there.
-4. **Outside proposals.** RFC 9420 12.1.8 lets an outside sender propose "add",
-   "remove", "psk", "reinit" and "group_context_extensions". Phones accept only
-   Remove, and only as in point 2; the other four are rejected (ours).
-5. **One order, chosen by the server.** D4 already makes the internet-facing
-   server the one that orders messages. RFC 9750 5.2.1: "The Delivery Service is
-   trusted to break ties when two members send a Commit message at the same
-   time", and clients "only apply the first valid Commit for an epoch".
-6. **A server that withholds a removal from everyone** cannot be caught by
-   comparing views, since everyone then agrees. An owner's phone removing their
-   other phone is in the same chats and can see whether the removal was committed,
-   and says so if not (ours). An enroller is not in every chat and cannot; that
-   case rests on delivery, a limit of MLS (RFC 9750 5.2). A lost phone plus a server withholding its removal is
-   outside what MLS can promise; THREAT-MODEL.md A7 ("anything sent after
-   revocation") should say so.
-7. **A new person waits for an enroller** (the survey's work tools). **A known
-   clinician's new phone:** the F01 plan says an enroller signs every phone. The
-   survey's majority (eight products) and Keybase let a person's existing phone
-   add their new one. Following Keybase here would also let a person whose phones
-   were all removed by mistake be re-added by one enroller, as a new person. This
-   is a change to an approved plan, so it goes to Grey with this evidence.
-
-Still open: a deployment whose only enroller loses their only phone (start a new
-list, everyone re-invited, as Keybase re-invites a reset user); and a stolen
-key signing onto an old copy of the list (ENROLLER-SCREENS hole 3).
+Next: copy a published design built for exactly this, threshold-signed keys with
+rollback, freeze and compromise recovery, instead of composing rules: The Update
+Framework (TUF) specification, used by Sigstore, is the candidate to read first.
 
 ## Removal signatures: answered by research, not by Grey (2026-12-25)
 
