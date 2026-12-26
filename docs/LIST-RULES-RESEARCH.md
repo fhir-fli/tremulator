@@ -124,7 +124,7 @@ not secure."
 - RFC 9608 (Standards Track): short-lived certificates make revocation
   unnecessary, because "the certificate validity period is shorter than the time
   needed to detect, report, and distribute revocation information."
-- RFC 9420 3.2: "members that don't update SHOULD eventually be removed from the
+- (RFC 9420 3.2, about members who stop sending key updates, not certificates:) "members that don't update SHOULD eventually be removed from the
   group."
 - Wire's ID Shield runs MLS with certificates from the organisation's identity
   provider (pasted help page, ROSTER-SURVEY.md). Wire's docs read did not say
@@ -141,61 +141,64 @@ removal ends when the certificate runs out, with no list freshness rule. Still
 open in every design read: a stolen issuer key, and a newcomer who never meets
 anyone in person.
 
-## Wire's certificate route, read from its source and server docs (2026-12-25)
+## Wire's certificate route, read from its source and server docs (2026-12-25, corrected after fresh review)
 
 Sources: wireapp/core-crypto at a15c793 (2026-12-23), cloned and read;
 wireapp/wire-server `docs/src/understand/team-feature-settings.md` and
 `docs/src/developer/reference/config-options.md` (read via the GitHub API).
 
-- Each device gets an X.509 certificate from an ACME server (RFC 8555) that the
-  organisation runs; Wire's test setup uses step-ca. Server docs: "The client
-  enrolls using the Automatic Certificate Management Environment (ACME) protocol".
-- Two proofs before a certificate is issued: `wire-dpop-01` (the Wire server
-  vouches for the device) and `wire-oidc-01` (the person signs in to the
-  organisation's identity provider). e2e-identity/README.md.
-- Renewal: "After the grace period has expired, the client will not allow the
-  user to use the application until they have logged to refresh the
-  certificate. The default value is 1 day (86400s)." (`verificationExpiration`).
-- Certificate lifetime: not stated in the docs read; the test walkthrough's
-  `notAfter` is 10 years ahead, a test value. Unknown.
-- Revocation: certificate revocation lists through a "CRL proxy" (`crlProxy`).
-  But core-crypto's device status says "Note: revocation is not yet implemented."
-  (crypto-ffi/src/identity/wire.rs).
-- What others see: a conversation is `Verified` ("All clients have a valid E2EI
-  certificate"), `NotVerified` ("Some clients are either still Basic or their
-  certificate is expired") or `NotEnabled` (conversation_state.rs). A device is
-  Valid, Expired or Revoked.
-- Trust anchor: the app adds the organisation's root with `add_trust_anchor`
-  ("A trust anchor can only be added once", pki_env/mod.rs). Where the app gets
-  that root from is not in core-crypto. Unknown.
-- One issuer, no two-signature rule: nothing in what was read resembles D7's
-  "one or two signatures".
+- Each device gets an X.509 certificate through ACME (RFC 8555): "The client
+  enrolls using the Automatic Certificate Management Environment (ACME)
+  protocol". The docs give the address form "https://acme.{backendDomain}/..."
+  and say the ACME server must know the Wire server's token-signing key. Who
+  runs it is not stated. Wire's tests use step-ca.
+- The client completes two challenges: `wire-dpop-01` (the Wire server vouches
+  for the device) and `wire-oidc-01` (the person signs in to the organisation's
+  identity provider) (dpop_challenge.rs). Whether the ACME server refuses with
+  only one is in step-ca's Wire code, not read.
+- Lifetime: the app asks for it, `validity_period_secs`, "Certificate validity
+  period in seconds" (crypto-ffi/src/e2ei/mod.rs); tests use 3,600 s. What
+  Wire's shipped apps ask for, and any cap the issuer applies: unknown.
+- The 1-day setting is a grace period to "snooze" the identity-provider login,
+  "enforced separately by each client", after which the app locks until the
+  person signs in again. Not a certificate lifetime.
+- Revocation is checked: a revocation-list store with a 24-hour maximum age
+  (e2e-identity/src/validation/mod.rs), and revoked certificates show as Revoked.
+  A stale comment on the status says "revocation is not yet implemented".
+- **An expired or revoked certificate does not remove anyone.** core-crypto:
+  "Revoked and expired credentials are A-OK. They still degrade conversations
+  though." (crypto/src/mls_provider/mod.rs). The conversation turns from
+  `Verified` to `NotVerified`. This follows RFC 9420 5.3.2: members "SHOULD accept
+  signatures from members with expired credentials", and "If a member finds that
+  another member's credential has expired, they may issue a Remove."
+- Roots: the app adds trust anchors (`add_trust_anchor`) and can remove them
+  (`remove_trust_anchor`); several are allowed. The library does not pin one
+  root. Where apps get the root from: not in core-crypto, unknown.
 
-What maps to us: the enroller's in-person check takes the place of Wire's
-identity-provider sign-in; the group's issuer would be run by the enrollers, not
-by the server. What does not map: D7's two signatures (no standard two-signature
-issuer: FROST is Informational, NIST's call is open), and Wire's own
-revocation, which is not built.
+## Correction: no decision on D7 is needed
 
-## The question this leaves (for Grey, resting on D7, 2026-09-21)
+The previous version of this section said no design read meets D7 and put a
+question to Grey. A fresh review showed that was wrong:
+- The IETF draft's "are not secure" sentence is about undetected forks in a key
+  transparency log ("as the transparency log can present forked views to
+  different users without detection"), not a verdict on our design.
+- D7's two signatures need no threshold cryptography: a phone can check two
+  ordinary signatures. "No standard two-signature issuer" is not a reason D7
+  cannot be met.
+- Short-lived certificates do not remove anyone by themselves (RFC 9420 5.3.2;
+  Wire, above). A removal is an MLS Remove, committed by a member or the server.
 
-D7 says: "Phones trust the signature, not the server, so a compromised server
-cannot invent a consultant." Read as "no always-on party is trusted at all",
-no design read meets it and still handles removal and stale lists:
-- The IETF draft: without "a trusted third party, anonymous communication, or
-  peer-to-peer communication", such systems "are not secure" (3.4).
-- Short-lived certificates (RFC 9608) need an issuer that is always on, to renew
-  them; enrollers' phones are not always on.
-- Wire splits the trust: a certificate needs both its server's proof
-  (`wire-dpop-01`) and the person's identity-provider sign-in (`wire-oidc-01`),
-  and the issuer (step-ca) is a separate service. Breaking the messaging server
-  alone does not issue a certificate.
-
-The nearest standard-backed reading of D7: an always-on issuer on the group's
-internet-facing server, separate from fhirant, that issues short-lived
-certificates only to a phone an enroller has signed for (the enroller's check
-standing where Wire has the identity-provider sign-in). Phones pin that issuer
-at join. A removed or lost phone is simply not renewed. What it costs: whoever
-breaks the issuer itself can issue certificates, as with any certificate
-authority (RFC 9750 4: AS compromise lets an adversary "impersonate group
-members"). Two signatures would be checked by the issuer, not by phones.
+A split keeps D7 whole, on a standard precedent:
+- Enrollers sign each person's phone credential on their own phones; phones
+  check the enroller signatures (one or two), so a compromised server cannot
+  invent a consultant. RFC 9420 5.3 credentials may carry certificate chains.
+- A separate always-on service says only whether a credential is still good,
+  signed with a key delegated for that job alone. Precedent: RFC 6960 (OCSP)
+  4.2.2.2, "The key that signs a certificate's status information need not be
+  the same key that signed the certificate", delegated by a certificate marked
+  id-kp-OCSPSigning. A broken status service can then only delay or falsely
+  report a removal, never add a person.
+- Not yet worked out: how long a status answer is good for (RFC 6960 has
+  thisUpdate and nextUpdate), what a phone does when it has none, and how a
+  removal reaches chats as an MLS Remove. These go in the design, each with its
+  source, before any prototype.
