@@ -1,6 +1,6 @@
 # F01 build plan: two clinicians text one to one inside Scarab
 
-Status: PROPOSED 2026-12-25, waiting for Grey.
+Status: APPROVED (Grey 2026-12-25: "yes"). Building.
 
 F01 (features.json): A signs into Scarab once, opens Messages, taps Start
 chat, picks B from the staff list and sends "hello". B's list shows the chat
