@@ -72,7 +72,9 @@ class Mailbox {
   /// The authorization headers for one request. The source is asked every
   /// time, not cached here: it keeps its own token while it is good, renews
   /// it before it runs out, and refuses once the person has signed out
-  /// (fhirant `_personToken`). A source that throws is a [MailboxSignInError].
+  /// (fhirant `_personToken`). A [TokenRefused] from it is a
+  /// [MailboxSignInError]; anything else it throws is a plain
+  /// [MailboxError], an outage.
   Future<Map<String, String>> _auth({required bool fresh}) async {
     final source = _tokens;
     final String? t;
@@ -81,13 +83,12 @@ class Mailbox {
     } else {
       try {
         t = await source(fresh: fresh).timeout(requestTimeout);
-      } on TimeoutException catch (e) {
-        throw MailboxError('token request failed: $e');
-      } on http.ClientException catch (e) {
-        // A dead link on the way to the token, not a refusal.
-        throw MailboxError('token request failed: $e');
-      } catch (e) {
+      } on TokenRefused catch (e) {
         throw MailboxSignInError(e);
+      } catch (e) {
+        // A timeout, a dead link, a captive portal's page, a server error:
+        // an outage, whatever its type, unless the source said refused.
+        throw MailboxError('token request failed: $e');
       }
     }
     return {if (t != null) 'Authorization': 'Bearer $t'};

@@ -257,7 +257,7 @@ void main() {
         tokens: ({required fresh}) async {
           asks++;
           if (!signedIn) {
-            throw StateError('signed out');
+            throw const TokenRefused('signedOut');
           }
           return 'any';
         },
@@ -285,6 +285,14 @@ void main() {
     expect(asks, asked);
     expect(log.where((e) => e['event'] == 'sign-in-refused'), hasLength(1));
     expect(log.where((e) => e['event'] == 'collect-failed'), isEmpty);
+    expect(fay.signInRefused, isTrue);
+
+    // Let in again: resume fetches what waited.
+    signedIn = true;
+    final got = fay.incoming.first.timeout(const Duration(seconds: 10));
+    await fay.resume();
+    expect((await got).text, 'after sign-out');
+    expect(fay.signInRefused, isFalse);
   });
 
   test('closing while a collect fails reports it and does not throw', () async {

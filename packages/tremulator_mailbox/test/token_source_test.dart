@@ -79,7 +79,7 @@ void main() {
       base: server.base,
       tokens: ({required fresh}) async {
         if (!signedIn) {
-          throw StateError('signed out');
+          throw const TokenRefused('signedOut');
         }
         return token;
       },
@@ -91,9 +91,9 @@ void main() {
       m.pending(),
       throwsA(
         isA<MailboxSignInError>().having(
-          (e) => e.cause,
+          (e) => e.cause.reason,
           'cause',
-          isA<StateError>(),
+          'signedOut',
         ),
       ),
     );
@@ -121,6 +121,10 @@ void main() {
       for (final failure in <Future<String?> Function()>[
         () => Completer<String?>().future, // never answers: the time limit
         () async => throw http.ClientException('connection refused'),
+        // A captive portal's page, a TLS drop, a server error: anything
+        // but TokenRefused is an outage.
+        () async => throw const FormatException('<html>'),
+        () async => throw StateError('handshake terminated'),
       ]) {
         final m = Mailbox(
           base: server.base,

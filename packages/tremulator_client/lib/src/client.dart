@@ -233,8 +233,25 @@ class Client {
 
   /// Set once the token source refused (signed out, refused, deactivated at
   /// the main server): no more retries, since none can succeed until the
-  /// person is let in again. Reported once as `sign-in-refused`.
+  /// person is let in again. Reported once as `sign-in-refused`; cleared by
+  /// [resume].
   bool _refused = false;
+
+  /// Whether the client has stopped on a sign-in refusal.
+  bool get signInRefused => _refused;
+
+  /// Starts again after a sign-in refusal, once the person is let in again
+  /// (signed back in, approved, reactivated): collects, and sends the ticks
+  /// that waited.
+  Future<void> resume() async {
+    if (!_refused) {
+      return;
+    }
+    _refused = false;
+    report({'event': 'resumed'});
+    _collectOrRetry();
+    unawaited(flushTicks());
+  }
 
   /// True, and retries stopped, when [e] is a sign-in refusal.
   bool _stopIfRefused(Object e) {
@@ -485,7 +502,8 @@ class Client {
   /// Tells the other members of [conversation] that the person read the
   /// messages [messageIds] (status 2, read). The app calls it when they are
   /// shown. True if every queued tick has gone; false if some wait for the
-  /// link, and will go on their own.
+  /// link, and will go on their own (after a sign-in refusal, once
+  /// [resume] is called).
   Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
     _queueTicks(conversation, [
       for (final id in messageIds) (messageId: id, status: Status.read.code),
@@ -549,9 +567,16 @@ class Client {
   /// some wait for the link (and will go on their own) or were dropped.
   /// One flush runs at a time and every caller shares it; a failed one
   /// keeps the ticks and tries again after [collectRetry]. It never throws.
-  Future<bool> flushTicks() => _flushing ??= _flushNow().whenComplete(() {
-    _flushing = null;
-  });
+  Future<bool> flushTicks() async {
+    if (_refused) {
+      // Nothing can go until [resume]: one token request per conversation
+      // would only be refused again.
+      return false;
+    }
+    return _flushing ??= _flushNow().whenComplete(() {
+      _flushing = null;
+    });
+  }
 
   /// Ticks not yet taken by the server: queued, or in a report that failed.
   int get ticksWaiting =>

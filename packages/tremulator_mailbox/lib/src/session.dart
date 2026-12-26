@@ -67,16 +67,32 @@ class MailboxError implements Exception {
   String toString() => 'MailboxError: $message';
 }
 
-/// The token source would not give a token: the person signed out, or the
-/// main server refused them (waiting, refused, deactivated, the phone
-/// unknown). [cause] is what the source threw. Not an outage: a timeout or
-/// a dead link on the way to the token is a plain [MailboxError]. Retrying
-/// will not help until the person is let in again, so tremulator_client
-/// stops retrying on it.
-class MailboxSignInError extends MailboxError {
-  /// Wraps what the token source threw.
-  MailboxSignInError(this.cause) : super('sign-in refused: $cause');
+/// What a [TokenSource] throws when the person will not get a token until
+/// someone acts: they signed out, or the main server refused them, has them
+/// deactivated, or does not know the phone. Only the source can tell a
+/// refusal from an outage, so it says so with this type; anything else it
+/// throws is taken as an outage and retried. In Scarab: fhirant's
+/// PersonSignInFailure with reason signedOut, refused, deactivated or
+/// unknownPhone becomes this; waiting (approval pending) and other are
+/// outages (fhirant: "A main server out of reach is not a refusal").
+class TokenRefused implements Exception {
+  /// Why, in the source's words.
+  const TokenRefused(this.reason);
 
-  /// What the token source threw.
-  final Object cause;
+  /// Why, in the source's words.
+  final String reason;
+
+  @override
+  String toString() => 'TokenRefused: $reason';
+}
+
+/// The token source refused ([TokenRefused]). Not an outage: retrying will
+/// not help until the person is let in again, so tremulator_client stops
+/// retrying on it until told to resume.
+class MailboxSignInError extends MailboxError {
+  /// Wraps the source's refusal.
+  MailboxSignInError(this.cause) : super('sign-in refused: ${cause.reason}');
+
+  /// The source's refusal.
+  final TokenRefused cause;
 }
