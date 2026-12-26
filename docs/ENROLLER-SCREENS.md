@@ -1,140 +1,181 @@
 # Who may message: the enroller's screens (proposal)
 
-Status: PROPOSED 2026-12-25, not yet reviewed. Built from decision D7 (DECISIONS.md)
-and the survey of 18 products (ROSTER-SURVEY.md). Nothing here is built.
+Status: PROPOSED 2026-12-25, revision 2 after a fresh review the same day.
+Built from decision D7 (DECISIONS.md), the F01 plan's "identity first" revision
+(F01-PLAN.md) and the survey of 18 products (ROSTER-SURVEY.md). Nothing here is
+built. Where the proposal goes beyond the survey or the decisions, it says "ours".
 
 ## The problem in plain words
 
 Before a phone sends a message to "Dr Okello, surgery", it has to know that the key
-it is encrypting to really belongs to Dr Okello. If the main server told the phone,
-anyone who broke into the main server could add a fake Dr Okello and read
-consults. D7 (Grey, 2026-09-21) settles this: people called enrollers sign each new
-person into a list, and phones trust the signatures, not the server. The deployment
-chooses whether one or two signatures are needed. Every addition is visible to
-everyone.
+it encrypts to really belongs to Dr Okello's phone. If the main server told the
+phone, anyone who broke into the main server could add a fake Dr Okello and read
+consults. D7 (Grey, 2026-09-21) settles this: enrollers sign each person and each
+of their phones into a list, and phones trust the signatures, not the server. The
+deployment chooses one or two signatures. Every addition is visible to everyone.
 
-These screens are how that happens day to day.
+## What stays as it is
 
-## What exists today, and how this fits
+The main server's own approval stays. Today an administrator approves each person
+on each phone, and that approval sets the person's role and lets the phone sync
+clinical records (fhirant `person_grant.dart`, `device_console.dart`). Messaging
+does not replace it. A person can chart while waiting for messaging, and the
+other way round. (Revision 1 proposed merging the two; the review showed that
+would drop the role step and make enrollers the gate for charting. Withdrawn.)
 
-- On a Scarab phone, anyone with "Can add people and set PINs" adds a person
-  (people-v2). The main server's People screen (people-server-v1) lists each new
-  person and change for an administrator to Confirm. fhirant keeps the person
-  "waiting" until the main server approves them (person_grant.dart).
-- That approval is made on the main server, so it is exactly the trust D7 says
-  phones must not rely on for messaging.
+Often the same person will do both. Whether the two can be done in one sitting is
+left for the prototype.
 
-**Recommendation: one approval, not two.** A new clinician should not need the
-administrator's Confirm and then a separate enroller's signature: Grey 2026-12-20, about the consult stage,
-"We don't want to duplicate work." The enroller's signature becomes the approval.
-The main server accepts a person once enough enrollers have signed them, and shows
-that on its People screen instead of its own Confirm button. This needs fhirant to
-check enroller signatures: a work item for fhirant, offered to its session first.
+## Where trust starts
+
+- **The list starts with its first enroller.** When the deployment is set up, the
+  first enroller's phone writes the list's opening entry: their own phone's key,
+  marked enroller, and the setting (one or two signatures), signed by that key.
+  This is the only entry that signs itself. (Ours; the survey's products do not
+  publish how their first admin is made.)
+- **A phone learns that opening entry from an enroller's phone, never from the
+  server.** During the check (Screen 3) the newcomer's phone scans the enroller's
+  QR, which carries a fingerprint of the opening entry. From then on the phone
+  accepts only list entries that chain back to it. A server that sends a different
+  list is refused. (Ours, on the pattern the survey shows: trust passes by a QR
+  scan between two phones, in WhatsApp, Signal, Element, Keybase, 1Password.)
+- **Every change to the list is signed**, and phones check the signatures and the
+  setting themselves.
 
 ## Who the enrollers are
 
-- **The first enroller is the person who sets up the main server**, signing from
-  their own phone. Survey: the person who creates the account or team becomes its
-  first owner or admin in Bitwarden, Keybase teams and 1Password.
-- Enroller is one ability on the signed list, held by named people, at any number
-  of places (D7: "at a different university or in the capital").
-- It is separate from "Can add people and set PINs", which is about one phone.
-  Usually the same people will hold both; the screens say which is which.
-- Adding or removing an enroller, or changing one signature to two, needs the
-  higher of the two settings (D7). Survey: AWS puts changes to its approval team
-  under the team's own approval; Citi puts changes to who may approve under
-  maker-checker.
+- Enroller is an ability on the signed list, held by named people at any number of
+  places (D7: "at a different university or in the capital").
+- It is separate from Scarab's "Can add people and set PINs", which is about one
+  phone, and from the main server's administrator.
+- **Adding an enroller** needs the current setting.
+- **Changing one signature to two, or two to one**, needs two signatures (D7: "the
+  higher threshold"). So a deployment moves to two only once it has two enrollers.
+- **Removing an enroller** needs two signatures from enrollers other than the one
+  removed (D7). If fewer than two others exist, add one first. (The "two others"
+  rule is ours; without it the person removed could block their own removal.)
+- Removing an enroller does not undo the people they signed. Their signatures were
+  valid when made. Anyone they signed who should go is removed one by one.
+- Survey support for putting changes to the approvers under the stricter rule: AWS
+  ("team changes need team approval") and Citi (user and entitlement changes under
+  maker-checker).
 
 ## Screen 1. The newcomer's waiting screen (their own phone)
 
-Shown after someone is added on a Scarab phone and opens Messages.
+Shown when a person on a phone opens Messages and that phone is not yet on the
+list.
 
-- "Waiting to be added to messaging." Then who can do it: the enrollers by name,
-  nearest first if known.
-- A short code, 6 digits, and a QR, for the enroller to check. Survey: the waiting
-  side shows a code or QR and which trusted device to go to (Signal, WhatsApp,
-  Element, Keybase, 1Password, Apple, Bitwarden).
-- Everything else in Scarab works while waiting. Only Messages waits.
-- When signed: "You can now send messages." When refused: "Not added to messaging.
-  Ask {enroller}." No reason shown on the phone (ours; the reason is kept in the
-  record).
+- "Waiting to be added to messaging." Then the enrollers by name.
+- A QR to show the enroller, and a button "Scan the enroller's code".
+- Everything else in Scarab works while waiting.
+- When signed: "You can now send messages." When refused: "Not added to
+  messaging. Ask {enroller}." The reason is kept in the record, not shown on the
+  phone (ours).
 
-## Screen 2. The enroller's list (enroller's phone or computer)
+## Screen 2. The enroller's list
 
-In Messages, a row at the top only enrollers see: "3 people waiting to be added".
-Opens a list: name, occupation and specialty, photo if one was taken, who added
-them in Scarab, on which phone, when, and "needs 1 more signature" where two are
-set.
+In Messages, a row only enrollers see: "3 waiting to be added". Each entry: name,
+occupation, specialty, new person or new phone, who added them in Scarab and when,
+and "needs 1 more signature" where two are set.
 
-## Screen 3. Checking one person
+**What is not proof.** The name, photo and "who added them" come from the main
+server and are not signed. Anyone with a clinician sign-in can write them today
+(F01-WHOSE-PHONE.md, item 1). So the screen labels them as what the person
+entered, and the check below is what counts.
 
-- Name, occupation, specialty, photo, who added them, phone, when.
-- The check: scan the newcomer's QR, or ask them to read their 6 digits and type
-  them, or compare the code on both screens. Advice line: "Check in person, or by a
-  call to a number you already know." Survey: in person or another trusted channel
-  (Signal, Element, Apple, Bitwarden, 1Password).
-- Two buttons: "Add to messaging" and "Refuse". Survey: almost every product gives
-  a named confirm and a named refuse.
-- Refuse asks one line of why, kept in the record.
-- **The photo is ours.** No surveyed product shows a photo to the approver (where it
-  could be checked; see the survey's caveat). Grey 2026-12-18 wanted providers'
-  photos; it helps the enroller see who they are adding.
-- Can't approve yourself, and the person who added them in Scarab can't be the only
-  signature when two are set. Survey: no self-approval in GitHub, AWS, Intune,
-  Citi, Lloyds.
+## Screen 3. The check (enroller and newcomer together)
+
+- **In person (the normal case):** each phone scans the other's QR. The enroller's
+  phone reads the newcomer's key; the newcomer's phone reads the list's opening
+  fingerprint. Survey: QR scan between two phones (WhatsApp, Signal, Element,
+  Keybase, 1Password).
+- **At a distance (enroller in the capital):** the enroller's screen and the
+  newcomer's screen each show the same long number, 60 digits in groups of five,
+  read aloud on a call to a number the enroller already knows. Survey: WhatsApp's
+  60-digit security code, Keybase's 8 or 9 words, Bitwarden's fingerprint phrase,
+  all read in person or over another trusted channel (Signal, Element, Apple,
+  Bitwarden, 1Password). Not a short code: a short fingerprint of a key can be
+  matched by making many keys (a fresh review made a million keys in 31 seconds on
+  one core).
+- The enroller sees the person's details, then the buttons "Add to messaging" and
+  "Refuse". Refuse asks one line of why. Survey: a named confirm and a named refuse
+  in almost every product.
+- **Photo (ours):** the enroller takes the person's photo during the check, and it
+  goes into the signed entry. That photo, unlike the one from the main server, is
+  proof that this enroller saw this face. Grey 2026-12-18 wanted providers'
+  photos; no surveyed product shows one to its approver (see the survey's caveat).
+- The enroller cannot sign their own new person or phone. Where two signatures are
+  set, the two must be different enrollers. Survey: GitHub (no self-approval),
+  Intune (an admin cannot approve their own request), Citi (maker cannot be
+  checker).
 
 ## Screen 4. The second signature (when two are set)
 
-- Same screen, plus "Signed by {first enroller}, {time}".
-- The second enroller does their own check: the code again, not the first
-  enroller's word. Survey: the checker uses their own login and device (Citi, AWS).
-- **Unsigned requests lapse after 7 days**; the newcomer is told and can ask again.
-  Survey: Bitwarden admin approval 1 week, Intune 3 days, AWS 24 hours, GitHub none.
-  7 days follows Bitwarden, the nearest product (people and devices, not payments);
-  a 24-hour limit would lapse over one enroller's weekend off.
+- Same check, done again by the second enroller: their own scan or their own
+  number read-out, not the first enroller's word. Survey: Citi's checker uses their
+  own login and their own device.
+- Shows "Signed by {first enroller}, {time}".
+- **Requests with too few signatures drop off the list after 7 days**; the
+  newcomer is told and can ask again. A request has no power until signed, so the
+  limit only keeps the list tidy, and the server may clear it. Survey: Bitwarden
+  admin device approvals 1 week, Intune 3 days, AWS 24 hours, GitHub none stated.
+  7 days is ours: a 24-hour limit would lapse over one enroller's day off.
 
-## Screen 5. What everyone else sees
+## Screen 5. What everyone sees
 
-- A list, "Added to messaging", in Messages settings: who, signed by whom, when;
-  removals too. Every phone can see it (D7: visible, not an approval step).
-- No chat message per addition. Survey: other members are mostly not told (Signal,
-  Element, Apple); Wire is the exception. D7 asks for visibility, which the list
-  gives without a message in every chat.
-- In a chat, a person's details show "Added by {enroller}, {date}".
+- A list, "Added to messaging", in Messages settings: every person and every phone
+  added or removed, who signed, when. Every phone can see it, and it is read from
+  the signed list, so the server cannot hide an entry from a phone that has the
+  later ones. (D7: visible, not an approval step.)
+- No message in every chat for a new person. A chat's details show "Added by
+  {enroller}, {date}".
 
-## A person's new phone (same person, not a new person)
+## A person's new phone
 
-- **The person approves it from their phone already in use**: scan a QR shown on
-  the new phone, then confirm. No enroller. Survey: the same person approves their
-  own new device in Signal, WhatsApp, Element, Keybase, 1Password, Apple, Google.
-- Each chat they are in shows "{name} is using a new phone." Survey: key changes
-  are announced to contacts (Signal, WhatsApp, Element, Keybase).
-- Sending is not blocked. Survey: blocked only if the viewer had verified that
-  person (Signal, Element); we have no per-person verify step, the enroller's
-  signature stands in for it.
-- **No phone left** (lost, broken): an enroller signs them in again, as for a new
-  person, and chats show "{name} was signed in again by {enroller}". Survey: a
-  reset is re-approved by a team admin in Keybase.
+- **An enroller signs each new phone, as for a new person** (F01 plan: "an
+  enroller signs the binding of a person to each of their phones' signing keys"),
+  with the same check. The screens say "New phone for Dr Okello".
+- The survey's majority differs: the person approves their own new phone from a
+  phone they already use (Signal, WhatsApp, Element, Keybase, 1Password, Apple,
+  Google), after a phone-lock check (WhatsApp, Signal). We keep the enroller
+  because D7 and the F01 plan ask for it, and because a Scarab phone is often
+  handed between staff, so holding an unlocked Scarab session is weak proof.
+- Other members are not told in their chats. Survey: a new phone the owner added is
+  not announced to contacts (Signal, Element, Apple). It is on the "Added to
+  messaging" list.
+- The routine key changes of D22 (every 50 messages or 7 days) are not a new phone
+  and show nothing. Only a new phone's own signing key goes on the list.
+- **Signed in again** (no phone left, or app reinstalled): a new entry, signed by
+  an enroller after the check, and each chat the person is in shows "{name} was
+  signed in again". Survey: a reinstall or reset is announced in the chat (Signal,
+  Element, Keybase "reset their account").
+
+## Outside specialists
+
+An enroller invites them (SPEC.md, OUTSIDE-SPECIALIST.md, feature F24). The check
+is the same, usually at a distance, and the enroller records their licence number
+and where it was checked in the signed entry. They then see only their own
+patients, as settled.
 
 ## Removing someone
 
-- An enroller removes them from the list (the higher setting if they are an
-  enroller themselves, D7). Every chat removes them at the next message; the
-  chat shows "{name} was removed from messaging". Survey: revocation stops others
-  encrypting to them (Keybase, Wire).
-- A lost phone: the person or an enroller removes that phone only.
+- An enroller removes a person or one phone (two signatures if the person is an
+  enroller). Every chat removes them at its next change, and shows "{name} was
+  removed from messaging". Survey: revocation stops others encrypting to them
+  (Keybase, Wire).
+- A lost phone: an enroller removes that phone only.
 
 ## Not decided here
 
-- The 6-digit code length: unmeasured; Apple uses six digits for its own-device
-  code. To be checked against how long a code must be to stop a guess in the
-  time a request stays open.
+- How the 60-digit number is computed from the two keys and the opening entry;
+  the build plan names the algorithm and its source.
 - Where an enroller's key lives on a computer (the command centre): the installed
-  app (D10), on the same rule as a phone.
-- Wording, to be settled by using it, as with the People screen.
+  app (D10), same rule as a phone.
+- The words, settled by using it.
 
 ## How it will be proved
 
-The prototype in the-tinkering, a fresh reviewer, the Miami screens session, then
-Grey. After that, the build carries tests that a phone refuses a person signed by
-too few enrollers, by a removed enroller, or by the server alone.
+Prototype in the-tinkering, a fresh reviewer, the Miami screens session, then Grey.
+The build then carries tests that a phone refuses: a list not chaining to the
+opening entry it scanned; a person or phone signed by too few enrollers, by
+themselves, or by a removed enroller; a setting change with one signature.
