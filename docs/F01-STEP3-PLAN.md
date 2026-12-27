@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 15 (after fourteen fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 16 (after fifteen fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -112,8 +112,11 @@ design does the most an app can:
 - Messages not yet sent sit in the outbox under an outbox key, not an hour
   key: a purge does not touch them. They get their due hour when the server
   takes them (below). An unsent message older than the limit is no longer
-  resent by itself, its age stamped and measured on the purge time below,
-  never the phone clock; it shows as not sent, and sending it again makes a new
+  resent by itself, its age stamped and measured on confirmed time (below),
+  never the phone clock. A message written while the time is unconfirmed
+  is stamped with the time since boot; at the first reading of that boot
+  its write time becomes the reading's server time less the time since
+  boot that passed between writing and reading. It shows as not sent, and sending it again makes a new
   message with a new id. Every automatic resend then falls inside the
   window its repeat entry covers.
 - Hour keys and the outbox key are sealed by a wrapping key that is a
@@ -216,9 +219,10 @@ seconds).
 - A reading is any server answer whose round trip, timed on the time since
   boot (which counts sleep), is 10 minutes or less. Longer, the request
   probably spanned sleep, and the answer is not used. Each reading sets
-  the server time to the Date plus half the round trip: off by under 5
-  minutes, which does not matter at hour keys. mailbox.dart's own timeouts
-  keep a normal call under about 2 minutes.
+  the server time to the Date itself, the earliest the server's time can
+  be: the purge then runs at most the round trip late (under 10 minutes)
+  and never early. mailbox.dart's own timeouts keep a normal call under
+  about 2 minutes.
 - Readings whose round trip is 10 seconds or less also decide the clock
   warning, by fhirant #207's rule (`clockReadingRoundTrip`, 10 s; off means
   more than 1 minute). Slower readings never raise or clear it.
@@ -404,9 +408,9 @@ seconds).
     the phone not restarted, no server: confirmed time used, and a message
     due during those 2 days is deleted. Fails a build keeping the reading
     in memory only, and one using the offset after an app restart.
-  - Reading at 30 minutes up with a message due an hour later, no server
-    for 5 days, phone restarted, check at 2 hours up: unconfirmed; the
-    message is hidden and kept. Fails a build detecting a restart by time
+  - Reading at 10:40, 30 minutes after boot, with a message due at 11:40;
+    no server for 5 days; phone restarted; check at 2 hours up:
+    unconfirmed; the message is hidden and kept. Fails a build detecting a restart by time
     since boot going down (it takes the time as confirmed, at server time
     plus 1.5 hours, and deletes the message).
   - Boot count unreadable: a reading, a message falls due, and it is
@@ -425,10 +429,28 @@ seconds).
   - All answers slow, phone restarted with its clock right, every answer
     15 seconds: the first answer confirms the time; a message really due
     is deleted at the next purge; a message not due is shown at the timer
-    check and again after the app restarts. Fails a build that confirms
-    only on fast readings (nothing deleted), one that ignores slow answers
-    (same), and one that keeps the reading in memory only (the message is
-    hidden after the app restart).
+    check. Fails a build that confirms only on fast readings (nothing
+    deleted) and one that ignores slow answers (same). (The build that
+    keeps readings in memory only is caught by the app-restart test
+    above.)
+  - Every reading counts: two readings in one boot; between them the
+    server's clock is corrected an hour back (its Date is an hour earlier
+    than the first reading predicts); a message whose hour ends in that
+    hour is kept. Fails a build that keeps only the first reading of a
+    boot (it deletes the message an hour early).
+  - Unconfirmed time uses the stored offset: a reading while the phone
+    clock is 3 days fast; phone restarted, clock still 3 days fast, no
+    server; a message due a day later by server time is shown. Fails a
+    build that hides on the raw phone clock (it hides the message).
+  - Outbox written while unconfirmed: phone restarted with its clock set
+    back 15 days; a message written, the server not reachable; an hour
+    later the first reading: the message's age is one hour and it is
+    resent. Fails a build that stamps on the offset clock (it dates the
+    message 15 days back and never resends it).
+  - Never early: a reading whose answer took 8 minutes; a message due 3
+    minutes before the end of an hour is kept until the Date-based time
+    passes the hour's end. Fails a build that adds half the round trip
+    (it deletes the hour 4 minutes early).
   - A reading purges at once: sign in, a reading, the timer stopped; a
     kept message's hour ends; a second reading arrives and the message is
     gone. Fails a build that purges only on the timer, at sign-in, or at
@@ -439,8 +461,10 @@ seconds).
     message still reads. Fails a build that takes the start of an hour as
     the trigger (it rotates at 11:40 and deletes hour 11 early).
   - Warning from fast readings only: phone clock 1 hour off, answers of 15
-    seconds raise no warning; a 2-second answer then raises it. Fails a
-    build that lets slow answers raise or clear the warning.
+    seconds raise no warning; a 2-second answer then raises it; the phone
+    clock is set right and answers of 15 seconds leave the warning up; a
+    2-second answer then clears it. Fails a build that lets slow answers
+    raise the warning, and one that lets them clear it.
   - An answer that took 11 minutes, purge time 2 hours off: not used, the
     purge time is unchanged. Fails a build with no upper limit.
   - Outbox, measuring: two messages are written with the phone clock
