@@ -70,6 +70,10 @@ class ServerClock {
   int? _readingKey;
   Duration? _offset;
 
+  // The reading's round trip plus the second its Date was cut to: the most
+  // the server's time can have been past the Date.
+  Duration _slack = Duration.zero;
+
   /// Whether the phone's clock was found off at the last quick reading.
   bool get warning => _warning;
   bool _warning = false;
@@ -91,6 +95,10 @@ class ServerClock {
     _at = Duration(microseconds: m['uptime'] as int);
     _readingKey = m['key'] as int;
     _offset = Duration(microseconds: m['offset'] as int);
+    _slack = Duration(microseconds: m['slack'] as int);
+    // Kept, so an app restart neither raises nor clears it: only a fast
+    // reading does (fhirant #207).
+    _warning = m['warning'] as bool;
   }
 
   void _save() => _history.setState(
@@ -102,6 +110,8 @@ class ServerClock {
           'uptime': _at!.inMicroseconds,
           'key': _readingKey,
           'offset': _offset!.inMicroseconds,
+          'slack': _slack.inMicroseconds,
+          'warning': _warning,
         }),
       ),
     ),
@@ -123,6 +133,7 @@ class ServerClock {
     _at = r.uptime;
     _readingKey = _currentKey;
     _offset = r.phone.difference(r.date);
+    _slack = r.roundTrip + const Duration(seconds: 1);
     _save();
     return true;
   }
@@ -134,8 +145,20 @@ class ServerClock {
     if (server == null || at == null || _readingKey != _currentKey) {
       return null;
     }
-    return server.add(_uptime() - at);
+    final up = _uptime();
+    if (up < at) {
+      // Time since boot went back within one boot: the source does not
+      // count from boot (a stopwatch restarted with the app), so it cannot
+      // carry the reading forward.
+      return null;
+    }
+    return server.add(up - at);
   }
+
+  /// The latest the server's time can be now, on confirmed time: ages are
+  /// measured against this, so an age is never understated
+  /// (F01-STEP3-PLAN.md, the outbox).
+  DateTime? get _latest => confirmed?.add(_slack);
 
   /// The time messages are hidden by: [confirmed] if there is one, else the
   /// phone's clock corrected by the last offset, else the phone's clock.
@@ -209,7 +232,7 @@ class ServerClock {
   /// confirmed time, and only while younger than [limit]. One whose write
   /// time can never be known counts as older.
   bool mayResend(Queued q, Duration limit) {
-    final now = confirmed;
+    final now = _latest;
     if (now == null || !settled(q)) {
       return false;
     }

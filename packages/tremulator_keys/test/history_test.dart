@@ -625,4 +625,24 @@ void main() {
       await h.close();
     },
   );
+
+  test("a row's floor time is carried into the next outbox", () async {
+    final h = await p.open();
+    await keepText(h, 'ended', at(base, 10));
+    await h.queue(
+      conversation: conv,
+      id: bytes('o1'),
+      record: bytes('x'),
+      boot: 4,
+      uptime: const Duration(hours: 2),
+      floor: at(base, 5),
+    );
+    await h.purge(at(base + 1));
+    expect(h.wrap, 1);
+    expect(h.outbox().single.floor, at(base, 5));
+    await h.close();
+    final again = await p.open();
+    expect(again.outbox().single.floor, at(base, 5));
+    await again.close();
+  });
 }

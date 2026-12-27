@@ -207,6 +207,50 @@ void main() {
     },
   );
 
+  test('the warning edge: 70 s off raises it, 50 s off does not', () {
+    p.phone = server.add(const Duration(seconds: 70));
+    p.answer(server);
+    expect(p.clock.warning, isTrue);
+    p.phone = server.add(const Duration(seconds: 51));
+    p.answer(server);
+    expect(p.clock.warning, isFalse);
+  });
+
+  test(
+    'the resend edge: a minute inside the limit yes, a minute past no',
+    () async {
+      p.answer(server);
+      final s = p.clock.stamp();
+      final row = await p.history.queue(
+        conversation: Uint8List(1),
+        id: Uint8List(1),
+        record: Uint8List(1),
+        written: s.written,
+      );
+      final q = p.history.outbox().firstWhere((q) => q.row == row);
+      p.pass(const Duration(days: 10, minutes: -1));
+      expect(p.clock.mayResend(q, const Duration(days: 10)), isTrue);
+      p.pass(const Duration(minutes: 2));
+      expect(p.clock.mayResend(q, const Duration(days: 10)), isFalse);
+    },
+  );
+
+  test('the warning survives an app restart', () async {
+    p.phone = server.add(const Duration(hours: 1));
+    p.answer(server);
+    expect(p.clock.warning, isTrue);
+    await p.restartApp();
+    expect(p.clock.warning, isTrue);
+  });
+
+  test('time since boot going back within one boot: unconfirmed', () async {
+    p.answer(server);
+    // A source that restarted with the app, though the phone did not.
+    p.uptime = const Duration(seconds: 5);
+    await p.restartApp();
+    expect(p.clock.confirmed, isNull);
+  });
+
   group('outbox stamps', () {
     Future<Queued> write() async {
       final s = p.clock.stamp();
@@ -299,5 +343,31 @@ void main() {
       expect(p.clock.writtenOf(q), isNull);
       expect(p.clock.mayResend(q, const Duration(days: 10)), isFalse);
     });
+
+    test('stamped on confirmed time, then the phone restarted: not resent '
+        'until a reading', () async {
+      p.answer(server);
+      final q = await write();
+      expect(q.written, isNotNull);
+      await p.restartPhone(const Duration(minutes: 5));
+      expect(p.clock.mayResend(q, const Duration(days: 10)), isFalse);
+    });
+
+    test(
+      'a slow answer with a lagging Date never understates an age',
+      () async {
+        p.answer(server);
+        final q = await write();
+        expect(q.written, server);
+        // True time at the answer: 10 days and 5 minutes after the write. The
+        // server stamped its Date when the request came, 9 minutes earlier.
+        p.pass(const Duration(days: 10, minutes: -4));
+        p.answer(
+          server.add(const Duration(days: 10, minutes: -4)),
+          took: const Duration(minutes: 9),
+        );
+        expect(p.clock.mayResend(q, const Duration(days: 10)), isFalse);
+      },
+    );
   });
 }
