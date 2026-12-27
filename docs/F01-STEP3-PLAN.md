@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 9 (after eight fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 10 (after nine fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -235,9 +235,12 @@ Pixel is part of step 4's device check.
 - A phone more than 1 minute off (#207's rule) shows a clock warning, but
   the purge goes on at the corrected time: a wrong phone clock neither
   stops nor hastens it.
-- The purge time never goes back past the last purge's time (kept on
-  disk), and at each good reading that floor is lowered to the server's
-  time if it is ahead of it.
+- No floor under the purge time. An earlier revision kept one ("never
+  earlier than the last purge"); a review worked through it and found it
+  changes nothing a person can see: a message already purged cannot come
+  back (its key is gone), and after a clock set back the floor holds the
+  purge time still for as long as the clock is behind, the same delay as
+  without it.
 - Left open, said plainly: after a phone restart with no server reachable,
   a phone clock changed while the phone was off is used, corrected only by
   the old offset. Set ahead, messages are purged early, before they are
@@ -330,34 +333,44 @@ Pixel is part of step 4's device check.
   dropped, and no "undecryptable" is reported. Seen failing with
   `process_message` in place of inspect-then-process, and with the tick
   queued outside the transaction.
-- Due-time tests: stored time normal, in the future (arrival used), missing;
-  a message past due at collection is dropped unseen and unticked; a sent
-  message gets the server's time; a reading that took over 10 seconds is
-  ignored; an outbox message older than the limit is not destroyed and is
-  not resent by itself. The clock tests each change the phone's clock or
-  restart something between the reading and the check, as without that
-  every path gives the same time and a wrong build passes:
-  - phone clock 3 days fast at the reading, then set right while offline
-    for a day: purge on server time throughout, warning raised while it was
-    off;
-  - the app left running while the phone sleeps 8 hours with no server, the
+- Due-time tests. A clock test can only fail if the clocks differ or
+  something restarts between the reading and the check; without that every
+  path gives the same time. Each test below says what differs and which
+  wrong build it is seen failing on. A test hook reports the purge time the
+  client used.
+  - Received, stored 3 days before collection: due 7 days after arrival.
+    Fails a build that counts from arrival.
+  - Stored time in the future: arrival used. Missing: arrival used.
+  - Sent, phone clock 2 hours ahead of the server: due is the server's
+    stored time plus the limit. Fails a build that uses the phone's time.
+  - Past due at collection, judged on that answer's Date: phone restarted,
+    phone clock 15 days fast, no reading yet this boot; a message stored a
+    day ago is collected and shown. Fails a build that judges on the
+    stored corrected clock (it drops the message).
+  - Phone clock 3 days fast at the reading, then set right while offline
+    for a day: purge time stays on server time throughout; warning raised
+    while it was off. Fails a build on the raw phone clock (3 days early)
+    and one always on the offset (3 days late after the fix).
+  - App left running while the phone sleeps 8 hours with no server, the
     time-since-boot call standing in for the real one: messages due
-    overnight purged at wake; seen failing with a stopwatch;
-  - reading, then the phone clock set back 2 days, then the app restarted
-    with the phone not restarted: server time plus time since boot still
-    used; seen failing with the pair kept in memory only, and with the
-    offset path used after an app restart;
-  - reading at 30 minutes up, no server for 5 days, phone restarted, check
-    at 2 hours up: the boot count changed, the offset path is used, not
-    server time plus 2 hours; seen failing with restart detected by time
-    since boot going down;
-  - boot count unreadable: the offset path is used;
-  - a good reading purges at once;
-  - floor: the phone clock set 12 days ahead while offline, a purge runs,
-    then a good reading, then a message is collected that is due 5 days
-    after the server's time: the next purge keeps it, the floor having been
-    lowered at the reading; seen failing with the floor left where it was;
-  - phone clock set back: no message comes back, purging goes on.
+    overnight purged at wake. Fails a stopwatch build.
+  - Reading, then phone clock set back 2 days, then the app restarted with
+    the phone not restarted: server time plus time since boot used. Fails
+    a build keeping the pair in memory only, and one using the offset
+    after an app restart.
+  - Reading at 30 minutes up, no server for 5 days, phone restarted, check
+    at 2 hours up: the offset path is used. Fails a build detecting a
+    restart by time since boot going down.
+  - Reading, then phone clock set back 2 days, then the boot count made
+    unreadable: the purge time is the phone clock corrected by the stored
+    offset. Fails a build that treats an unreadable count as no restart.
+  - A good reading purges at once: a message falls due, the timer is
+    stopped, a reading arrives, the message is gone. Fails a build that
+    purges only on the timer.
+  - A reading that took over 10 seconds, phone clock 1 hour off: no
+    warning, offset unchanged. Fails a build that keeps slow readings.
+  - An outbox message older than the limit is not destroyed and is not
+    resent by itself.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
