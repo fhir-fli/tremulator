@@ -1,7 +1,7 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 2 (after a fresh review), waiting for
-Grey.
+Status: PROPOSED 2026-12-27, revision 3 (after two fresh reviews), waiting
+for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
 (encrypted by Scarab), not memory. Proof: a client reopened from its store
@@ -71,87 +71,116 @@ messages, which makes any leftover copy unreadable, rather than only
 deleting records." Zeroing rows cannot meet it:
 
 - Measured 2026-12-27: the SQLite3MultipleCiphers 2.8.0 that
-  tremulator_keys builds reads `PRAGMA secure_delete` = 0. Committed as a
-  test so it is rerun (below).
-- Even with it on, a rollback journal is unlinked, not overwritten; a WAL
+  tremulator_keys builds reads `PRAGMA secure_delete` = 0. (SQLCipher, which
+  Signal and the openmls database use, forces it on for every keyed
+  database: sqlcipher src/sqlcipher.c, `sqlite3BtreeSecureDelete(pDb->pBt,
+  1)`.) Even on, a rollback journal is unlinked, not overwritten, and a WAL
   keeps old pages until a checkpoint.
 - NIST SP 800-88 Rev. 2 (September 2025), section 3.1.1: on flash with spare
   cells and wear levelling, overwriting makes it "infeasible for a user to
   sanitize all previous data".
-- Signal keeps secure_delete off ("Secure delete is slow, so we keep it off
-  by default", core/database SQLiteDatabaseExtensions.kt) and turns it on
-  only for its search tables, so it does not meet our addendum either.
 
-NIST SP 800-88 Rev. 2 section 3.2 calls the alternative cryptographic erase:
-sanitise the keys, not the data. Its conditions, and how the design meets
-each:
+Section 3.2 calls the alternative cryptographic erase: destroy the keys, not
+the data, with two conditions: no sensitive data ever stored in plaintext,
+and (3.2.3, citing ISO/IEC 27040) "all copies of the target cryptographic
+keys must be able to be sanitized".
 
-| NIST SP 800-88 Rev. 2, section 3.2 | Design |
-|---|---|
-| "no sensitive data has previously been stored on the ISM in plaintext form" | message text is encrypted before it is written; nothing else in the database holds text |
-| at least 128-bit strength; no ECB | AES-256-GCM, random 96-bit nonce per message |
-| "The key being sanitized might not be ... the data-encryption key but a key used to wrap ... it" | per-day keys, wrapped by one wrapping key |
-| "all copies of the target cryptographic keys must be able to be sanitized" (citing ISO/IEC 27040) | the wrapping key is replaced at every purge and only its newest copy exists in the app |
+**What a phone app can and cannot get.** Android's key hardware (KeyMint,
+Tag.aidl) has `ROLLBACK_RESISTANCE`: a key with it "is guaranteed to be
+permanently deleted and unusable"; "keys without this tag could be deleted
+and then restored from backup", and devices are "not required to support"
+it. The public app API cannot ask for it: KeyGenParameterSpec.java,
+AndroidKeyStoreKeyGeneratorSpi.java and KeyStore2ParameterUtils.java on
+AOSP main have no mention of it (read 2026-12-27). So no Android app can be
+sure a deleted key is gone. The design below does the most an app can:
 
-How it works:
+- Every field of a message row (text, sender, id, reply links, ticks) is
+  sealed with AES-256-GCM under the key for the day it is due. Only the due
+  day and a random row number are open. The ids the client looks up
+  (`_handed`, `_lastTick`) are stored as keyed hashes under the live day
+  keys, so they too become meaningless when their day key goes.
+- Day keys are sealed by a wrapping key that is a hardware key of its own,
+  made fresh for each purge and deleted at the next. Scarab's KeyVault
+  today reuses one hardware key per gate for every secret (KeyVault.kt
+  `ALIAS`, `SIGN_IN_ALIAS`, `BIOMETRIC_ALIAS`), so replacing a secret there
+  leaves the old one openable. A destroyable per-purge key is new work for
+  Scarab security: make a named key, seal and open with it, delete it.
+  Sent to them before step 4.
+- Rotation never loses data: make key n+1; in one database transaction
+  reseal the remaining day keys under it and record "current = n+1"; sync
+  the file and its folder; only then delete key n. On open, if both keys
+  exist, the recorded one wins and the other is deleted. A crash at any
+  point leaves one working key.
+- Unwrapped keys are kept in memory only while signed in and zeroed at lock
+  (KeyStore already wipes the storage key at close).
+- secure_delete is turned on as a second layer.
 
-- Each message is sealed with the key for the day it is due to be
-  deleted. Day keys are random 256-bit keys.
-- The day keys live in the state database, sealed by a wrapping key. The
-  wrapping key is not in the database: Scarab keeps it in its KeyVault
-  (scarab lib/core/security/key_vault.dart: "small secrets, sealed by keys
-  in the phone's security hardware that never leave it").
-- A purge deletes the due day keys and the messages, then makes a new
-  wrapping key, reseals the remaining day keys under it, stores it in the
-  vault under the same name, and only then forgets the old one. Any old
-  copy of the database (journal, WAL, freed pages, flash cells) holds day
-  keys sealed by a wrapping key that no longer exists.
-- secure_delete is turned on as well, as a second layer only.
+What is left, said plainly:
 
-What it does not cover, said plainly:
-
-- An old copy of the vault's sealed blob could survive in flash cells. It
-  opens only with this phone's hardware key, on this phone, by someone who
-  can read raw flash. Closing that needs a hardware key Scarab can destroy
-  per purge; that is a Scarab security work item, offered, not built here.
-- The openmls database is a separate SQLite inside the Rust library. Step 3
-  measures how it deletes; anything left is a work item for openmls_dart.
+- On Android, a deleted hardware key may be restorable by someone with the
+  phone, root-level access and forensic tools, as Tag.aidl says. Together
+  with a leftover copy of the database, that would read purged messages.
+  Nothing an app can ask for closes this today.
+- The vault works only while the phone is unlocked and Scarab is signed in
+  (Scarab locks in the background; `unlockedPhone` keys are refused while
+  the phone is locked on Android 15 and up, KeyVault.kt). So the purge runs
+  at sign-in, before anything is shown, and on a timer while the app is
+  open. A message that falls due while the phone is in a pocket goes at the
+  next sign-in; until then it is under the PIN and hardware key, as all
+  stored history is (threat model A3).
+- The openmls database is SQLCipher with journal_mode DELETE
+  (openmls_dart encrypted_db.rs). Its leftover journal is encrypted under
+  the storage key, which outlives the purge. Closing it needs a change in
+  openmls_dart, a package we do not own.
 - The browser build keeps everything in memory (Grey: "The browser version
   is just for demo purposes").
 
 ## When a message is due
 
-- Due = the earlier of the envelope's sent time and the time this phone got
-  it, plus the conversation's limit (10 days by default, the group's own
-  number otherwise). Sent messages use the time sent.
-- The envelope's time is set by the sender outside the encryption and can be
-  missing (mailbox.dart); the MIMI content has no time (content.dart). Taking
-  the earlier of the two means neither a wrong sender clock nor the server
-  can keep a message past arrival plus the limit. Missing: arrival time.
-- The purge runs at open, after each collect, and on a timer at the next
-  due time, so an idle open phone purges on time.
-- With the message go its `_handed`, `_lastTick` and tick rows. `_taken`
-  entries go after the same limit from collection.
+- Received: due = the server's stored time plus the conversation's limit
+  (10 days by default, the group's own number otherwise). The stored time is
+  clamped between arrival minus the limit and arrival, so a wrong server
+  clock can neither keep a message past arrival plus the limit nor delete
+  it more than a limit early. Missing stored time: arrival. The sender's
+  clock is not used: it is set outside the encryption, is missing at times,
+  and a dead clock battery would make a message due before it is shown
+  (mailbox.dart line 476 stamps it; content.dart carries no time).
+- Sent: due = the time the message was written plus the limit, fixed when it
+  enters the outbox, so a resend days later does not move it.
+- A resend of a message already kept is dropped by its id while that id's
+  day key lives; after that the message is past due anyway.
+- With the message go its `_handed`, `_lastTick` and tick rows (same day
+  key). `_taken` entries go a limit after collection.
 - Shared history for new members (SPEC.md: "keeping their original deletion
-  time") is a later feature; the due time is stored per message so it can
+  time") is a later feature; the due day is stored per message so it can
   travel with it then.
 
 ## What the client gains
 
-- `TremulatorClient` takes the state database path, the storage key, and two
-  calls for the wrapping key (read, replace); Scarab's step 4 wires them to
-  KeyVault.
+- `TremulatorClient` takes the state database path, the storage key, and a
+  key-vault interface (make, seal, open, delete a named key); Scarab's step 4
+  wires it to its KeyVault; the lab and tests use a file-backed stand-in.
 - KeyStore lists its conversations, so the client reloads `_conversations`
   at open.
 - `messages(conversation, {before, limit})` reads history, newest first:
   id, sender, time, text, and delivered/seen.
 - An outbox: `send` writes the sealed message as "not sent yet" first,
   marks it sent when the server takes it, and resends unsent ones after a
-  restart. Its sealed copy holds the text, so it is sealed under the day key
-  like the rest.
-- Each received message is written before it goes out on `incoming`.
-- The remaining state in the table is written as it changes and read at
+  restart.
+- A collected blob is handled, its message row and its `_taken` entry are
+  written in one transaction, and only then is it acknowledged. `_taken` is
+  never written before the message is safe.
+- The rest of the state in the table is written as it changes and read at
   open.
+
+**One loss window stays, in openmls_dart.** `process_message` saves the
+used message key before Dart sees the text (openmls 3.3.0
+rust/src/api/engine.rs). A crash between that save and our write loses that
+one message: MLS refuses a replay. The sender never gets a delivered tick
+for it, so it shows as not delivered. Closing it needs openmls_dart to let
+the caller save after reading (its engine already separates the two inside,
+`OpSession` and `commit`). That is a request to the package's maintainer,
+djx-y-z; posting it is outward-facing, so it waits for Grey.
 
 ## Proof
 
@@ -161,17 +190,21 @@ What it does not cover, said plainly:
 - One test per row of the table: set the state, restart, and the outcome in
   the right-hand column does not happen. Each seen failing on today's code.
 - Erase test, the attacker's view: copy the database file, journal and WAL
-  before a purge; purge; then, holding the storage key and the vault's
-  current wrapping key, try to read the purged message from the old copy.
-  It must fail. Seen passing (the text readable) with key replacement turned
-  off, so the test can fail.
-- Due-time tests: future sender clock, past sender clock, missing time.
-- Idle purge: an open client with no traffic purges at the due time (fake
-  clock).
-- Crash test: the process is killed between decrypting a message and writing
-  it; on restart the message is either in history or still on the server,
-  never lost. If openmls records the key as used before our write, this
-  test fails and the order changes.
+  before a purge; purge; then, holding the storage key and every vault key
+  that still exists, try to read the purged message from the old copy. It
+  must fail. Run once with the old key's deletion turned off: the text must
+  be readable, so the test can fail.
+- Rotation crash tests: kill at each step of the rotation; reopen; every
+  message not yet due still reads.
+- Collect crash test: kill after the MLS read and before our write. Expected
+  outcome today: that one message is lost and never ticked delivered. The
+  test asserts exactly that, so a change in openmls_dart shows up.
+- Collect crash test after our write and before acknowledge: the message is
+  kept once, not shown twice.
+- Due-time tests: server time ahead, behind (clamped), missing; outbox
+  resend keeps its due day.
+- Purge at sign-in removes messages that fell due while locked; the timer
+  purges an open, idle client (fake clock).
 - The secure_delete probe is committed as a test that prints the value, so
   the measurement can be rerun.
 - The mutation lists (tool/key_age_mutations.py, tool/epoch_mutations.py)
@@ -186,4 +219,4 @@ key_store.dart, a new sealing file, tests. tremulator_client: client.dart,
 lab.dart (a file stands in for the vault), tests. docs: this file,
 F01-PLAN.md (the open item closed), DECISIONS.md D22 (the store's wider job)
 and the D8 addendum (how the key is destroyed). Scarab security is sent the
-two wrapping-key calls before step 4.
+key-vault interface before step 4.
