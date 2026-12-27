@@ -1,0 +1,49 @@
+{
+ "resourceType": "Provenance",
+ "id": "rs3",
+ "target": [
+  {
+   "reference": "QuestionnaireResponse/rev1-findings/_history/2"
+  }
+ ],
+ "recorded": "2026-12-28T08:05:00Z",
+ "agent": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
+      "code": "author"
+     }
+    ]
+   },
+   "who": {
+    "reference": "PractitionerRole/rev1-role"
+   }
+  }
+ ],
+ "entity": [
+  {
+   "role": "revision",
+   "what": {
+    "reference": "QuestionnaireResponse/rev1-findings/_history/1"
+   }
+  }
+ ],
+ "signature": [
+  {
+   "type": [
+    {
+     "system": "urn:iso-astm:E1762-95:2013",
+     "code": "1.2.840.10065.1.12.1.15"
+    }
+   ],
+   "when": "2026-12-28T08:05:00Z",
+   "who": {
+    "reference": "PractitionerRole/rev1-role"
+   },
+   "sigFormat": "application/jose",
+   "data": "ZXhhbXBsZQ=="
+  }
+ ]
+}

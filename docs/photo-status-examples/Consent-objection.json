@@ -1,0 +1,133 @@
+{
+ "resourceType": "Consent",
+ "id": "obj1",
+ "meta": {
+  "versionId": "1"
+ },
+ "status": "active",
+ "scope": {
+  "coding": [
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/consentscope",
+    "code": "patient-privacy"
+   }
+  ]
+ },
+ "category": [
+  {
+   "coding": [
+    {
+     "system": "http://loinc.org",
+     "code": "59284-0"
+    }
+   ]
+  }
+ ],
+ "patient": {
+  "reference": "Patient/pat1"
+ },
+ "dateTime": "2026-12-26T10:00:00Z",
+ "performer": [
+  {
+   "reference": "Patient/pat1"
+  }
+ ],
+ "organization": [
+  {
+   "reference": "Organization/org1"
+  }
+ ],
+ "sourceReference": {
+  "reference": "DocumentReference/note1"
+ },
+ "policy": [
+  {
+   "uri": "https://tremulator.fhirfli.dev/policy/clinical-photos"
+  }
+ ],
+ "provision": {
+  "type": "deny",
+  "data": [
+   {
+    "meaning": "instance",
+    "reference": {
+     "reference": "Media/p1"
+    }
+   }
+  ],
+  "provision": [
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "TREAT"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "HLEGAL"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "HPAYMT"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "PATRQT"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "PATSFTY"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "PUBHLTH"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "HCOMPL"
+     }
+    ]
+   },
+   {
+    "type": "permit",
+    "purpose": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+      "code": "RECORDMGT"
+     }
+    ]
+   }
+  ]
+ }
+}

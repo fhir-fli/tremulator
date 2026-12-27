@@ -1,0 +1,108 @@
+{
+ "resourceType": "Provenance",
+ "id": "wc1",
+ "target": [
+  {
+   "reference": "Consent/obj1/_history/1"
+  },
+  {
+   "reference": "Consent/obj1/_history/2"
+  },
+  {
+   "reference": "Consent/obj1/_history/3"
+  },
+  {
+   "reference": "Consent/teach1/_history/1"
+  },
+  {
+   "reference": "Media/p1/_history/1"
+  },
+  {
+   "reference": "Media/p1/_history/2"
+  },
+  {
+   "reference": "QuestionnaireResponse/rev1-findings/_history/1"
+  },
+  {
+   "reference": "QuestionnaireResponse/rev1-findings/_history/2"
+  },
+  {
+   "reference": "Task/cs-cancel/_history/1"
+  },
+  {
+   "reference": "Task/cs-decl/_history/1"
+  },
+  {
+   "reference": "Task/cs-done/_history/1"
+  },
+  {
+   "reference": "Task/cs-misr/_history/1"
+  },
+  {
+   "reference": "Task/cs-req/_history/1"
+  },
+  {
+   "reference": "Task/cs-rerouted/_history/1"
+  },
+  {
+   "reference": "Task/rev1/_history/2"
+  },
+  {
+   "reference": "Task/rev1/_history/3"
+  }
+ ],
+ "recorded": "2026-12-29T09:00:00Z",
+ "activity": {
+  "coding": [
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-DataOperation",
+    "code": "UPDATE"
+   }
+  ]
+ },
+ "reason": [
+  {
+   "coding": [
+    {
+     "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+     "code": "RECORDMGT"
+    }
+   ]
+  }
+ ],
+ "agent": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
+      "code": "performer"
+     }
+    ]
+   },
+   "who": {
+    "reference": "PractitionerRole/rec1-role"
+   }
+  }
+ ],
+ "signature": [
+  {
+   "type": [
+    {
+     "system": "urn:iso-astm:E1762-95:2013",
+     "code": "1.2.840.10065.1.12.1.17"
+    },
+    {
+     "system": "urn:iso-astm:E1762-95:2013",
+     "code": "1.2.840.10065.1.12.1.15"
+    }
+   ],
+   "when": "2026-12-29T09:00:00Z",
+   "who": {
+    "reference": "PractitionerRole/rec1-role"
+   },
+   "sigFormat": "application/jose",
+   "data": "ZXhhbXBsZQ=="
+  }
+ ]
+}

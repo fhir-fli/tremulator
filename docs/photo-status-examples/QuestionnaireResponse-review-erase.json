@@ -1,0 +1,318 @@
+{
+ "resourceType": "QuestionnaireResponse",
+ "id": "rev9-findings",
+ "meta": {
+  "versionId": "1"
+ },
+ "questionnaire": "https://tremulator.fhirfli.dev/Questionnaire/photo-review|1",
+ "status": "completed",
+ "subject": {
+  "reference": "Patient/pat9"
+ },
+ "authored": "2027-01-08T11:00:00Z",
+ "author": {
+  "reference": "PractitionerRole/rev1-role"
+ },
+ "item": [
+  {
+   "linkId": "image",
+   "item": [
+    {
+     "linkId": "image.id",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "Media/p9"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "image.hash",
+     "answer": [
+      {
+       "valueString": "AcA5HoghWjsphN0cFSsqnlQRWtOAnj88+N4UMkLwpo4="
+      }
+     ]
+    },
+    {
+     "linkId": "image.captured",
+     "answer": [
+      {
+       "valueDateTime": "2027-01-02T14:10:00Z"
+      }
+     ]
+    },
+    {
+     "linkId": "image.photographer",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "PractitionerRole/res1-role"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "image.device",
+     "answer": [
+      {
+       "valueString": "Ward phone 4"
+      }
+     ]
+    },
+    {
+     "linkId": "image.site",
+     "answer": [
+      {
+       "valueString": "Left lower leg"
+      }
+     ]
+    },
+    {
+     "linkId": "image.sensitive",
+     "answer": [
+      {
+       "valueBoolean": false
+      }
+     ]
+    },
+    {
+     "linkId": "image.minor",
+     "answer": [
+      {
+       "valueBoolean": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "why",
+   "item": [
+    {
+     "linkId": "why.purpose",
+     "answer": [
+      {
+       "valueString": "Wound documentation for care."
+      }
+     ]
+    },
+    {
+     "linkId": "why.incapacity",
+     "answer": [
+      {
+       "valueString": "Sedated in ICU; judged by the treating consultant."
+      }
+     ]
+    },
+    {
+     "linkId": "why.attempts",
+     "answer": [
+      {
+       "valueString": "Daughter phoned twice, no answer."
+      }
+     ]
+    },
+    {
+     "linkId": "why.refusal",
+     "answer": [
+      {
+       "valueString": "None known."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "requests",
+   "item": [
+    {
+     "linkId": "requests.task",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "Task/cs9-decl"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "reviewer",
+   "item": [
+    {
+     "linkId": "reviewer.who",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "PractitionerRole/rev1-role"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "reviewer.independent",
+     "answer": [
+      {
+       "valueBoolean": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "checks",
+   "item": [
+    {
+     "linkId": "checks.identity",
+     "answer": [
+      {
+       "valueString": "Wristband in frame matches."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.purpose",
+     "answer": [
+      {
+       "valueString": "Wound care."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.exposure",
+     "answer": [
+      {
+       "valueString": "Leg only; face not shown."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.told",
+     "answer": [
+      {
+       "valueString": "Not yet: sedated."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.left",
+     "answer": [
+      {
+       "valueString": "Yes: sent to the on-call plastic surgeon, outside the care team."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "patient",
+   "item": [
+    {
+     "linkId": "patient.retry",
+     "answer": [
+      {
+       "valueString": "Sedated; to be told when awake, checked daily."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "second",
+   "item": [
+    {
+     "linkId": "second.trigger",
+     "answer": [
+      {
+       "valueString": "The image left the care team."
+      }
+     ]
+    },
+    {
+     "linkId": "second.opinion",
+     "answer": [
+      {
+       "valueString": "Agree: the court order requires erasure."
+      }
+     ]
+    },
+    {
+     "linkId": "second.date",
+     "answer": [
+      {
+       "valueDate": "2027-01-08"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "decision",
+   "item": [
+    {
+     "linkId": "decision.grounds",
+     "answer": [
+      {
+       "valueString": "Court order upheld: the image is to be erased."
+      }
+     ]
+    },
+    {
+     "linkId": "decision.policy",
+     "answer": [
+      {
+       "valueString": "Clinical photos policy 1"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.country",
+     "answer": [
+      {
+       "valueString": "US"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.outcome",
+     "answer": [
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-upheld",
+        "display": "closed, concern upheld"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "decision.erase",
+     "answer": [
+      {
+       "valueBoolean": true
+      }
+     ]
+    },
+    {
+     "linkId": "decision.use"
+    }
+   ]
+  },
+  {
+   "linkId": "followup",
+   "item": [
+    {
+     "linkId": "followup.appeal",
+     "answer": [
+      {
+       "valueString": "Patient may appeal to the privacy officer."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

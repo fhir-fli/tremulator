@@ -1,0 +1,334 @@
+{
+ "resourceType": "Questionnaire",
+ "id": "photo-review",
+ "url": "https://tremulator.fhirfli.dev/Questionnaire/photo-review",
+ "version": "1",
+ "status": "draft",
+ "title": "Review of a declined photo co-sign",
+ "subjectType": [
+  "Patient"
+ ],
+ "item": [
+  {
+   "linkId": "image",
+   "text": "The image",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "image.id",
+     "text": "Image",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "Media"
+      }
+     ],
+     "required": true
+    },
+    {
+     "linkId": "image.hash",
+     "text": "File hash (SHA-256)",
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "image.captured",
+     "text": "Capture time",
+     "type": "dateTime",
+     "required": true
+    },
+    {
+     "linkId": "image.photographer",
+     "text": "Photographer and role",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "PractitionerRole"
+      }
+     ],
+     "required": true
+    },
+    {
+     "linkId": "image.device",
+     "text": "Device",
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "image.site",
+     "text": "Body area",
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "image.sensitive",
+     "text": "Sensitive image",
+     "type": "boolean",
+     "required": true
+    },
+    {
+     "linkId": "image.minor",
+     "text": "Patient is a minor",
+     "type": "boolean",
+     "required": true
+    }
+   ]
+  },
+  {
+   "linkId": "why",
+   "text": "Why it was taken",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "why.purpose",
+     "text": "Care purpose",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "why.incapacity",
+     "text": "Why the patient could not decide, and who judged it",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "why.attempts",
+     "text": "Attempts to reach a decision-maker",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "why.refusal",
+     "text": "Known earlier refusal",
+     "type": "text",
+     "required": true
+    }
+   ]
+  },
+  {
+   "linkId": "requests",
+   "text": "Co-sign requests",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "requests.task",
+     "text": "Every co-sign request, misrouted ones included (each Task holds recipient, response, reason and time)",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "Task"
+      }
+     ],
+     "required": true,
+     "repeats": true
+    }
+   ]
+  },
+  {
+   "linkId": "reviewer",
+   "text": "Reviewer",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "reviewer.who",
+     "text": "Reviewer name and role",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "PractitionerRole"
+      }
+     ],
+     "required": true
+    },
+    {
+     "linkId": "reviewer.independent",
+     "text": "I am neither the photographer nor the attending",
+     "type": "boolean",
+     "required": true
+    }
+   ]
+  },
+  {
+   "linkId": "checks",
+   "text": "Checks, each with evidence",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "checks.identity",
+     "text": "Right patient",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "checks.purpose",
+     "text": "Care purpose",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "checks.exposure",
+     "text": "Exposure in proportion",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "checks.told",
+     "text": "Patient told",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "checks.left",
+     "text": "Whether the image left the care team",
+     "type": "text",
+     "required": true
+    }
+   ]
+  },
+  {
+   "linkId": "patient",
+   "text": "The patient's position",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "patient.told",
+     "text": "When told, by whom, in what language",
+     "type": "text"
+    },
+    {
+     "linkId": "patient.response",
+     "text": "Their response",
+     "type": "text"
+    },
+    {
+     "linkId": "patient.retry",
+     "text": "If not told: why, and when it will be tried again",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "second",
+   "text": "Privacy officer or second approver (when a trigger applies)",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "second.trigger",
+     "text": "Trigger",
+     "type": "text"
+    },
+    {
+     "linkId": "second.opinion",
+     "text": "Opinion",
+     "type": "text"
+    },
+    {
+     "linkId": "second.date",
+     "text": "Date",
+     "type": "date"
+    },
+    {
+     "linkId": "second.disagreement",
+     "text": "Any disagreement",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "decision",
+   "text": "Decision (status before and after: the review Task versions this signature covers)",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "decision.grounds",
+     "text": "Grounds",
+     "type": "text",
+     "required": true
+    },
+    {
+     "linkId": "decision.policy",
+     "text": "Policy version",
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "decision.country",
+     "text": "Country rule applied",
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "decision.outcome",
+     "text": "Outcome (sets the review Task's closing status)",
+     "type": "choice",
+     "required": true,
+     "answerOption": [
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-appropriate",
+        "display": "closed, appropriate"
+       }
+      },
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-upheld",
+        "display": "closed, concern upheld"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "decision.erase",
+     "text": "Erase the image (an upheld legal request or court order; decline ruling 2)",
+     "type": "boolean"
+    },
+    {
+     "linkId": "decision.use",
+     "text": "Permitted use unchanged: care and legal only",
+     "type": "display"
+    }
+   ]
+  },
+  {
+   "linkId": "followup",
+   "text": "Follow-up",
+   "type": "group",
+   "required": true,
+   "item": [
+    {
+     "linkId": "followup.incident",
+     "text": "Incident or safeguarding reference",
+     "type": "string"
+    },
+    {
+     "linkId": "followup.chart",
+     "text": "Wrong-chart correction",
+     "type": "text"
+    },
+    {
+     "linkId": "followup.notices",
+     "text": "Notices",
+     "type": "text"
+    },
+    {
+     "linkId": "followup.appeal",
+     "text": "How to appeal",
+     "type": "text",
+     "required": true
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,109 @@
+{
+ "resourceType": "Task",
+ "id": "erase-a",
+ "status": "completed",
+ "intent": "order",
+ "code": {
+  "coding": [
+   {
+    "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+    "code": "erase-photo",
+    "display": "Erase clinical photo"
+   }
+  ]
+ },
+ "focus": {
+  "reference": "Media/p9"
+ },
+ "for": {
+  "reference": "Patient/pat9"
+ },
+ "authoredOn": "2027-01-10T09:00:00Z",
+ "executionPeriod": {
+  "start": "2027-01-10T09:00:00Z",
+  "end": "2027-01-10T09:05:00Z"
+ },
+ "owner": {
+  "reference": "PractitionerRole/rec1-role"
+ },
+ "reasonCode": {
+  "coding": [
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "HLEGAL"
+   }
+  ]
+ },
+ "input": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-order",
+      "display": "Legal request or court order"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "DocumentReference/court-order9"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-review",
+      "display": "Review findings that decided the erasure"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "QuestionnaireResponse/rev9-findings/_history/1"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "image-hash",
+      "display": "SHA-256 of the erased image"
+     }
+    ]
+   },
+   "valueString": "AcA5HoghWjsphN0cFSsqnlQRWtOAnj88+N4UMkLwpo4="
+  }
+ ],
+ "output": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-audit",
+      "display": "Deletion audit record"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "AuditEvent/del-a-media"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-audit",
+      "display": "Deletion audit record"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "AuditEvent/del-a-binary"
+   }
+  }
+ ]
+}
