@@ -1,6 +1,6 @@
 # Where a photo's review status and permitted use are stored
 
-Status: PROPOSED 2026-12-26, revision 3 after two fresh reviews. Not built. Asked by the Miami screens session, so that Scarab
+Status: PROPOSED 2026-12-26, revision 4 (items 16 to 19 added; seven fresh-review rounds, last clean). Waiting for Grey. Not built. Asked by the Miami screens session, so that Scarab
 notes and Tremulator's camera use one photo record (R4B Media; PHOTO-CONSENT-STORAGE.md).
 
 The rulings (PHOTO-CONSENT-STORAGE.md item 2; OE rulings of 2026-12-24) give each photo two
