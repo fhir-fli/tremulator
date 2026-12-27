@@ -45,6 +45,11 @@ Task-erasure-b.json.
    (fhirant_db.dart restoreEncrypted); it already takes a per-row check (BackupRowCheck,
    `admit`) that could refuse erased resources.
 
+5. **Bulk export files.** fhirant writes export output to encrypted NDJSON files that expire
+   (export_handler.dart _writeNdjsonFile). A file written before the erasure may hold the
+   Media or Binary; it has to be removed or kept from being downloaded once the photo is
+   erased, not left until it expires.
+
 ## What has to stay
 
 - The erasure Task and its signing Provenance, the review findings and their signatures.
@@ -60,8 +65,9 @@ Task-erasure-b.json.
   older than a cutoff (fhir_db lib/src/fhir_dao.dart). fhirant calls it only for the
   AuditEvent retention sweep (fhirant_server.dart line 1521, fhirant 4129c6e). Nothing
   removes one resource.
-- Binary is stored as a resource row (no separate file store found: no file writes in
-  fhirant_db or fhirant_server lib for attachments).
+- Binary is stored as a resource row. The only file writes in fhirant_db and
+  fhirant_server lib are the backup upload, export output and the JWT secret (searched for
+  writeAsBytes, writeAsString, openWrite).
 
 ## For the patient
 
