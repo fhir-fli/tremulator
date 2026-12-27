@@ -83,9 +83,14 @@ sec-label-basis is per country: the sketch's HIPAAConsentCD is US only.
 2. **Patient objects (restricted):** a PCF Consent, provision.type deny, provision.data the
    Media, with nested permit provisions for the same purposes as 1. On the Media:
    meta.security PRS and v3-Confidentiality R (DS4P).
-3. **Quarantined:** the deny Consent's nested permits narrow to HLEGAL, RECORDMGT, HCOMPL
-   (privacy officer; ours, nearest code) and BTG (audited emergency access; not ETREAT,
-   which also covers ERTREAT, emergency room treatment). Labels as 2.
+3. **Quarantined:** a new version of the same deny Consent (one Consent, so the Media's
+   related-artifact link stays right), its nested permits narrowed to HLEGAL, RECORDMGT,
+   HCOMPL (privacy officer; ours, nearest code) and BTG (audited emergency access; not
+   ETREAT, which also covers ERTREAT, emergency room treatment). The BTG permit names who
+   may break the glass (actor role IRCP, a Group of ours), as PCF's
+   ex-dissent-intermediate-break-glass does: a root deny with one nested BTG permit, under
+   PCF's Policy-break-glass-only. The Media's purpose labels narrow to the same four plus
+   NOREUSE, so a reader of the labels alone cannot allow treatment use; PRS and R stay.
 4. **Legal hold, or photo of suspected abuse by a guardian:** v3-Confidentiality V (DS4P's
    two examples), no PRS. Proxy access to abuse photos is blocked whether or not anyone
    objects; a guardian's objection does not restrict the photo (rulings).
@@ -94,8 +99,10 @@ sec-label-basis is per country: the sketch's HIPAAConsentCD is US only.
    quarantine removes only what that Consent justified. Two R codings are refused by the
    validator ("Duplicate Security Label"), so a photo that is both sensitive and restricted
    carries one R; lifting the objection removes the Consent link and keeps the R.
-6. **Lifting:** the Consent becomes inactive; a Provenance on it records who, when and the
-   reason (R4B Consent has no status reason).
+6. **Lifting:** a new version of the Consent, inactive; a Provenance records who, when and
+   the reason (R4B Consent has no status reason), shaped as PCF's
+   ex-provenance2-consent-basic-treat: agent type performer, entity role revision pointing
+   at the previous version, occurredDateTime.
 7. **Opened for teaching or research:** a PCF permit Consent with provision.purpose TRAIN or
    HRESCH, or our own system's code for publication (none exists; provision.purpose is a
    Coding, so it cannot be text), and provision.data the Media. Given by the
@@ -136,30 +143,40 @@ Review, around the Media:
 ## Validated (2026-12-26)
 
 HL7 validator 7.0.2, FHIR 4.3.0, no terminology server. Sketches in
-docs/photo-status-examples, made by tool/make_photo_status_examples.py (except the Media and
-co-sign Provenance, written by hand).
+docs/photo-status-examples, made by tool/make_photo_status_examples.py. Hand-written inputs:
+Media-restricted.json, Provenance-cosign.json, and Consent-objection.json's data reference
+and eight nested permits (the tool adds the PCF fields and version ids).
 
-- With DS4P 1.0.0, all 14 sketches give 0 errors: restricted Media; co-sign Provenance (9);
-  Tasks for request (8), co-signed (9), declined (10), misrouted and rerouted (11),
-  cancelled (12) and review (14); Consents for objection (2), quarantine (3), lifted (6) and
-  teaching (7); the lifting Provenance (6). Every security label warns "not found in the
-  value set SecurityLabels", including v3-Confidentiality R, which is in it: that is the
-  missing terminology server. Our own codes warn that their code system is unknown.
+- With DS4P 1.0.0, all 15 sketches give 0 errors: restricted Media (2) and quarantined
+  Media (3); co-sign Provenance (9); Tasks for request (8), co-signed (9), declined (10),
+  misrouted and rerouted (11), cancelled (12) and review (14); the objection Consent at
+  version 1 (2), 2 quarantined (3) and 3 lifted (6); the teaching Consent (7); the lifting
+  Provenance (6). Every security label warns "not found in the value set SecurityLabels",
+  including v3-Confidentiality R, which is in it; the validator says it could not find the
+  definition of v3-ConfidentialityClassification. PCF's own HTEST label warns the same.
+  Every sketch warns dom-6 (no narrative). Our own codes warn that their code system is
+  unknown.
 - Every HL7 code used was checked against hl7.terminology.r4 7.5.0 on disk: all found. The
   check was first shown to flag a made-up code.
-- **PCF 1.1.0 on R4B:** the profiles make performer, organization, source[x] and policy.uri
-  required, and PCF's examples carry policy.uri, not policyRule. The first sketches missed
-  all four; a copy without them gives 4 errors against IHE.PCF.consentIntermediate. Fixed:
-  the four Consents now give 0 errors against that profile. The only warnings are R4
-  4.0.1 value sets the R4B package lacks. PCF's own ex-consent-basic-reject and
-  ex-consent-intermediate-data give one error each on R4B, their example.org policy URL,
-  so PCF does load on R4B.
+- **PCF 1.1.0 on R4B:** the profiles make performer, organization and source[x] required
+  (1..1), and policy.uri required inside any policy entry; policyRule is not forbidden. The
+  first sketches missed performer, organization and source: 3 errors against
+  IHE.PCF.consentIntermediate. We moved from policyRule to policy.uri because every PCF
+  example uses policy.uri. The four Consents now give 0 errors against that profile;
+  warnings are dom-6 and R4 4.0.1 value sets the R4B package lacks. PCF's own
+  ex-consent-basic-reject and ex-consent-intermediate-data give one error each on R4B,
+  their example.org policy URL, so PCF does load on R4B.
 - The PCF fields follow PCF's examples (ex-consent-basic-reject, ex-consent-intermediate-data):
   performer the patient (or the person who agreed or objected for them), source a
   DocumentReference (for us, the note where the clinician recorded it). policy.uri is our
-  own photo policy page: PCF's examples use an example.org page or PCF's Policy-basic-normal,
-  and neither is "care and legal only". Intermediate allows one level of nested provision, which items
-  2 and 3 use.
+  own photo policy page: PCF's examples use an example.org page, Policy-basic-normal or
+  Policy-break-glass-only, and none is "care and legal only". Intermediate allows one level
+  of nested provision (provision.provision.provision max 0), which items 2 and 3 use.
+- **Spec conflict:** R4B Consent.provision.type says "Not permitted in root rule, required
+  in all nested rules" (hl7.fhir.r4b.core StructureDefinition-Consent.json); 13 of the 14
+  base Consent examples on disk leave root type out. PCF makes root type 1..1 and every PCF
+  example sets it. No invariant enforces the base sentence, so the validator is silent. We
+  follow PCF, the profile we claim; items 2, 3 and 7 depend on a root deny or permit.
 - Owner history (12): fhirant keeps every version. Its test "getResourceHistory contains
   both original and updated data" (fhirant_db test/unit/history_test.dart) passes on main
   4129c6e, 9 of 9.
@@ -167,5 +184,12 @@ co-sign Provenance, written by hand).
 ## Open before building
 
 - The shape of the review's findings (lift ruling 10), and deletion after review.
+- Whether nested permits inherit the root's data (the Media). The R4B Consent page does not
+  say, and PCF's break-glass example has no root data. Next: PCF volume 3's rules for
+  evaluating provisions. If they do not inherit, each nested permit repeats the data.
+- Task-review is partOf the co-sign Task after that Task completed. R4B partOf is for
+  subtasks, and its suspend and resume text treats them as children of a running parent.
+  Not settled: whether a review opened after completion fits partOf, or needs
+  Task.input or basedOn instead.
 - A note's link to a Media labelled R or V shows no inline image; the note says an image
   exists.

@@ -1,0 +1,121 @@
+{
+ "resourceType": "Media",
+ "id": "p1",
+ "meta": {
+  "security": [
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "BTG",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "HLEGAL",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "HCOMPL",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "RECORDMGT",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+    "code": "NOREUSE",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+    "code": "PRS",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     },
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-related-artifact",
+      "valueRelatedArtifact": {
+       "type": "justification",
+       "url": "https://main.example/fhir/Consent/obj1"
+      }
+     }
+    ]
+   },
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+    "code": "R",
+    "extension": [
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-basis",
+      "valueCoding": {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+       "code": "HIPAAConsentCD"
+      }
+     },
+     {
+      "url": "http://hl7.org/fhir/uv/security-label-ds4p/StructureDefinition/extension-sec-label-related-artifact",
+      "valueRelatedArtifact": {
+       "type": "justification",
+       "url": "https://main.example/fhir/Consent/obj1"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "status": "completed",
+ "subject": {
+  "reference": "Patient/pat1"
+ },
+ "content": {
+  "contentType": "image/jpeg",
+  "url": "Binary/b1"
+ }
+}

@@ -1,7 +1,8 @@
 """Writes the photo status sketches in docs/photo-status-examples (PHOTO-STATUS-STORAGE.md).
 
 Usage: python3 -I tool/make_photo_status_examples.py docs/photo-status-examples docs/photo-status-examples/Consent-objection.json
-Re-running is idempotent. Media-restricted.json and Provenance-cosign.json are hand-written.
+Re-running is idempotent. Hand-written inputs: Media-restricted.json, Provenance-cosign.json,
+and Consent-objection.json's data reference and eight nested permits (the tool adds the PCF fields).
 """
 import json, sys, copy
 out = sys.argv[1]
@@ -67,21 +68,43 @@ def pcf(c, performer='Patient/pat1'):
             out['sourceReference'] = {'reference': 'DocumentReference/note1'}
             out['policy'] = [{'uri': POLICY}]
     return out
-obj = pcf(json.load(open(sys.argv[2])))
+def version(c, v):
+    c = {k: x for k, x in c.items() if k != 'meta'}
+    return {'resourceType': c.pop('resourceType'), 'id': c.pop('id'), 'meta': {'versionId': v}, **c}
+obj = version(pcf(json.load(open(sys.argv[2]))), '1')
 w('Consent-objection', obj)
-# 3: quarantine Consent: nested permits HLEGAL RECORDMGT HCOMPL BTG
-c = copy.deepcopy(obj)
-c['id'] = 'quar1'
-c['provision']['provision'] = [{'type': 'permit', 'purpose': [{'system': AR, 'code': p}]} for p in ('HLEGAL', 'RECORDMGT', 'HCOMPL', 'BTG')]
-w('Consent-quarantine', c)
-# 6: lifting: Consent inactive + Provenance
-c2 = copy.deepcopy(obj); c2['status'] = 'inactive'; w('Consent-objection-lifted', c2)
-p = {'resourceType': 'Provenance', 'id': 'lift1', 'target': [{'reference': 'Consent/obj1/_history/2'}],
-  'recorded': '2026-12-28T09:00:00Z',
+# 3: quarantine = version 2 of the same objection Consent, nested permits narrowed.
+# The BTG permit names who may break the glass (actor role IRCP), as PCF's
+# ex-dissent-intermediate-break-glass does; the Group is ours.
+c = version(copy.deepcopy(obj), '2')
+c['provision']['provision'] = [{'type': 'permit', 'purpose': [{'system': AR, 'code': p}]} for p in ('HLEGAL', 'RECORDMGT', 'HCOMPL')]
+c['provision']['provision'].append({'type': 'permit',
+  'actor': [{'role': cc('http://terminology.hl7.org/CodeSystem/v3-ParticipationType', 'IRCP'),
+             'reference': {'reference': 'Group/emergency-access'}}],
+  'purpose': [{'system': AR, 'code': 'BTG'}]})
+w('Consent-objection-quarantined', c)
+# Media labels narrowed to match (item 3): purposes HLEGAL RECORDMGT HCOMPL BTG.
+m = json.load(open(f'{out}/Media-restricted.json'))
+m['id'] = 'p1'
+keep = []
+for lab in m['meta']['security']:
+    if lab['system'] == AR and lab['code'] in ('TREAT', 'HPAYMT', 'PATRQT', 'PATSFTY', 'PUBHLTH'):
+        if lab['code'] == 'TREAT':
+            btg = copy.deepcopy(lab); btg['code'] = 'BTG'; keep.append(btg)
+        continue
+    keep.append(lab)
+m['meta']['security'] = keep
+w('Media-quarantined', m)
+# 6: lifting: version 3, inactive, plus a Provenance shaped as PCF's
+# ex-provenance2-consent-basic-treat (performer, entity revision, occurred time).
+c2 = version(copy.deepcopy(c), '3'); c2['status'] = 'inactive'; w('Consent-objection-lifted', c2)
+p = {'resourceType': 'Provenance', 'id': 'lift1', 'target': [{'reference': 'Consent/obj1/_history/3'}],
+  'occurredDateTime': '2026-12-28T09:00:00Z', 'recorded': '2026-12-28T09:00:00Z',
   'activity': cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'UPDATE'),
   'reason': [cc(AR, 'PATRQT')],
-  'agent': [{'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', 'author'),
-             'who': {'reference': 'Practitioner/priv1'}}]}
+  'agent': [{'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', 'performer'),
+             'who': {'reference': 'Practitioner/priv1'}}],
+  'entity': [{'role': 'revision', 'what': {'reference': 'Consent/obj1/_history/2'}}]}
 w('Provenance-lift', p)
 # 7: teaching Consent (permit)
 t = {'resourceType': 'Consent', 'id': 'teach1', 'status': 'active',

@@ -1,6 +1,9 @@
 {
  "resourceType": "Consent",
  "id": "obj1",
+ "meta": {
+  "versionId": "3"
+ },
  "status": "inactive",
  "scope": {
   "coding": [
@@ -58,15 +61,6 @@
     "purpose": [
      {
       "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "TREAT"
-     }
-    ]
-   },
-   {
-    "type": "permit",
-    "purpose": [
-     {
-      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
       "code": "HLEGAL"
      }
     ]
@@ -76,34 +70,7 @@
     "purpose": [
      {
       "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "HPAYMT"
-     }
-    ]
-   },
-   {
-    "type": "permit",
-    "purpose": [
-     {
-      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "PATRQT"
-     }
-    ]
-   },
-   {
-    "type": "permit",
-    "purpose": [
-     {
-      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "PATSFTY"
-     }
-    ]
-   },
-   {
-    "type": "permit",
-    "purpose": [
-     {
-      "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "PUBHLTH"
+      "code": "RECORDMGT"
      }
     ]
    },
@@ -118,10 +85,25 @@
    },
    {
     "type": "permit",
+    "actor": [
+     {
+      "role": {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+         "code": "IRCP"
+        }
+       ]
+      },
+      "reference": {
+       "reference": "Group/emergency-access"
+      }
+     }
+    ],
     "purpose": [
      {
       "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-      "code": "RECORDMGT"
+      "code": "BTG"
      }
     ]
    }
