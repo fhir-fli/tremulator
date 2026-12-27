@@ -53,7 +53,8 @@ t = {'resourceType': 'Task', 'id': 'rev1', 'status': 'in-progress', 'intent': 'o
   'focus': {'reference': 'Media/p1'},
   'input': [{'type': cc(OURS, 'reviews-decline', 'Declined co-sign under review'), 'valueReference': {'reference': 'Task/cs-decl'}}],
   'for': {'reference': 'Patient/pat1'}, 'authoredOn': '2026-12-26T12:00:00Z',
-  'owner': {'reference': 'Practitioner/rev1'}, 'businessStatus': {'text': 'under review'}}
+  'owner': {'reference': 'Practitioner/rev1'}, 'businessStatus': {'text': 'under review'},
+  'output': [{'type': cc(OURS, 'review-findings', 'Review findings'), 'valueReference': {'reference': 'QuestionnaireResponse/rev1-findings'}}]}
 w('Task-review', t)
 # PCF 1.1.0 profiles make performer, organization, source[x] and policy.uri required (1..1);
 # its examples carry no policyRule.
@@ -117,75 +118,135 @@ t = {'resourceType': 'Consent', 'id': 'teach1', 'status': 'active',
 w('Consent-teaching', pcf(t))
 
 # 16: the review's findings: a Questionnaire (lift ruling 10's fields, ours) and the
-# reviewer's QuestionnaireResponse, linked from the review Task's output.
+# reviewer's QuestionnaireResponse, linked from the review Task's output (item 14).
 QURL = 'https://tremulator.fhirfli.dev/Questionnaire/photo-review'
-def item(link, text, typ, **kw):
-    d = {'linkId': link, 'text': text, 'type': typ}; d.update(kw); return d
+REFRES = 'http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource'
+def item(link, text, typ, req=False, rep=False, refs=None, **kw):
+    d = {'linkId': link, 'text': text, 'type': typ}
+    if refs: d['extension'] = [{'url': REFRES, 'valueCode': r} for r in refs]
+    if req: d['required'] = True
+    if rep: d['repeats'] = True
+    d.update(kw); return d
+R = dict(req=True)
 groups = [
- ('image', 'The image', [('image.id', 'Image', 'reference'), ('image.hash', 'File hash (SHA-256)', 'string'),
-   ('image.captured', 'Capture time', 'dateTime'), ('image.photographer', 'Photographer and role', 'reference'),
-   ('image.device', 'Device', 'string'), ('image.site', 'Body area', 'string'),
-   ('image.sensitive', 'Sensitive image', 'boolean'), ('image.minor', 'Patient is a minor', 'boolean')]),
- ('why', 'Why it was taken', [('why.purpose', 'Care purpose', 'text'),
-   ('why.incapacity', 'Why the patient could not decide, and who judged it', 'text'),
-   ('why.attempts', 'Attempts to reach a decision-maker', 'text'), ('why.refusal', 'Known earlier refusal', 'text')]),
- ('requests', 'Co-sign requests', [('requests.task', 'Co-sign request, recipient, response, reason and time (misrouted included)', 'reference')]),
- ('reviewer', 'Reviewer', [('reviewer.who', 'Reviewer name and role', 'reference'),
-   ('reviewer.independent', 'I am neither the photographer nor the attending', 'boolean')]),
- ('checks', 'Checks, each with evidence', [('checks.identity', 'Right patient', 'text'), ('checks.purpose', 'Care purpose', 'text'),
-   ('checks.exposure', 'Exposure in proportion', 'text'), ('checks.told', 'Patient told', 'text'),
-   ('checks.left', 'Whether the image left the care team', 'text')]),
- ('patient', "The patient's position", [('patient.told', 'When told, by whom, in what language', 'text'),
-   ('patient.response', 'Their response', 'text'), ('patient.retry', 'If not told: why, and when it will be tried again', 'text')]),
- ('second', 'Privacy officer or second approver', [('second.trigger', 'Trigger', 'text'), ('second.opinion', 'Opinion', 'text'),
-   ('second.date', 'Date', 'date'), ('second.disagreement', 'Any disagreement', 'text')]),
- ('decision', 'Decision', [('decision.before', 'Status before', 'string'), ('decision.after', 'Status after', 'string'),
-   ('decision.grounds', 'Grounds', 'text'), ('decision.policy', 'Policy version', 'string'),
-   ('decision.country', 'Country rule applied', 'string'),
-   ('decision.use', 'Permitted use unchanged: care and legal only', 'display')]),
- ('followup', 'Follow-up', [('followup.incident', 'Incident or safeguarding reference', 'string'),
-   ('followup.chart', 'Wrong-chart correction', 'text'), ('followup.notices', 'Notices', 'text'),
-   ('followup.appeal', 'How to appeal', 'text')]),
+ ('image', 'The image', [item('image.id', 'Image', 'reference', refs=['Media'], **R),
+   item('image.hash', 'File hash (SHA-256)', 'string', **R), item('image.captured', 'Capture time', 'dateTime', **R),
+   item('image.photographer', 'Photographer and role', 'reference', refs=['PractitionerRole'], **R),
+   item('image.device', 'Device', 'string', **R), item('image.site', 'Body area', 'string', **R),
+   item('image.sensitive', 'Sensitive image', 'boolean', **R), item('image.minor', 'Patient is a minor', 'boolean', **R)]),
+ ('why', 'Why it was taken', [item('why.purpose', 'Care purpose', 'text', **R),
+   item('why.incapacity', 'Why the patient could not decide, and who judged it', 'text', **R),
+   item('why.attempts', 'Attempts to reach a decision-maker', 'text', **R),
+   item('why.refusal', 'Known earlier refusal', 'text', **R)]),
+ ('requests', 'Co-sign requests', [item('requests.task', 'Every co-sign request, misrouted ones included (each Task holds recipient, response, reason and time)', 'reference', rep=True, refs=['Task'], **R)]),
+ ('reviewer', 'Reviewer', [item('reviewer.who', 'Reviewer name and role', 'reference', refs=['PractitionerRole'], **R),
+   item('reviewer.independent', 'I am neither the photographer nor the attending', 'boolean', **R)]),
+ ('checks', 'Checks, each with evidence', [item('checks.identity', 'Right patient', 'text', **R),
+   item('checks.purpose', 'Care purpose', 'text', **R), item('checks.exposure', 'Exposure in proportion', 'text', **R),
+   item('checks.told', 'Patient told', 'text', **R), item('checks.left', 'Whether the image left the care team', 'text', **R)]),
+ ('patient', "The patient's position", [item('patient.told', 'When told, by whom, in what language', 'text'),
+   item('patient.response', 'Their response', 'text'), item('patient.retry', 'If not told: why, and when it will be tried again', 'text')]),
+ ('second', 'Privacy officer or second approver (when a trigger applies)', [item('second.trigger', 'Trigger', 'text'),
+   item('second.opinion', 'Opinion', 'text'), item('second.date', 'Date', 'date'), item('second.disagreement', 'Any disagreement', 'text')]),
+ ('decision', 'Decision (status before and after: the review Task versions this signature covers)', [
+   item('decision.grounds', 'Grounds', 'text', **R), item('decision.policy', 'Policy version', 'string', **R),
+   item('decision.country', 'Country rule applied', 'string', **R),
+   item('decision.order', 'Legal request or court order behind an erasure', 'reference', refs=['DocumentReference']),
+   item('decision.use', 'Permitted use unchanged: care and legal only', 'display')]),
+ ('followup', 'Follow-up', [item('followup.incident', 'Incident or safeguarding reference', 'string'),
+   item('followup.chart', 'Wrong-chart correction', 'text'), item('followup.notices', 'Notices', 'text'),
+   item('followup.appeal', 'How to appeal', 'text', **R)]),
 ]
 q = {'resourceType': 'Questionnaire', 'id': 'photo-review', 'url': QURL, 'version': '1', 'status': 'draft',
   'title': 'Review of a declined photo co-sign', 'subjectType': ['Patient'],
-  'item': [item(g, t, 'group', item=[item(l, x, ty) for l, x, ty in its]) for g, t, its in groups]}
+  'item': [item(g, t, 'group', req=True, item=its) for g, t, its in groups]}
+for grp in q['item']:
+    if grp['linkId'] in ('patient', 'second', 'followup') and not any(x.get('required') for x in grp['item']):
+        grp.pop('required')
 w('Questionnaire-photo-review', q)
-qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'questionnaire': QURL + '|1',
-  'status': 'completed', 'subject': {'reference': 'Patient/pat1'}, 'authored': '2026-12-27T15:00:00Z',
-  'author': {'reference': 'Practitioner/rev1'},
+def ans(link, kind, v): return {'linkId': link, 'answer': [{kind: v}]}
+def txt(link, v): return ans(link, 'valueString', v)
+qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'meta': {'versionId': '1'},
+  'questionnaire': QURL + '|1', 'status': 'completed', 'subject': {'reference': 'Patient/pat1'},
+  'authored': '2026-12-27T15:00:00Z', 'author': {'reference': 'PractitionerRole/rev1-role'},
   'item': [
-   {'linkId': 'image', 'item': [{'linkId': 'image.id', 'answer': [{'valueReference': {'reference': 'Media/p1'}}]},
-     {'linkId': 'image.sensitive', 'answer': [{'valueBoolean': False}]}]},
-   {'linkId': 'reviewer', 'item': [{'linkId': 'reviewer.who', 'answer': [{'valueReference': {'reference': 'Practitioner/rev1'}}]},
-     {'linkId': 'reviewer.independent', 'answer': [{'valueBoolean': True}]}]},
-   {'linkId': 'decision', 'item': [{'linkId': 'decision.before', 'answer': [{'valueString': 'declined, under review'}]},
-     {'linkId': 'decision.after', 'answer': [{'valueString': 'closed, appropriate'}]},
-     {'linkId': 'decision.grounds', 'answer': [{'valueString': 'Right patient; wound care; face cropped out.'}]},
-     {'linkId': 'decision.use'}]}]}
+   {'linkId': 'image', 'item': [ans('image.id', 'valueReference', {'reference': 'Media/p1'}),
+     txt('image.hash', 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='),
+     ans('image.captured', 'valueDateTime', '2026-12-26T09:40:00Z'),
+     ans('image.photographer', 'valueReference', {'reference': 'PractitionerRole/res1-role'}),
+     txt('image.device', 'Ward phone 4'), txt('image.site', 'Left lower leg'),
+     ans('image.sensitive', 'valueBoolean', False), ans('image.minor', 'valueBoolean', False)]},
+   {'linkId': 'why', 'item': [txt('why.purpose', 'Wound documentation for care.'),
+     txt('why.incapacity', 'Sedated in ICU; judged by the treating consultant.'),
+     txt('why.attempts', 'Daughter phoned twice, no answer.'), txt('why.refusal', 'None known.')]},
+   {'linkId': 'requests', 'item': [{'linkId': 'requests.task', 'answer': [
+     {'valueReference': {'reference': 'Task/cs-misr'}}, {'valueReference': {'reference': 'Task/cs-decl'}}]}]},
+   {'linkId': 'reviewer', 'item': [ans('reviewer.who', 'valueReference', {'reference': 'PractitionerRole/rev1-role'}),
+     ans('reviewer.independent', 'valueBoolean', True)]},
+   {'linkId': 'checks', 'item': [txt('checks.identity', 'Wristband in frame matches.'),
+     txt('checks.purpose', 'Wound care.'), txt('checks.exposure', 'Leg only; face not shown.'),
+     txt('checks.told', 'Not yet: sedated.'), txt('checks.left', 'No; access log shows care team only.')]},
+   {'linkId': 'patient', 'item': [txt('patient.retry', 'Sedated; to be told when awake, checked daily.')]},
+   {'linkId': 'decision', 'item': [txt('decision.grounds', 'Right patient, care purpose, exposure in proportion.'),
+     txt('decision.policy', 'Clinical photos policy 1'), txt('decision.country', 'US'), {'linkId': 'decision.use'}]},
+   {'linkId': 'followup', 'item': [txt('followup.appeal', 'Patient may appeal to the privacy officer.')]}]}
 w('QuestionnaireResponse-review-findings', qr)
-# 17: the reviewer signs the findings (author); a privacy officer or second approver
-# co-signs (coauthor); a correction is a new version, status amended, signed as addendum.
-def sign(pid, target, who, sigcode, ptype='author', when='2026-12-27T15:05:00Z', reason=None):
-    p = {'resourceType': 'Provenance', 'id': pid, 'target': [{'reference': target}], 'recorded': when,
-      'agent': [{'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', ptype),
-                 'who': {'reference': who}}],
-      'signature': [{'type': [{'system': 'urn:iso-astm:E1762-95:2013', 'code': sigcode}], 'when': when,
-                     'who': {'reference': who}, 'sigFormat': 'application/jose', 'data': 'ZXhhbXBsZQ=='}]}
+# 17: signatures. Each Provenance covers the findings version and the review Task version
+# that holds the status the decision set (the status lives on the Task only, item 15).
+def sign(pid, targets, who, sigcodes, ptype, when, reason=None, entity=None, activity=None):
+    p = {'resourceType': 'Provenance', 'id': pid, 'target': [{'reference': t} for t in targets], 'recorded': when}
+    if activity: p['activity'] = activity
     if reason: p['reason'] = [reason]
+    p['agent'] = [{'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', ptype),
+                   'who': {'reference': who}}]
+    if entity: p['entity'] = entity
+    p['signature'] = [{'type': [{'system': 'urn:iso-astm:E1762-95:2013', 'code': c} for c in sigcodes], 'when': when,
+                       'who': {'reference': who}, 'sigFormat': 'application/jose', 'data': 'ZXhhbXBsZQ=='}]
     return p
-w('Provenance-review-author', sign('rs1', 'QuestionnaireResponse/rev1-findings/_history/1', 'Practitioner/rev1', '1.2.840.10065.1.12.1.1'))
-w('Provenance-review-coauthor', sign('rs2', 'QuestionnaireResponse/rev1-findings/_history/1', 'Practitioner/priv1', '1.2.840.10065.1.12.1.2'))
-qr2 = dict(copy.deepcopy(qr), status='amended', meta={'versionId': '2'})
+SIGNED = ['QuestionnaireResponse/rev1-findings/_history/1', 'Task/rev1/_history/3']
+w('Provenance-review-author', sign('rs1', SIGNED, 'PractitionerRole/rev1-role', ['1.2.840.10065.1.12.1.1'], 'author', '2026-12-27T15:05:00Z'))
+w('Provenance-review-coauthor', sign('rs2', SIGNED, 'PractitionerRole/priv1-role', ['1.2.840.10065.1.12.1.2'], 'attester', '2026-12-27T16:00:00Z'))
+# A correction: version 2, status amended, a changed answer, signed as addendum; the
+# Provenance points at version 1 (entity role revision), as ASTM .15 asks.
+qr2 = copy.deepcopy(qr); qr2['meta'] = {'versionId': '2'}; qr2['status'] = 'amended'
+qr2['authored'] = '2026-12-28T08:00:00Z'
+for g in qr2['item']:
+    if g['linkId'] == 'checks':
+        for x in g['item']:
+            if x['linkId'] == 'checks.told': x['answer'] = [{'valueString': 'Told 2026-12-28 by the reviewer, in Spanish; no objection.'}]
 w('QuestionnaireResponse-review-findings-amended', qr2)
-w('Provenance-review-addendum', sign('rs3', 'QuestionnaireResponse/rev1-findings/_history/2', 'Practitioner/rev1', '1.2.840.10065.1.12.1.15', when='2026-12-28T08:00:00Z'))
-# 18: wrong patient: the Media moves to the right chart (a new version); the past version
-# is marked placed in the wrong chart (ASTM .17), as R4B says for a past version in error.
-w('Provenance-wrong-chart', sign('wc1', 'Media/p1/_history/1', 'Practitioner/rec1', '1.2.840.10065.1.12.1.17',
-  when='2026-12-27T09:00:00Z', reason=cc(AR, 'RECORDMGT')))
-# 19: erasure after an upheld legal request or court order: the permanent entry.
-e = sign('del1', 'Media/p1/_history/3', 'Practitioner/rec1', '1.2.840.10065.1.12.1.1', when='2027-01-10T09:00:00Z',
-  reason=cc(AR, 'HLEGAL'))
-e['activity'] = cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'DELETE')
-e['entity'] = [{'role': 'source', 'what': {'reference': 'DocumentReference/court-order1'}}]
-w('Provenance-erasure', e)
+w('Provenance-review-addendum', sign('rs3', ['QuestionnaireResponse/rev1-findings/_history/2'], 'PractitionerRole/rev1-role',
+  ['1.2.840.10065.1.12.1.15'], 'author', '2026-12-28T08:05:00Z',
+  entity=[{'role': 'revision', 'what': {'reference': 'QuestionnaireResponse/rev1-findings/_history/1'}}]))
+# 18: wrong patient: every resource on the wrong chart (Media, Tasks, findings, Consents)
+# gets a corrected version; one Provenance marks all the past versions: ASTM .17 with the
+# addendum sub-type .15 it requires, by the records lead as performer.
+w('Provenance-wrong-chart', sign('wc1', ['Media/p1/_history/1', 'Task/cs-req/_history/1', 'Consent/obj1/_history/1'],
+  'PractitionerRole/rec1-role', ['1.2.840.10065.1.12.1.17', '1.2.840.10065.1.12.1.15'], 'performer',
+  '2026-12-27T09:00:00Z', reason=cc(AR, 'RECORDMGT'),
+  activity=cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'UPDATE')))
+# 19: erasure: an AuditEvent per deleted resource (Media and its Binary) on each store, as
+# IHE BALP 1.1.4 IHE.BasicAudit.PatientDelete; the reason is the agent's purposeOfUse; the
+# decision and its order are in the signed findings (decision.order).
+def audit(aid, what):
+    return {'resourceType': 'AuditEvent', 'id': aid,
+      'meta': {'profile': ['https://profiles.ihe.net/ITI/BALP/StructureDefinition/IHE.BasicAudit.PatientDelete']},
+      'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-event-type', 'code': 'rest'},
+      'subtype': [{'system': 'http://hl7.org/fhir/restful-interaction', 'code': 'delete'}],
+      'action': 'D', 'recorded': '2027-01-10T09:00:00Z', 'outcome': '0',
+      'agent': [
+       {'type': cc('http://dicom.nema.org/resources/ontology/DCM', '110150'), 'who': {'reference': 'Device/scarab-ward-4'},
+        'requestor': False, 'network': {'address': '10.0.0.24', 'type': '2'}},
+       {'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', 'custodian'),
+        'who': {'reference': 'Device/main-server'}, 'requestor': False, 'network': {'address': 'https://main.example/fhir', 'type': '5'}},
+       {'type': cc('http://terminology.hl7.org/CodeSystem/v3-ParticipationType', 'AUT'),
+        'who': {'reference': 'PractitionerRole/rec1-role'}, 'requestor': True, 'purposeOfUse': [cc(AR, 'HLEGAL')]}],
+      'source': {'observer': {'reference': 'Device/main-server'},
+                 'type': [{'system': 'http://terminology.hl7.org/CodeSystem/security-source-type', 'code': '4'}]},
+      'entity': [
+       {'what': {'reference': what}, 'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-entity-type', 'code': '2'},
+        'role': {'system': 'http://terminology.hl7.org/CodeSystem/object-role', 'code': '4'}},
+       {'what': {'reference': 'Patient/pat1'}, 'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-entity-type', 'code': '1'},
+        'role': {'system': 'http://terminology.hl7.org/CodeSystem/object-role', 'code': '1'}}]}
+w('AuditEvent-erasure-media', audit('del-media', 'Media/p1'))
+w('AuditEvent-erasure-binary', audit('del-binary', 'Binary/b1'))

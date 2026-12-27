@@ -138,8 +138,7 @@ Review, around the Media:
     co-sign Task has completed and is not a step of it; owner the reviewer; businessStatus
     "under review", then "closed, appropriate" or "closed, concern upheld". A second approver
     or the privacy officer each sign it with their own Provenance (Task.owner holds one).
-    Its findings (lift ruling 10's fields) are Task.output entries; their exact shape is the
-    next piece of work.
+    Its findings are linked by Task.output (16).
 15. **Shown on screen:** review status is read from these Tasks; nothing about it is stored on
     the Media.
 
@@ -148,43 +147,74 @@ Findings, corrections and deletion (added 2026-12-26):
 16. **The review's findings:** a Questionnaire of ours ("Review of a declined photo
     co-sign") whose nine groups are lift ruling 10's fields, and the reviewer's
     QuestionnaireResponse, linked from the review Task (14) by Task.output. A form with
-    answers is FHIR's QuestionnaireResponse; Katydid fills it. The image hash is a SHA-256
-    answer, because R4B Attachment.hash is SHA-1. The review Task does not claim SDC's
-    sdc-task profile (SDC 4.0.0, "how Task is used to ask for a Questionnaire to be
-    completed"): its Task.code is bound required to complete-questionnaire or fulfill, and
-    our Task's code says what is being reviewed.
+    answers is FHIR's QuestionnaireResponse; Katydid fills it.
+    - Items are marked required where ruling 10 asks for them every time (image, why, every
+      co-sign request, reviewer, the five checks, grounds, policy, country, appeal); R4B
+      assumes items "not to be required" and "not to repeat" otherwise. The patient's
+      position, the second approver and the follow-up are filled when they apply.
+    - Every co-sign request repeats (misrouted ones included), each answer a Task, which
+      already holds recipient, response, reason and time. Photographer and reviewer are
+      PractitionerRole references, so the role comes with the person.
+    - The status before and after is not a form answer: it lives on the review Task only
+      (15). The signatures in 17 cover the Task version that holds it, so it is signed
+      without being written twice.
+    - decision.order holds the legal request or court order behind an erasure (19).
+    - The image hash is a SHA-256 answer, because R4B Attachment.hash is SHA-1.
+    - The review Task does not claim SDC's sdc-task profile (SDC 4.0.0, "how Task is used to
+      ask for a Questionnaire to be completed"): its Task.code is bound required to
+      complete-questionnaire or fulfill, and our Task's code says what is being reviewed.
 17. **Signing and corrections (ruling 10: signed, time-stamped, append-only, corrections as
-    addenda):** each signer gets a Provenance on the version they signed. The reviewer signs
-    as author (ASTM E1762 1.2.840.10065.1.12.1.1, "the primary or sole author"); the privacy
-    officer or second approver as coauthor (.2, "There can be multiple coauthors"). A
-    correction is a new version with status amended (R4B: "changes or additions have been
-    made to it afterwards"), signed as addendum (.15, "the signature on a new amended
-    document"). Past versions stay: R4B says "there is no way to update or delete past
-    versions", and fhirant keeps them. Views and exports are logged as AuditEvents (ruling
-    10), through fhirant's audit log.
-18. **Wrong patient (decline ruling 2: "moves to the right chart with an audit trail"):** the
-    Media's subject is corrected, which makes a new version. A Provenance on the past
-    version, signed as .17 ("placed in the wrong chart"), marks it; R4B: "In the case that a
-    past version of a resource needs to be explicitly documented as 'entered-in-error', use
-    a Provenance resource pointing to the past version".
+    addenda):**
+    - Each signer gets a Provenance whose targets are the findings version and the review
+      Task version they sign. The reviewer signs as author (ASTM E1762
+      1.2.840.10065.1.12.1.1, "the primary or sole author"; agent type author). The privacy
+      officer or second approver signs as coauthor (.2, "There can be multiple coauthors";
+      agent type attester), after filling the second-approver answers in the same version.
+    - A correction is a new version with status amended (R4B: "changes or additions have
+      been made to it afterwards"), signed as addendum (.15, "the signature on a new amended
+      document"), whose Provenance points at the earlier version with entity role revision
+      (.15: the original "shall be referenced via an attribute in the new document"), as
+      item 6 does.
+    - Past versions stay: R4B says "there is no way to update or delete past versions", and
+      fhirant keeps them.
+    - Why Provenance and not a signature inside the form: R4B's questionnaireresponse-signature
+      extension and SDC's signatureRequired would sign the form alone. A Provenance can
+      sign the form and the Task version together, and the co-sign (9), lifting (6) and
+      wrong chart (18) use Provenance too.
+    - Views and exports are logged as AuditEvents (ruling 10), through fhirant's audit log.
+18. **Wrong patient (decline ruling 2: "moves to the right chart with an audit trail"; lift
+    ruling 3: "An objection logged against the wrong patient can be corrected"):** every
+    resource on the wrong chart is corrected, each making a new version: the Media's
+    subject, the Tasks' for, the findings' subject, the Consents' patient. One Provenance
+    marks all the past versions: activity UPDATE, agent the records lead as performer,
+    signed .17 ("placed in the wrong chart") with .15, because .17 "shall have an addendum
+    signature sub-type". R4B: "In the case that a past version of a resource needs to be
+    explicitly documented as 'entered-in-error', use a Provenance resource pointing to the
+    past version".
 19. **Deletion (decline ruling 2: only as a documented outcome of review, an upheld legal
     request or court order, with a permanent entry of who deleted what, when and why):**
-    - The permanent entry is a Provenance: activity v3-DataOperation DELETE, target the
-      last version of the Media, reason HLEGAL, entity the court order or request, signed by
-      the records lead. It stays after the image is gone, with the findings, which keep the
-      image hash. No ASTM type names erasure; .17 covers error and wrong chart only, so the
-      deleter signs as author (.1) of the entry. Ours.
+    - Why and on whose order: the review's signed findings (decision.grounds,
+      decision.order). Who, what and when: an AuditEvent for each deleted resource, the
+      Media and its image (Binary), on each store, shaped as IHE Basic Audit Log Patterns
+      (BALP) 1.1.4 IHE.BasicAudit.PatientDelete, with the records lead's purposeOfUse
+      HLEGAL. Both stay after the image is gone; the findings keep the image hash.
+    - Not a Provenance: R4B defines Provenance.target as resources "generated or updated by
+      the activity" and its signature as "A digital signature on the target", so a signed
+      Provenance on the deleted photo would make the deleter its author. BALP is the
+      published pattern for recording a delete.
     - An ordinary FHIR delete does not remove the image: R4B says "the delete interaction
       does not remove a resource's version history", but also "servers are free to
       completely delete the resource and it's history if policy or business rules make this
       the appropriate action to take". R4B has no operation for that. R6 ballot 3 has a
       draft Patient $purge ("removal of all current and historical versions"), for a whole
       patient's records, not one photo.
-    - fhirant has a purge by age (purgeResourcesLastUpdatedBefore) but none for one
-      resource. **Work item for fhirant:** remove one Media, all its versions and its image
-      file, on the main server, the cloud server and every phone's encrypted store, keeping
-      the Provenance and AuditEvents. Copies sent in a chat are already deleted with the
-      chat's messages (10 days, or the group's setting).
+    - fhirant has a purge by type and age (purgeResourcesLastUpdatedBefore, used only for
+      the AuditEvent retention sweep) but none for one resource, and restoring a backup
+      puts back every resource it holds. **Work item for fhirant:** remove one Media, all
+      its versions and its image file, on the main server, the cloud server and every
+      phone's encrypted store, keeping the findings and AuditEvents; and keep an erased
+      photo from coming back when an older backup is restored. Copies sent in a chat are
+      already deleted with the chat's messages (10 days, or the group's setting).
     - At the end of record retention the photo goes with the rest of the record (decline
       ruling 6); retention is a per-country setting.
 
@@ -201,15 +231,21 @@ and eight nested permits (the tool adds the PCF fields and version ids).
   version 1 (2), 2 quarantined (3) and 3 lifted (6); the teaching Consent (7); the lifting
   Provenance (6). Added with items 16 to 19, also 0 errors: the review Questionnaire and its
   findings, first and amended (16, 17); Provenances for author, coauthor and addendum
-  signatures (17), the wrong chart (18) and erasure (19), 23 sketches in all. The findings
-  were validated against the Questionnaire, which was first shown to flag an answer to an
-  item it lacks ("LinkId 'bogus' not found in questionnaire"). Every security label warns "not found in the value set SecurityLabels",
+  signatures (17) and the wrong chart (18); 22 in all with DS4P. The findings were validated
+  against the Questionnaire, which was first shown to flag an answer to an item it lacks
+  ("LinkId 'bogus' not found in questionnaire") and a completed response missing a required
+  group ("No response answer found for required item 'checks'").
+- The two erasure AuditEvents (19) give 0 errors against BALP 1.1.4
+  IHE.BasicAudit.PatientDelete; a copy without the patient entity gives 2 errors, so the
+  profile is applied. Warnings are dom-6 and R4 4.0.1 value sets the R4B package lacks, and
+  the custodian agent type, which BALP fixes and R4B's ParticipationRoleType does not hold. Every security label warns "not found in the value set SecurityLabels",
   including v3-Confidentiality R, which is in it; the validator says it could not find the
   definition of v3-ConfidentialityClassification. PCF's own HTEST label warns the same.
   Every sketch warns dom-6 (no narrative). Our own codes warn that their code system is
   unknown.
-- Every HL7 code used (22) was checked against hl7.terminology.r4 7.5.0 on disk: all found;
-  the ASTM signature codes (.1, .2, .5, .15, .17) against R4B's CodeSystem-signature-type. The
+- Every HL7 code used (30) was checked against hl7.terminology.r4 7.5.0 on disk: all found;
+  the ASTM signature codes (.1, .2, .5, .15, .17) against R4B's CodeSystem-signature-type;
+  DICOM 110150 and restful-interaction delete are BALP's fixed values. The
   check was first shown to flag a made-up code.
 - **PCF 1.1.0 on R4B:** the profiles make performer, organization and source[x] required
   (1..1), and policy.uri required inside any policy entry; policyRule is not forbidden. The

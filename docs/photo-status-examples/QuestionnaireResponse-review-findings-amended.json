@@ -1,14 +1,17 @@
 {
  "resourceType": "QuestionnaireResponse",
  "id": "rev1-findings",
+ "meta": {
+  "versionId": "2"
+ },
  "questionnaire": "https://tremulator.fhirfli.dev/Questionnaire/photo-review|1",
  "status": "amended",
  "subject": {
   "reference": "Patient/pat1"
  },
- "authored": "2026-12-27T15:00:00Z",
+ "authored": "2026-12-28T08:00:00Z",
  "author": {
-  "reference": "Practitioner/rev1"
+  "reference": "PractitionerRole/rev1-role"
  },
  "item": [
   {
@@ -25,10 +28,117 @@
      ]
     },
     {
+     "linkId": "image.hash",
+     "answer": [
+      {
+       "valueString": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="
+      }
+     ]
+    },
+    {
+     "linkId": "image.captured",
+     "answer": [
+      {
+       "valueDateTime": "2026-12-26T09:40:00Z"
+      }
+     ]
+    },
+    {
+     "linkId": "image.photographer",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "PractitionerRole/res1-role"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "image.device",
+     "answer": [
+      {
+       "valueString": "Ward phone 4"
+      }
+     ]
+    },
+    {
+     "linkId": "image.site",
+     "answer": [
+      {
+       "valueString": "Left lower leg"
+      }
+     ]
+    },
+    {
      "linkId": "image.sensitive",
      "answer": [
       {
        "valueBoolean": false
+      }
+     ]
+    },
+    {
+     "linkId": "image.minor",
+     "answer": [
+      {
+       "valueBoolean": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "why",
+   "item": [
+    {
+     "linkId": "why.purpose",
+     "answer": [
+      {
+       "valueString": "Wound documentation for care."
+      }
+     ]
+    },
+    {
+     "linkId": "why.incapacity",
+     "answer": [
+      {
+       "valueString": "Sedated in ICU; judged by the treating consultant."
+      }
+     ]
+    },
+    {
+     "linkId": "why.attempts",
+     "answer": [
+      {
+       "valueString": "Daughter phoned twice, no answer."
+      }
+     ]
+    },
+    {
+     "linkId": "why.refusal",
+     "answer": [
+      {
+       "valueString": "None known."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "requests",
+   "item": [
+    {
+     "linkId": "requests.task",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "Task/cs-misr"
+       }
+      },
+      {
+       "valueReference": {
+        "reference": "Task/cs-decl"
+       }
       }
      ]
     }
@@ -42,7 +152,7 @@
      "answer": [
       {
        "valueReference": {
-        "reference": "Practitioner/rev1"
+        "reference": "PractitionerRole/rev1-role"
        }
       }
      ]
@@ -58,29 +168,87 @@
    ]
   },
   {
-   "linkId": "decision",
+   "linkId": "checks",
    "item": [
     {
-     "linkId": "decision.before",
+     "linkId": "checks.identity",
      "answer": [
       {
-       "valueString": "declined, under review"
+       "valueString": "Wristband in frame matches."
       }
      ]
     },
     {
-     "linkId": "decision.after",
+     "linkId": "checks.purpose",
      "answer": [
       {
-       "valueString": "closed, appropriate"
+       "valueString": "Wound care."
       }
      ]
     },
+    {
+     "linkId": "checks.exposure",
+     "answer": [
+      {
+       "valueString": "Leg only; face not shown."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.told",
+     "answer": [
+      {
+       "valueString": "Told 2026-12-28 by the reviewer, in Spanish; no objection."
+      }
+     ]
+    },
+    {
+     "linkId": "checks.left",
+     "answer": [
+      {
+       "valueString": "No; access log shows care team only."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "patient",
+   "item": [
+    {
+     "linkId": "patient.retry",
+     "answer": [
+      {
+       "valueString": "Sedated; to be told when awake, checked daily."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "decision",
+   "item": [
     {
      "linkId": "decision.grounds",
      "answer": [
       {
-       "valueString": "Right patient; wound care; face cropped out."
+       "valueString": "Right patient, care purpose, exposure in proportion."
+      }
+     ]
+    },
+    {
+     "linkId": "decision.policy",
+     "answer": [
+      {
+       "valueString": "Clinical photos policy 1"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.country",
+     "answer": [
+      {
+       "valueString": "US"
       }
      ]
     },
@@ -88,9 +256,19 @@
      "linkId": "decision.use"
     }
    ]
+  },
+  {
+   "linkId": "followup",
+   "item": [
+    {
+     "linkId": "followup.appeal",
+     "answer": [
+      {
+       "valueString": "Patient may appeal to the privacy officer."
+      }
+     ]
+    }
+   ]
   }
- ],
- "meta": {
-  "versionId": "2"
- }
+ ]
 }

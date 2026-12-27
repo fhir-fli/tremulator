@@ -13,46 +13,67 @@
    "linkId": "image",
    "text": "The image",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "image.id",
      "text": "Image",
-     "type": "reference"
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "Media"
+      }
+     ],
+     "required": true
     },
     {
      "linkId": "image.hash",
      "text": "File hash (SHA-256)",
-     "type": "string"
+     "type": "string",
+     "required": true
     },
     {
      "linkId": "image.captured",
      "text": "Capture time",
-     "type": "dateTime"
+     "type": "dateTime",
+     "required": true
     },
     {
      "linkId": "image.photographer",
      "text": "Photographer and role",
-     "type": "reference"
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "PractitionerRole"
+      }
+     ],
+     "required": true
     },
     {
      "linkId": "image.device",
      "text": "Device",
-     "type": "string"
+     "type": "string",
+     "required": true
     },
     {
      "linkId": "image.site",
      "text": "Body area",
-     "type": "string"
+     "type": "string",
+     "required": true
     },
     {
      "linkId": "image.sensitive",
      "text": "Sensitive image",
-     "type": "boolean"
+     "type": "boolean",
+     "required": true
     },
     {
      "linkId": "image.minor",
      "text": "Patient is a minor",
-     "type": "boolean"
+     "type": "boolean",
+     "required": true
     }
    ]
   },
@@ -60,26 +81,31 @@
    "linkId": "why",
    "text": "Why it was taken",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "why.purpose",
      "text": "Care purpose",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "why.incapacity",
      "text": "Why the patient could not decide, and who judged it",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "why.attempts",
      "text": "Attempts to reach a decision-maker",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "why.refusal",
      "text": "Known earlier refusal",
-     "type": "text"
+     "type": "text",
+     "required": true
     }
    ]
   },
@@ -87,11 +113,20 @@
    "linkId": "requests",
    "text": "Co-sign requests",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "requests.task",
-     "text": "Co-sign request, recipient, response, reason and time (misrouted included)",
-     "type": "reference"
+     "text": "Every co-sign request, misrouted ones included (each Task holds recipient, response, reason and time)",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "Task"
+      }
+     ],
+     "required": true,
+     "repeats": true
     }
    ]
   },
@@ -99,16 +134,25 @@
    "linkId": "reviewer",
    "text": "Reviewer",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "reviewer.who",
      "text": "Reviewer name and role",
-     "type": "reference"
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "PractitionerRole"
+      }
+     ],
+     "required": true
     },
     {
      "linkId": "reviewer.independent",
      "text": "I am neither the photographer nor the attending",
-     "type": "boolean"
+     "type": "boolean",
+     "required": true
     }
    ]
   },
@@ -116,31 +160,37 @@
    "linkId": "checks",
    "text": "Checks, each with evidence",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "checks.identity",
      "text": "Right patient",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "checks.purpose",
      "text": "Care purpose",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "checks.exposure",
      "text": "Exposure in proportion",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "checks.told",
      "text": "Patient told",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "checks.left",
      "text": "Whether the image left the care team",
-     "type": "text"
+     "type": "text",
+     "required": true
     }
    ]
   },
@@ -168,7 +218,7 @@
   },
   {
    "linkId": "second",
-   "text": "Privacy officer or second approver",
+   "text": "Privacy officer or second approver (when a trigger applies)",
    "type": "group",
    "item": [
     {
@@ -195,33 +245,38 @@
   },
   {
    "linkId": "decision",
-   "text": "Decision",
+   "text": "Decision (status before and after: the review Task versions this signature covers)",
    "type": "group",
+   "required": true,
    "item": [
-    {
-     "linkId": "decision.before",
-     "text": "Status before",
-     "type": "string"
-    },
-    {
-     "linkId": "decision.after",
-     "text": "Status after",
-     "type": "string"
-    },
     {
      "linkId": "decision.grounds",
      "text": "Grounds",
-     "type": "text"
+     "type": "text",
+     "required": true
     },
     {
      "linkId": "decision.policy",
      "text": "Policy version",
-     "type": "string"
+     "type": "string",
+     "required": true
     },
     {
      "linkId": "decision.country",
      "text": "Country rule applied",
-     "type": "string"
+     "type": "string",
+     "required": true
+    },
+    {
+     "linkId": "decision.order",
+     "text": "Legal request or court order behind an erasure",
+     "type": "reference",
+     "extension": [
+      {
+       "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource",
+       "valueCode": "DocumentReference"
+      }
+     ]
     },
     {
      "linkId": "decision.use",
@@ -234,6 +289,7 @@
    "linkId": "followup",
    "text": "Follow-up",
    "type": "group",
+   "required": true,
    "item": [
     {
      "linkId": "followup.incident",
@@ -253,7 +309,8 @@
     {
      "linkId": "followup.appeal",
      "text": "How to appeal",
-     "type": "text"
+     "type": "text",
+     "required": true
     }
    ]
   }
