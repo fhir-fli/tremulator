@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 12 (after eleven fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 13 (after twelve fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -136,8 +136,8 @@ design does the most an app can:
 
 Rotation, in this order, finished on open if a crash stops it:
 
-1. One transaction: delete the due messages and hour keys; record
-   "rotating to n+1".
+1. One transaction: delete the messages and keys of every hour that has
+   ended on the purge time; record "rotating to n+1".
 2. Make `tremulator-wrap-<account>-<n+1>` in the vault. (At sign-in,
    history is shown once step 1 has committed; steps 2 to 4 finish after.
    The time to make a hardware AES key is measured on the Pixel during the
@@ -207,8 +207,14 @@ phones, read or unread, and on the server for uncollected messages."
 
 **Purge time follows the server's clock, not the phone's.** Every server
 answer carries an HTTP Date header (shelf_io adds one; fhirant serves
-through it). As fhirant #207 does, a reading counts only if its request
-took 10 seconds or less (`clockReadingRoundTrip`). From each good reading
+through it). As fhirant #207 does, a reading counts as good only if its
+request took 10 seconds or less (`clockReadingRoundTrip`); only good
+readings raise or clear the clock warning. A slower answer still bounds
+the server's time: it was between the Date and the Date plus the round
+trip. If the purge time falls outside that window, the slow answer is used
+as a reading too (the Date plus half the round trip); an error of a few
+minutes does not matter at hour keys. A phone whose answers are all slow
+is therefore still corrected. From each reading
 the client keeps on disk the server's time, the phone's time since boot at
 that moment, the phone's boot count (Android `Settings.Global.BOOT_COUNT`,
 "Boot count since the device starts running API level 24", Settings.java,
@@ -266,7 +272,8 @@ Pixel is part of step 4's device check.
   plus the limit, set when the server takes it. Each recipient's copy has
   its own stored time, and a copy resealed in a new epoch gets a new one;
   sender and receivers agree to within the time between those sends.
-  `Mailbox.send` returns the stored time for this. Both rules read the
+  `Mailbox.send` returns the stored time for this; if the server's answer
+  has none, the answer's Date is used. Both rules read the
   server's clock, so the sender's phone clock plays no part.
 - The limit: 10 days. The group's own number (SPEC.md) comes with groups
   (F19 on); nothing in the code holds it yet. What a changed number does to
@@ -391,16 +398,29 @@ Pixel is part of step 4's device check.
     stopped; a kept message's hour ends; a second good reading arrives and
     the message is gone. Fails a build that purges only on the timer, at
     sign-in, or at the first reading of a session.
-  - No extra purges: two good readings within one hour after a purge run
-    no second rotation (the vault sees one key made). Fails a build that
-    takes the start of an hour as the trigger.
-  - A reading that took over 10 seconds, phone clock 1 hour off: no
-    warning, offset unchanged. Fails a build that keeps slow readings.
-  - Outbox: two messages are written with the phone clock right, one 5
-    days and one 11 days ago by server time; then the phone clock is moved
-    12 days ahead. The first is still resent; the second is not resent and
-    not destroyed. Fails a build that stamps or measures age on the phone
-    clock (it reads the first as 17 days old).
+  - No extra purges: hour 10 holds a message and hour 11 holds one due at
+    11:30; a good reading at 11:05 purges hour 10; a second good reading at
+    11:40 makes no second rotation (the vault sees one key made) and the
+    11:30 message still reads. Fails a build that takes the start of an
+    hour as the trigger (it rotates at 11:40 and deletes hour 11 early).
+  - A reading that took 15 seconds with the phone clock 1 hour off and the
+    purge time right: no warning, offset unchanged. Fails a build that
+    treats slow answers as good readings.
+  - All answers slow: phone restarted 15 days fast, every answer takes 15
+    seconds; after the first answer the purge time is the server's, and a
+    message due in 9 days is still kept at the next timer check, with one
+    rotation at most for the hour that ended. Fails a build that ignores
+    slow answers entirely (it purges the message and rotates at every
+    collection).
+  - Outbox, measuring: two messages are written with the phone clock
+    right, one 5 days and one 11 days ago by server time; then the phone
+    clock is moved 12 days ahead. The first is still resent; the second is
+    not resent and not destroyed. Fails a build that measures age on the
+    phone clock (it reads the first as 17 days old).
+  - Outbox, stamping: the same two messages written while the phone clock
+    is 12 days fast (purge time right), then the clock set right. Same
+    outcome. Fails a build that stamps on the phone clock (it reads the
+    second as never older than the limit and resends it).
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
