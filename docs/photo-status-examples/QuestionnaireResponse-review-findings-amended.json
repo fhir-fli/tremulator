@@ -1,0 +1,96 @@
+{
+ "resourceType": "QuestionnaireResponse",
+ "id": "rev1-findings",
+ "questionnaire": "https://tremulator.fhirfli.dev/Questionnaire/photo-review|1",
+ "status": "amended",
+ "subject": {
+  "reference": "Patient/pat1"
+ },
+ "authored": "2026-12-27T15:00:00Z",
+ "author": {
+  "reference": "Practitioner/rev1"
+ },
+ "item": [
+  {
+   "linkId": "image",
+   "item": [
+    {
+     "linkId": "image.id",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "Media/p1"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "image.sensitive",
+     "answer": [
+      {
+       "valueBoolean": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "reviewer",
+   "item": [
+    {
+     "linkId": "reviewer.who",
+     "answer": [
+      {
+       "valueReference": {
+        "reference": "Practitioner/rev1"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "reviewer.independent",
+     "answer": [
+      {
+       "valueBoolean": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "linkId": "decision",
+   "item": [
+    {
+     "linkId": "decision.before",
+     "answer": [
+      {
+       "valueString": "declined, under review"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.after",
+     "answer": [
+      {
+       "valueString": "closed, appropriate"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.grounds",
+     "answer": [
+      {
+       "valueString": "Right patient; wound care; face cropped out."
+      }
+     ]
+    },
+    {
+     "linkId": "decision.use"
+    }
+   ]
+  }
+ ],
+ "meta": {
+  "versionId": "2"
+ }
+}

@@ -115,3 +115,77 @@ t = {'resourceType': 'Consent', 'id': 'teach1', 'status': 'active',
   'provision': {'type': 'permit', 'purpose': [{'system': AR, 'code': 'TRAIN'}],
     'data': [{'meaning': 'instance', 'reference': {'reference': 'Media/p1'}}]}}
 w('Consent-teaching', pcf(t))
+
+# 16: the review's findings: a Questionnaire (lift ruling 10's fields, ours) and the
+# reviewer's QuestionnaireResponse, linked from the review Task's output.
+QURL = 'https://tremulator.fhirfli.dev/Questionnaire/photo-review'
+def item(link, text, typ, **kw):
+    d = {'linkId': link, 'text': text, 'type': typ}; d.update(kw); return d
+groups = [
+ ('image', 'The image', [('image.id', 'Image', 'reference'), ('image.hash', 'File hash (SHA-256)', 'string'),
+   ('image.captured', 'Capture time', 'dateTime'), ('image.photographer', 'Photographer and role', 'reference'),
+   ('image.device', 'Device', 'string'), ('image.site', 'Body area', 'string'),
+   ('image.sensitive', 'Sensitive image', 'boolean'), ('image.minor', 'Patient is a minor', 'boolean')]),
+ ('why', 'Why it was taken', [('why.purpose', 'Care purpose', 'text'),
+   ('why.incapacity', 'Why the patient could not decide, and who judged it', 'text'),
+   ('why.attempts', 'Attempts to reach a decision-maker', 'text'), ('why.refusal', 'Known earlier refusal', 'text')]),
+ ('requests', 'Co-sign requests', [('requests.task', 'Co-sign request, recipient, response, reason and time (misrouted included)', 'reference')]),
+ ('reviewer', 'Reviewer', [('reviewer.who', 'Reviewer name and role', 'reference'),
+   ('reviewer.independent', 'I am neither the photographer nor the attending', 'boolean')]),
+ ('checks', 'Checks, each with evidence', [('checks.identity', 'Right patient', 'text'), ('checks.purpose', 'Care purpose', 'text'),
+   ('checks.exposure', 'Exposure in proportion', 'text'), ('checks.told', 'Patient told', 'text'),
+   ('checks.left', 'Whether the image left the care team', 'text')]),
+ ('patient', "The patient's position", [('patient.told', 'When told, by whom, in what language', 'text'),
+   ('patient.response', 'Their response', 'text'), ('patient.retry', 'If not told: why, and when it will be tried again', 'text')]),
+ ('second', 'Privacy officer or second approver', [('second.trigger', 'Trigger', 'text'), ('second.opinion', 'Opinion', 'text'),
+   ('second.date', 'Date', 'date'), ('second.disagreement', 'Any disagreement', 'text')]),
+ ('decision', 'Decision', [('decision.before', 'Status before', 'string'), ('decision.after', 'Status after', 'string'),
+   ('decision.grounds', 'Grounds', 'text'), ('decision.policy', 'Policy version', 'string'),
+   ('decision.country', 'Country rule applied', 'string'),
+   ('decision.use', 'Permitted use unchanged: care and legal only', 'display')]),
+ ('followup', 'Follow-up', [('followup.incident', 'Incident or safeguarding reference', 'string'),
+   ('followup.chart', 'Wrong-chart correction', 'text'), ('followup.notices', 'Notices', 'text'),
+   ('followup.appeal', 'How to appeal', 'text')]),
+]
+q = {'resourceType': 'Questionnaire', 'id': 'photo-review', 'url': QURL, 'version': '1', 'status': 'draft',
+  'title': 'Review of a declined photo co-sign', 'subjectType': ['Patient'],
+  'item': [item(g, t, 'group', item=[item(l, x, ty) for l, x, ty in its]) for g, t, its in groups]}
+w('Questionnaire-photo-review', q)
+qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'questionnaire': QURL + '|1',
+  'status': 'completed', 'subject': {'reference': 'Patient/pat1'}, 'authored': '2026-12-27T15:00:00Z',
+  'author': {'reference': 'Practitioner/rev1'},
+  'item': [
+   {'linkId': 'image', 'item': [{'linkId': 'image.id', 'answer': [{'valueReference': {'reference': 'Media/p1'}}]},
+     {'linkId': 'image.sensitive', 'answer': [{'valueBoolean': False}]}]},
+   {'linkId': 'reviewer', 'item': [{'linkId': 'reviewer.who', 'answer': [{'valueReference': {'reference': 'Practitioner/rev1'}}]},
+     {'linkId': 'reviewer.independent', 'answer': [{'valueBoolean': True}]}]},
+   {'linkId': 'decision', 'item': [{'linkId': 'decision.before', 'answer': [{'valueString': 'declined, under review'}]},
+     {'linkId': 'decision.after', 'answer': [{'valueString': 'closed, appropriate'}]},
+     {'linkId': 'decision.grounds', 'answer': [{'valueString': 'Right patient; wound care; face cropped out.'}]},
+     {'linkId': 'decision.use'}]}]}
+w('QuestionnaireResponse-review-findings', qr)
+# 17: the reviewer signs the findings (author); a privacy officer or second approver
+# co-signs (coauthor); a correction is a new version, status amended, signed as addendum.
+def sign(pid, target, who, sigcode, ptype='author', when='2026-12-27T15:05:00Z', reason=None):
+    p = {'resourceType': 'Provenance', 'id': pid, 'target': [{'reference': target}], 'recorded': when,
+      'agent': [{'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', ptype),
+                 'who': {'reference': who}}],
+      'signature': [{'type': [{'system': 'urn:iso-astm:E1762-95:2013', 'code': sigcode}], 'when': when,
+                     'who': {'reference': who}, 'sigFormat': 'application/jose', 'data': 'ZXhhbXBsZQ=='}]}
+    if reason: p['reason'] = [reason]
+    return p
+w('Provenance-review-author', sign('rs1', 'QuestionnaireResponse/rev1-findings/_history/1', 'Practitioner/rev1', '1.2.840.10065.1.12.1.1'))
+w('Provenance-review-coauthor', sign('rs2', 'QuestionnaireResponse/rev1-findings/_history/1', 'Practitioner/priv1', '1.2.840.10065.1.12.1.2'))
+qr2 = dict(copy.deepcopy(qr), status='amended', meta={'versionId': '2'})
+w('QuestionnaireResponse-review-findings-amended', qr2)
+w('Provenance-review-addendum', sign('rs3', 'QuestionnaireResponse/rev1-findings/_history/2', 'Practitioner/rev1', '1.2.840.10065.1.12.1.15', when='2026-12-28T08:00:00Z'))
+# 18: wrong patient: the Media moves to the right chart (a new version); the past version
+# is marked placed in the wrong chart (ASTM .17), as R4B says for a past version in error.
+w('Provenance-wrong-chart', sign('wc1', 'Media/p1/_history/1', 'Practitioner/rec1', '1.2.840.10065.1.12.1.17',
+  when='2026-12-27T09:00:00Z', reason=cc(AR, 'RECORDMGT')))
+# 19: erasure after an upheld legal request or court order: the permanent entry.
+e = sign('del1', 'Media/p1/_history/3', 'Practitioner/rec1', '1.2.840.10065.1.12.1.1', when='2027-01-10T09:00:00Z',
+  reason=cc(AR, 'HLEGAL'))
+e['activity'] = cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'DELETE')
+e['entity'] = [{'role': 'source', 'what': {'reference': 'DocumentReference/court-order1'}}]
+w('Provenance-erasure', e)

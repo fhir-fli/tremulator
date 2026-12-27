@@ -1,0 +1,261 @@
+{
+ "resourceType": "Questionnaire",
+ "id": "photo-review",
+ "url": "https://tremulator.fhirfli.dev/Questionnaire/photo-review",
+ "version": "1",
+ "status": "draft",
+ "title": "Review of a declined photo co-sign",
+ "subjectType": [
+  "Patient"
+ ],
+ "item": [
+  {
+   "linkId": "image",
+   "text": "The image",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "image.id",
+     "text": "Image",
+     "type": "reference"
+    },
+    {
+     "linkId": "image.hash",
+     "text": "File hash (SHA-256)",
+     "type": "string"
+    },
+    {
+     "linkId": "image.captured",
+     "text": "Capture time",
+     "type": "dateTime"
+    },
+    {
+     "linkId": "image.photographer",
+     "text": "Photographer and role",
+     "type": "reference"
+    },
+    {
+     "linkId": "image.device",
+     "text": "Device",
+     "type": "string"
+    },
+    {
+     "linkId": "image.site",
+     "text": "Body area",
+     "type": "string"
+    },
+    {
+     "linkId": "image.sensitive",
+     "text": "Sensitive image",
+     "type": "boolean"
+    },
+    {
+     "linkId": "image.minor",
+     "text": "Patient is a minor",
+     "type": "boolean"
+    }
+   ]
+  },
+  {
+   "linkId": "why",
+   "text": "Why it was taken",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "why.purpose",
+     "text": "Care purpose",
+     "type": "text"
+    },
+    {
+     "linkId": "why.incapacity",
+     "text": "Why the patient could not decide, and who judged it",
+     "type": "text"
+    },
+    {
+     "linkId": "why.attempts",
+     "text": "Attempts to reach a decision-maker",
+     "type": "text"
+    },
+    {
+     "linkId": "why.refusal",
+     "text": "Known earlier refusal",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "requests",
+   "text": "Co-sign requests",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "requests.task",
+     "text": "Co-sign request, recipient, response, reason and time (misrouted included)",
+     "type": "reference"
+    }
+   ]
+  },
+  {
+   "linkId": "reviewer",
+   "text": "Reviewer",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "reviewer.who",
+     "text": "Reviewer name and role",
+     "type": "reference"
+    },
+    {
+     "linkId": "reviewer.independent",
+     "text": "I am neither the photographer nor the attending",
+     "type": "boolean"
+    }
+   ]
+  },
+  {
+   "linkId": "checks",
+   "text": "Checks, each with evidence",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "checks.identity",
+     "text": "Right patient",
+     "type": "text"
+    },
+    {
+     "linkId": "checks.purpose",
+     "text": "Care purpose",
+     "type": "text"
+    },
+    {
+     "linkId": "checks.exposure",
+     "text": "Exposure in proportion",
+     "type": "text"
+    },
+    {
+     "linkId": "checks.told",
+     "text": "Patient told",
+     "type": "text"
+    },
+    {
+     "linkId": "checks.left",
+     "text": "Whether the image left the care team",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "patient",
+   "text": "The patient's position",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "patient.told",
+     "text": "When told, by whom, in what language",
+     "type": "text"
+    },
+    {
+     "linkId": "patient.response",
+     "text": "Their response",
+     "type": "text"
+    },
+    {
+     "linkId": "patient.retry",
+     "text": "If not told: why, and when it will be tried again",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "second",
+   "text": "Privacy officer or second approver",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "second.trigger",
+     "text": "Trigger",
+     "type": "text"
+    },
+    {
+     "linkId": "second.opinion",
+     "text": "Opinion",
+     "type": "text"
+    },
+    {
+     "linkId": "second.date",
+     "text": "Date",
+     "type": "date"
+    },
+    {
+     "linkId": "second.disagreement",
+     "text": "Any disagreement",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "linkId": "decision",
+   "text": "Decision",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "decision.before",
+     "text": "Status before",
+     "type": "string"
+    },
+    {
+     "linkId": "decision.after",
+     "text": "Status after",
+     "type": "string"
+    },
+    {
+     "linkId": "decision.grounds",
+     "text": "Grounds",
+     "type": "text"
+    },
+    {
+     "linkId": "decision.policy",
+     "text": "Policy version",
+     "type": "string"
+    },
+    {
+     "linkId": "decision.country",
+     "text": "Country rule applied",
+     "type": "string"
+    },
+    {
+     "linkId": "decision.use",
+     "text": "Permitted use unchanged: care and legal only",
+     "type": "display"
+    }
+   ]
+  },
+  {
+   "linkId": "followup",
+   "text": "Follow-up",
+   "type": "group",
+   "item": [
+    {
+     "linkId": "followup.incident",
+     "text": "Incident or safeguarding reference",
+     "type": "string"
+    },
+    {
+     "linkId": "followup.chart",
+     "text": "Wrong-chart correction",
+     "type": "text"
+    },
+    {
+     "linkId": "followup.notices",
+     "text": "Notices",
+     "type": "text"
+    },
+    {
+     "linkId": "followup.appeal",
+     "text": "How to appeal",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

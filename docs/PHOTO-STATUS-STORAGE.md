@@ -143,6 +143,51 @@ Review, around the Media:
 15. **Shown on screen:** review status is read from these Tasks; nothing about it is stored on
     the Media.
 
+Findings, corrections and deletion (added 2026-12-26):
+
+16. **The review's findings:** a Questionnaire of ours ("Review of a declined photo
+    co-sign") whose nine groups are lift ruling 10's fields, and the reviewer's
+    QuestionnaireResponse, linked from the review Task (14) by Task.output. A form with
+    answers is FHIR's QuestionnaireResponse; Katydid fills it. The image hash is a SHA-256
+    answer, because R4B Attachment.hash is SHA-1. The review Task does not claim SDC's
+    sdc-task profile (SDC 4.0.0, "how Task is used to ask for a Questionnaire to be
+    completed"): its Task.code is bound required to complete-questionnaire or fulfill, and
+    our Task's code says what is being reviewed.
+17. **Signing and corrections (ruling 10: signed, time-stamped, append-only, corrections as
+    addenda):** each signer gets a Provenance on the version they signed. The reviewer signs
+    as author (ASTM E1762 1.2.840.10065.1.12.1.1, "the primary or sole author"); the privacy
+    officer or second approver as coauthor (.2, "There can be multiple coauthors"). A
+    correction is a new version with status amended (R4B: "changes or additions have been
+    made to it afterwards"), signed as addendum (.15, "the signature on a new amended
+    document"). Past versions stay: R4B says "there is no way to update or delete past
+    versions", and fhirant keeps them. Views and exports are logged as AuditEvents (ruling
+    10), through fhirant's audit log.
+18. **Wrong patient (decline ruling 2: "moves to the right chart with an audit trail"):** the
+    Media's subject is corrected, which makes a new version. A Provenance on the past
+    version, signed as .17 ("placed in the wrong chart"), marks it; R4B: "In the case that a
+    past version of a resource needs to be explicitly documented as 'entered-in-error', use
+    a Provenance resource pointing to the past version".
+19. **Deletion (decline ruling 2: only as a documented outcome of review, an upheld legal
+    request or court order, with a permanent entry of who deleted what, when and why):**
+    - The permanent entry is a Provenance: activity v3-DataOperation DELETE, target the
+      last version of the Media, reason HLEGAL, entity the court order or request, signed by
+      the records lead. It stays after the image is gone, with the findings, which keep the
+      image hash. No ASTM type names erasure; .17 covers error and wrong chart only, so the
+      deleter signs as author (.1) of the entry. Ours.
+    - An ordinary FHIR delete does not remove the image: R4B says "the delete interaction
+      does not remove a resource's version history", but also "servers are free to
+      completely delete the resource and it's history if policy or business rules make this
+      the appropriate action to take". R4B has no operation for that. R6 ballot 3 has a
+      draft Patient $purge ("removal of all current and historical versions"), for a whole
+      patient's records, not one photo.
+    - fhirant has a purge by age (purgeResourcesLastUpdatedBefore) but none for one
+      resource. **Work item for fhirant:** remove one Media, all its versions and its image
+      file, on the main server, the cloud server and every phone's encrypted store, keeping
+      the Provenance and AuditEvents. Copies sent in a chat are already deleted with the
+      chat's messages (10 days, or the group's setting).
+    - At the end of record retention the photo goes with the rest of the record (decline
+      ruling 6); retention is a per-country setting.
+
 ## Validated (2026-12-26)
 
 HL7 validator 7.0.2, FHIR 4.3.0, no terminology server. Sketches in
@@ -150,16 +195,21 @@ docs/photo-status-examples, made by tool/make_photo_status_examples.py. Hand-wri
 Media-restricted.json, Provenance-cosign.json, and Consent-objection.json's data reference
 and eight nested permits (the tool adds the PCF fields and version ids).
 
-- With DS4P 1.0.0, all 15 sketches give 0 errors: restricted Media (2) and quarantined
+- With DS4P 1.0.0, the first 15 sketches give 0 errors: restricted Media (2) and quarantined
   Media (3); co-sign Provenance (9); Tasks for request (8), co-signed (9), declined (10),
   misrouted and rerouted (11), cancelled (12) and review (14); the objection Consent at
   version 1 (2), 2 quarantined (3) and 3 lifted (6); the teaching Consent (7); the lifting
-  Provenance (6). Every security label warns "not found in the value set SecurityLabels",
+  Provenance (6). Added with items 16 to 19, also 0 errors: the review Questionnaire and its
+  findings, first and amended (16, 17); Provenances for author, coauthor and addendum
+  signatures (17), the wrong chart (18) and erasure (19), 23 sketches in all. The findings
+  were validated against the Questionnaire, which was first shown to flag an answer to an
+  item it lacks ("LinkId 'bogus' not found in questionnaire"). Every security label warns "not found in the value set SecurityLabels",
   including v3-Confidentiality R, which is in it; the validator says it could not find the
   definition of v3-ConfidentialityClassification. PCF's own HTEST label warns the same.
   Every sketch warns dom-6 (no narrative). Our own codes warn that their code system is
   unknown.
-- Every HL7 code used was checked against hl7.terminology.r4 7.5.0 on disk: all found. The
+- Every HL7 code used (22) was checked against hl7.terminology.r4 7.5.0 on disk: all found;
+  the ASTM signature codes (.1, .2, .5, .15, .17) against R4B's CodeSystem-signature-type. The
   check was first shown to flag a made-up code.
 - **PCF 1.1.0 on R4B:** the profiles make performer, organization and source[x] required
   (1..1), and policy.uri required inside any policy entry; policyRule is not forbidden. The
@@ -193,7 +243,6 @@ and eight nested permits (the tool adds the PCF fields and version ids).
 
 ## Open before building
 
-- The shape of the review's findings (lift ruling 10), and deletion after review.
 
 - A note's link to a Media labelled R or V shows no inline image; the note says an image
   exists.
