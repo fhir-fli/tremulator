@@ -1,0 +1,52 @@
+{
+ "resourceType": "Task",
+ "intent": "order",
+ "code": {
+  "coding": [
+   {
+    "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+    "code": "cosign-photo",
+    "display": "Co-sign clinical photo"
+   }
+  ]
+ },
+ "focus": {
+  "reference": "Media/p1"
+ },
+ "for": {
+  "reference": "Patient/pat1"
+ },
+ "authoredOn": "2026-12-26T10:00:00Z",
+ "requester": {
+  "reference": "Practitioner/res1"
+ },
+ "owner": {
+  "reference": "Practitioner/att1"
+ },
+ "restriction": {
+  "period": {
+   "end": "2026-12-27T10:00:00Z"
+  }
+ },
+ "id": "cs-done",
+ "status": "completed",
+ "businessStatus": {
+  "text": "co-signed"
+ },
+ "output": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "cosign",
+      "display": "Co-sign"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "Provenance/cs1"
+   }
+  }
+ ]
+}

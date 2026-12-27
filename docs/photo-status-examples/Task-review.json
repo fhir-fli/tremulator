@@ -1,0 +1,33 @@
+{
+ "resourceType": "Task",
+ "id": "rev1",
+ "status": "in-progress",
+ "intent": "order",
+ "code": {
+  "coding": [
+   {
+    "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+    "code": "review-decline",
+    "display": "Review declined photo co-sign"
+   }
+  ]
+ },
+ "partOf": [
+  {
+   "reference": "Task/cs-decl"
+  }
+ ],
+ "focus": {
+  "reference": "Media/p1"
+ },
+ "for": {
+  "reference": "Patient/pat1"
+ },
+ "authoredOn": "2026-12-26T12:00:00Z",
+ "owner": {
+  "reference": "Practitioner/rev1"
+ },
+ "businessStatus": {
+  "text": "under review"
+ }
+}

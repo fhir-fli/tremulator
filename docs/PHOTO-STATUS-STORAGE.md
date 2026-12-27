@@ -135,18 +135,37 @@ Review, around the Media:
 
 ## Validated (2026-12-26)
 
-HL7 validator, FHIR 4.3.0, with DS4P 1.0.0, no terminology server: the three sketches in
-docs/photo-status-examples (restricted Media; co-sign Provenance, item 9; objection deny
-Consent with nested permits, item 2) give 0 errors. Every security label warns "not found
-in the value set SecurityLabels", including v3-Confidentiality R, which is in it: that
-warning is the missing terminology server, not the codes. PCF profiles were not loaded.
+HL7 validator 7.0.2, FHIR 4.3.0, no terminology server. Sketches in
+docs/photo-status-examples, made by tool/make_photo_status_examples.py (except the Media and
+co-sign Provenance, written by hand).
+
+- With DS4P 1.0.0, all 14 sketches give 0 errors: restricted Media; co-sign Provenance (9);
+  Tasks for request (8), co-signed (9), declined (10), misrouted and rerouted (11),
+  cancelled (12) and review (14); Consents for objection (2), quarantine (3), lifted (6) and
+  teaching (7); the lifting Provenance (6). Every security label warns "not found in the
+  value set SecurityLabels", including v3-Confidentiality R, which is in it: that is the
+  missing terminology server. Our own codes warn that their code system is unknown.
+- Every HL7 code used was checked against hl7.terminology.r4 7.5.0 on disk: all found. The
+  check was first shown to flag a made-up code.
+- **PCF 1.1.0 on R4B:** the profiles make performer, organization, source[x] and policy.uri
+  required, and PCF's examples carry policy.uri, not policyRule. The first sketches missed
+  all four; a copy without them gives 4 errors against IHE.PCF.consentIntermediate. Fixed:
+  the four Consents now give 0 errors against that profile. The only warnings are R4
+  4.0.1 value sets the R4B package lacks. PCF's own ex-consent-basic-reject and
+  ex-consent-intermediate-data give one error each on R4B, their example.org policy URL,
+  so PCF does load on R4B.
+- The PCF fields follow PCF's examples (ex-consent-basic-reject, ex-consent-intermediate-data):
+  performer the patient (or the person who agreed or objected for them), source a
+  DocumentReference (for us, the note where the clinician recorded it). policy.uri is our
+  own photo policy page: PCF's examples use an example.org page or PCF's Policy-basic-normal,
+  and neither is "care and legal only". Intermediate allows one level of nested provision, which items
+  2 and 3 use.
+- Owner history (12): fhirant keeps every version. Its test "getResourceHistory contains
+  both original and updated data" (fhirant_db test/unit/history_test.dart) passes on main
+  4129c6e, 9 of 9.
 
 ## Open before building
 
-- Validate the rest (Tasks, quarantine, teaching Consent) with the HL7 validator at 4.3.0, against provenance-example-sig
-  and PCF's ex-consent-basic-reject and ex-consent-intermediate-data (PCF 1.1.0 declares
-  FHIR 4.0.1; check it validates on R4B).
-- Owner history in 12 relies on the server keeping versions (fhirant does: check).
 - The shape of the review's findings (lift ruling 10), and deletion after review.
 - A note's link to a Media labelled R or V shows no inline image; the note says an image
   exists.
