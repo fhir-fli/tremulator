@@ -231,6 +231,44 @@ class Client {
   Timer? _retry;
   bool _closed = false;
 
+  /// Set once the token source refused (signed out, refused, deactivated at
+  /// the main server): no more retries, since none can succeed until the
+  /// person is let in again. Reported once as `sign-in-refused`; cleared by
+  /// [resume].
+  bool _refused = false;
+
+  /// Whether the client has stopped on a sign-in refusal.
+  bool get signInRefused => _refused;
+
+  /// Starts again after a sign-in refusal, once the person is let in again
+  /// (signed back in, approved, reactivated): collects, and sends the ticks
+  /// that waited.
+  Future<void> resume() async {
+    if (!_refused) {
+      return;
+    }
+    _refused = false;
+    report({'event': 'resumed'});
+    _collectOrRetry();
+    unawaited(flushTicks());
+  }
+
+  /// True, and retries stopped, when [e] is a sign-in refusal.
+  bool _stopIfRefused(Object e) {
+    if (e is! MailboxSignInError) {
+      return false;
+    }
+    if (!_refused) {
+      _refused = true;
+      _retry?.cancel();
+      _retry = null;
+      _tickRetry?.cancel();
+      _tickRetry = null;
+      report({'event': 'sign-in-refused', 'error': e.message});
+    }
+    return true;
+  }
+
   /// Opens the keys, registers the Device and tops the key package stock up
   /// to [stock].
   static Future<Client> start({
@@ -464,7 +502,8 @@ class Client {
   /// Tells the other members of [conversation] that the person read the
   /// messages [messageIds] (status 2, read). The app calls it when they are
   /// shown. True if every queued tick has gone; false if some wait for the
-  /// link, and will go on their own.
+  /// link, and will go on their own (after a sign-in refusal, once
+  /// [resume] is called).
   Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
     _queueTicks(conversation, [
       for (final id in messageIds) (messageId: id, status: Status.read.code),
@@ -528,9 +567,16 @@ class Client {
   /// some wait for the link (and will go on their own) or were dropped.
   /// One flush runs at a time and every caller shares it; a failed one
   /// keeps the ticks and tries again after [collectRetry]. It never throws.
-  Future<bool> flushTicks() => _flushing ??= _flushNow().whenComplete(() {
-    _flushing = null;
-  });
+  Future<bool> flushTicks() async {
+    if (_refused) {
+      // Nothing can go until [resume]: one token request per conversation
+      // would only be refused again.
+      return false;
+    }
+    return _flushing ??= _flushNow().whenComplete(() {
+      _flushing = null;
+    });
+  }
 
   /// Ticks not yet taken by the server: queued, or in a report that failed.
   int get ticksWaiting =>
@@ -552,7 +598,7 @@ class Client {
               .map((e) => e.key)
               .firstOrNull;
       if (k == null) {
-        if (failed.isNotEmpty && !_closed) {
+        if (failed.isNotEmpty && !_closed && !_refused) {
           _tickRetry ??= Timer(collectRetry, () {
             _tickRetry = null;
             unawaited(flushTicks());
@@ -621,6 +667,10 @@ class Client {
         }
       } on Object catch (e) {
         _tickKeyFailures.remove(k);
+        if (_stopIfRefused(e)) {
+          failed.add(k);
+          continue;
+        }
         // A dead link (MailboxError), or an answer that was not what a
         // server sends (a captive portal's page: FormatException). Kept,
         // and tried again for as long as it lasts: an outage has no end we
@@ -880,12 +930,18 @@ class Client {
   }
 
   void _collectOrRetry() {
+    if (_refused) {
+      return;
+    }
     unawaited(
       collect().then<void>(
         (_) {},
         onError: (Object e) {
+          if (_stopIfRefused(e)) {
+            return;
+          }
           report({'event': 'collect-failed', 'error': '$e'});
-          if (!_closed) {
+          if (!_closed && !_refused) {
             _retry ??= Timer(collectRetry, () {
               _retry = null;
               _collectOrRetry();

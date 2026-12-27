@@ -242,6 +242,65 @@ void main() {
     },
   );
 
+  test('a sign-in refusal stops the retries and is reported once', () async {
+    final log = <Map<String, Object?>>[];
+    var signedIn = true;
+    var asks = 0;
+    final fay = await Client.start(
+      keys: await KeyStore.open(
+        dbPath: ':memory:',
+        storageKey: randomKey(),
+        identity: await Identity.create('fay-phone'),
+      ),
+      mailbox: Mailbox(
+        base: server.base,
+        tokens: ({required fresh}) async {
+          asks++;
+          if (!signedIn) {
+            throw const TokenRefused('signedOut');
+          }
+          return 'any';
+        },
+      ),
+      report: log.add,
+      collectRetry: const Duration(milliseconds: 100),
+    );
+    addTearDown(fay.close);
+    final c = await alice.open('fay-phone');
+    await fay.collect();
+    await fay.listen();
+
+    signedIn = false;
+    await alice.send(c, 'after sign-out');
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!log.any((e) => e['event'] == 'sign-in-refused')) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('the refusal was never reported');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    final asked = asks;
+    // Ten retry periods: an outage would be tried again each one.
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(asks, asked);
+    expect(log.where((e) => e['event'] == 'sign-in-refused'), hasLength(1));
+    expect(log.where((e) => e['event'] == 'collect-failed'), isEmpty);
+    expect(fay.signInRefused, isTrue);
+    expect(
+      await fay.flushTicks(),
+      isFalse,
+      reason: 'nothing goes while refused',
+    );
+    expect(asks, asked, reason: 'and no token is asked for');
+
+    // Let in again: resume fetches what waited.
+    signedIn = true;
+    final got = fay.incoming.first.timeout(const Duration(seconds: 10));
+    await fay.resume();
+    expect((await got).text, 'after sign-out');
+    expect(fay.signInRefused, isFalse);
+  });
+
   test('closing while a collect fails reports it and does not throw', () async {
     final link = _Link();
     final log = <Map<String, Object?>>[];

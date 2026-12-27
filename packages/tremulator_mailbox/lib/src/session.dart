@@ -66,3 +66,36 @@ class MailboxError implements Exception {
   @override
   String toString() => 'MailboxError: $message';
 }
+
+/// What a [TokenSource] throws when the person will not get a token until
+/// someone acts: they signed out, or the main server refused them, has them
+/// deactivated, or does not know the phone. Only the source can tell a
+/// refusal from an outage, so it says so with this type; anything else it
+/// throws is taken as an outage and retried. In Scarab: fhirant's
+/// PersonSignInFailure with reason waiting, signedOut, refused, deactivated
+/// or unknownPhone becomes this, and the app calls Client.resume() when the
+/// person is let in (for waiting, on fhirant's approval nudge,
+/// watchApprovals), so a phone waiting for approval does not ask the main
+/// server for a token every retry period; other is an outage (fhirant: "A
+/// main server out of reach is not a refusal").
+class TokenRefused implements Exception {
+  /// Why, in the source's words.
+  const TokenRefused(this.reason);
+
+  /// Why, in the source's words.
+  final String reason;
+
+  @override
+  String toString() => 'TokenRefused: $reason';
+}
+
+/// The token source refused ([TokenRefused]). Not an outage: retrying will
+/// not help until the person is let in again, so tremulator_client stops
+/// retrying on it until told to resume.
+class MailboxSignInError extends MailboxError {
+  /// Wraps the source's refusal.
+  MailboxSignInError(this.cause) : super('sign-in refused: ${cause.reason}');
+
+  /// The source's refusal.
+  final TokenRefused cause;
+}

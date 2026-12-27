@@ -1,6 +1,15 @@
 import 'dart:async';
 
+import 'package:tremulator_mailbox/src/connect_web.dart'
+    if (dart.library.io) 'package:tremulator_mailbox/src/connect_io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+/// Opens a websocket to a URL with headers. On a phone, pass one that uses
+/// the main server's pinned client (fhirant `MainServerAccess.socketClient`):
+/// `(u, h) => IOWebSocketChannel.connect(u, headers: h, customClient: c)`.
+/// The default uses the platform's trust store.
+typedef SocketConnector =
+    WebSocketChannel Function(Uri socket, Map<String, String> headers);
 
 /// The kept-open connection that tells the phone something arrived (D13).
 ///
@@ -19,14 +28,17 @@ class Wakeup {
   /// One event per `ping`.
   Stream<void> get pings => _pings.stream;
 
-  /// Connects to [socket] (ws://host:port/ws) and binds [subscriptionId].
-  /// Returns once the server has answered `bound`.
+  /// Connects to [socket] (ws://host:port/ws) with [headers] (the bearer
+  /// token, where the server wants one) and binds [subscriptionId]. Returns
+  /// once the server has answered `bound`.
   static Future<Wakeup> bind({
     required Uri socket,
     required String subscriptionId,
+    Map<String, String> headers = const {},
+    SocketConnector? connect,
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    final channel = WebSocketChannel.connect(socket);
+    final channel = (connect ?? connectSocket)(socket, headers);
     await channel.ready.timeout(timeout);
     final pings = StreamController<void>.broadcast();
     final bound = Completer<void>();
