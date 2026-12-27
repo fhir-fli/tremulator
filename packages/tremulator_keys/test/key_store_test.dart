@@ -96,4 +96,65 @@ void main() {
     expect(text(await b.receive(await again.encrypt(bytes('after')))), 'after');
     await store.close();
   });
+
+  test(
+    'the store lists its conversations, across a reopen, until destroyed',
+    () async {
+      final dir = Directory('${Directory.current.path}/build/keys_test')
+        ..createSync(recursive: true);
+      final path = '${dir.path}/lister.db';
+      fresh(path);
+      final key = randomKey();
+      final id = await Identity.create('lister-phone');
+      var store = await KeyStore.open(
+        dbPath: path,
+        storageKey: key,
+        identity: id,
+      );
+      final bob = await phone('bob-phone');
+      final (a, _) = await pair(store, bob);
+      final (_, joined) = await pair(bob, store);
+      expect(
+        {for (final c in store.conversations()) _hex(c.id)},
+        {
+          _hex(a.id),
+          _hex(joined.id),
+        },
+      );
+      await store.close();
+      store = await KeyStore.open(dbPath: path, storageKey: key, identity: id);
+      expect(store.conversations(), hasLength(2));
+      await store.conversation(a.id).destroy();
+      expect(
+        [for (final c in store.conversations()) _hex(c.id)],
+        [
+          _hex(joined.id),
+        ],
+      );
+      await store.close();
+      await bob.close();
+    },
+  );
+
+  test('inspect reads a message without using up its key', () async {
+    final alice = await phone('alice-phone');
+    final bob = await phone('bob-phone');
+    final (a, b) = await pair(alice, bob);
+    final blob = await a.encrypt(bytes('kept'));
+    expect(text((await b.inspect(blob))!), 'kept');
+    expect(text((await b.inspect(blob))!), 'kept');
+    expect(text(await b.receive(blob)), 'kept');
+    // Once received, the key is gone: neither works again.
+    await expectLater(b.inspect(blob), throwsA(isA<KeysError>()));
+    await expectLater(b.receive(blob), throwsA(isA<KeysError>()));
+    // A change is not inspected.
+    final change = await a.refreshKeys();
+    await a.confirm();
+    expect(await b.inspect(change.commit), isNull);
+    await alice.close();
+    await bob.close();
+  });
 }
+
+String _hex(Uint8List b) =>
+    [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();

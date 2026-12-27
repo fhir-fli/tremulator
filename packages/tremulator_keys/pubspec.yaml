@@ -10,6 +10,9 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
+  # Only for FileKeyVault, the lab's and tests' stand-in for the phone's key
+  # hardware (file_vault.dart); nothing on a phone encrypts with it.
+  cryptography: ^2.9.0
   openmls: ^3.3.0
   # The key ages' encrypted file (age_store_io.dart, DECISIONS.md D22),
   # built as SQLite3MultipleCiphers by the hooks section below.

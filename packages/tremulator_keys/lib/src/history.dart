@@ -1,0 +1,190 @@
+import 'dart:typed_data';
+
+/// One message kept in history.
+class Kept {
+  /// A row of history.
+  const Kept({
+    required this.hour,
+    required this.row,
+    required this.conversation,
+    required this.id,
+    required this.time,
+    required this.due,
+    required this.record,
+  });
+
+  /// The hour (UTC, counted from 1970) whose key holds it: the hour it is
+  /// due in.
+  final int hour;
+
+  /// Its row number within that hour.
+  final int row;
+
+  /// The conversation it belongs to.
+  final Uint8List conversation;
+
+  /// The message id.
+  final Uint8List id;
+
+  /// The time shown for it (the server's stored time).
+  final DateTime time;
+
+  /// When it is due to be deleted.
+  final DateTime due;
+
+  /// Everything else about it, as the client encodes it.
+  final Uint8List record;
+}
+
+/// One message waiting to be sent.
+class Queued {
+  /// A row of the outbox.
+  const Queued({
+    required this.row,
+    required this.conversation,
+    required this.id,
+    required this.record,
+    this.written,
+    this.boot,
+    this.uptime,
+    this.due,
+    this.time,
+  });
+
+  /// Its row number in the outbox.
+  final int row;
+
+  /// The conversation it is for.
+  final Uint8List conversation;
+
+  /// The message id.
+  final Uint8List id;
+
+  /// The message as the client encodes it.
+  final Uint8List record;
+
+  /// When it was written, on confirmed time; null while that is not known
+  /// (F01-STEP3-PLAN.md, "Deleting", the outbox).
+  final DateTime? written;
+
+  /// The boot count, or the run of the app, it was written in while the
+  /// time was unconfirmed; null once [written] is known.
+  final int? boot;
+
+  /// The time since boot it was written at while the time was unconfirmed.
+  final Duration? uptime;
+
+  /// Set once the server has taken it: when it is due. A row with this set
+  /// is being moved into history ([History.finishSend]).
+  final DateTime? due;
+
+  /// Set with [due]: the server's stored time, shown for it.
+  final DateTime? time;
+}
+
+/// What kind of id a mark holds ([History.mark]).
+enum MarkKind {
+  /// A chat message or tick report already handed on.
+  handed,
+
+  /// A server blob already handled.
+  taken,
+}
+
+/// Messages and the client's state, kept on the phone so that only
+/// destroying keys is needed to erase them (F01-STEP3-PLAN.md).
+///
+/// Each hour that holds anything has its own key and its own encrypted
+/// file; the outbox has a key and a file of its own. Those keys are sealed
+/// by a wrapping key in the phone's key hardware, replaced at every
+/// [purge]. A purge deletes the hours that have ended and their keys; any
+/// copy of their files left on the flash can then not be opened.
+abstract class History {
+  /// The number of the wrapping key in use (for tests).
+  int get wrap;
+
+  /// The hours that have a key.
+  List<int> get hours;
+
+  /// Keeps a message due at [due]. If a message with [id] is already kept
+  /// in that hour, keeps the first and returns false.
+  Future<bool> keep({
+    required Uint8List conversation,
+    required Uint8List id,
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  });
+
+  /// The message with [id] kept in the hour [due] falls in, or null.
+  Kept? find(Uint8List id, DateTime due);
+
+  /// Replaces the record of a kept message.
+  void update(Kept kept, Uint8List record);
+
+  /// Messages kept for [conversation], newest first: at most [limit], all
+  /// shown before [before] if given.
+  List<Kept> messages(Uint8List conversation, {DateTime? before, int limit});
+
+  /// Notes that [id] of [kind] was seen, kept until [until].
+  Future<void> mark(MarkKind kind, Uint8List id, DateTime until);
+
+  /// Whether [id] of [kind] has been marked in any hour still kept.
+  bool marked(MarkKind kind, Uint8List id);
+
+  /// Puts a message in the outbox.
+  int queue({
+    required Uint8List conversation,
+    required Uint8List id,
+    required Uint8List record,
+    DateTime? written,
+    int? boot,
+    Duration? uptime,
+  });
+
+  /// Everything in the outbox, oldest first.
+  List<Queued> outbox();
+
+  /// Sets when an outbox message was written, once that is known.
+  void dateQueued(int row, DateTime written);
+
+  /// Records that the server took an outbox message: it becomes due at
+  /// [due], shown at [time]. Then [finishSend] moves it.
+  void sentQueued(int row, DateTime time, DateTime due);
+
+  /// Moves an outbox message the server took ([sentQueued]) into history.
+  Future<void> finishSend(int row);
+
+  /// Removes an outbox message without keeping it.
+  void dropQueued(int row);
+
+  /// A value of the client's own state, or null.
+  Uint8List? state(String key);
+
+  /// Sets ([value] not null) or clears a value of the client's own state.
+  void setState(String key, Uint8List? value);
+
+  /// Deletes every hour that has ended by [now] and replaces the wrapping
+  /// key. Does nothing if none has ended. [now] must be confirmed time
+  /// (F01-STEP3-PLAN.md, "Confirmed and unconfirmed time").
+  Future<void> purge(DateTime now);
+
+  /// The earliest hour still kept, or null.
+  int? get earliest;
+
+  /// Releases the files and zeroes the keys in memory.
+  Future<void> close();
+}
+
+/// The hour (UTC, counted from 1970) [t] falls in.
+int hourOf(DateTime t) => t.toUtc().millisecondsSinceEpoch ~/ 3600000;
+
+/// When hour [hour] ends.
+DateTime hourEnd(int hour) =>
+    DateTime.fromMillisecondsSinceEpoch((hour + 1) * 3600000, isUtc: true);
+
+/// The name of wrapping key [n] of [account] in the key vault.
+String wrapName(String account, int n) => '${wrapPrefix(account)}$n';
+
+/// The start shared by every wrapping key name of [account].
+String wrapPrefix(String account) => 'tremulator-wrap-$account-';

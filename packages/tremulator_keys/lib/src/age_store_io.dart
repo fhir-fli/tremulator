@@ -55,6 +55,10 @@ AgeStore openAgeStore({
         CREATE TABLE IF NOT EXISTS key_package (
           leaf_key BLOB PRIMARY KEY,
           made INTEGER NOT NULL
+        )''')
+      ..execute('''
+        CREATE TABLE IF NOT EXISTS conversation (
+          id BLOB PRIMARY KEY
         )''');
   } on SqliteException catch (e) {
     db.close();
@@ -120,11 +124,25 @@ class _SqliteAgeStore implements AgeStore {
   );
 
   @override
-  void forget(Uint8List conversation) => _guard(
-    () => _db.execute(
-      'DELETE FROM own_key WHERE conversation = ?',
-      [conversation],
-    ),
+  void forget(Uint8List conversation) => _guard(() {
+    _db
+      ..execute('DELETE FROM own_key WHERE conversation = ?', [conversation])
+      ..execute('DELETE FROM conversation WHERE id = ?', [conversation]);
+  });
+
+  @override
+  void noteConversation(Uint8List conversation) => _guard(
+    () => _db.execute('INSERT OR IGNORE INTO conversation (id) VALUES (?)', [
+      conversation,
+    ]),
+  );
+
+  @override
+  List<Uint8List> conversations() => _guard(
+    () => [
+      for (final r in _db.select('SELECT id FROM conversation ORDER BY id'))
+        Uint8List.fromList(r['id'] as List<int>),
+    ],
   );
 
   @override

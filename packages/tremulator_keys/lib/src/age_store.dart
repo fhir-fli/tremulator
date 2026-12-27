@@ -35,8 +35,15 @@ abstract class AgeStore {
   /// row.
   void countSent(Uint8List conversation);
 
-  /// Forgets [conversation].
+  /// Forgets [conversation], its age and its place in [conversations].
   void forget(Uint8List conversation);
+
+  /// Notes that this phone is in [conversation] (F01-STEP3-PLAN.md: the
+  /// library has no call that lists them).
+  void noteConversation(Uint8List conversation);
+
+  /// Every conversation noted and not forgotten.
+  List<Uint8List> conversations();
 
   /// Notes that a key package whose leaf key is [leafKey] was made at
   /// [made].

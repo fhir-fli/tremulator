@@ -1,7 +1,8 @@
 # F01 step 3: messages and the client's state kept on the phone
 
 Status: APPROVED (Grey 2026-12-27: "yes"), revision 19 after eighteen fresh
-reviews. Building.
+reviews. Building. Amended while building (2026-12-27): how a row is
+sealed, below under "How the sealing is done".
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
 (encrypted by Scarab), not memory. Proof: a client reopened from its store
@@ -98,17 +99,35 @@ is reserved for critical system keys" (read 2026-12-27; KeyGenParameterSpec
 has no such setting). No Android app can be sure a deleted key is gone. The
 design does the most an app can:
 
-- Every field of a message row (text, sender, id, reply links, ticks) is
-  sealed with AES-256-GCM under the key for the hour (UTC) it is due in:
-  hour H holds due times from H:00 up to H+1:00. Only the due hour and a
-  random row number are open. Hour H's key and messages go once hour H has
-  ended, so a message goes at most one hour after it is due.
+- Every message is kept under the key for the hour (UTC) it is due in:
+  hour H holds due times from H:00 up to H+1:00. Hour H's key and messages
+  go once hour H has ended, so a message goes at most one hour after it is
+  due.
 - The ids the client looks up to drop repeats (`_handed`, `_lastTick`) are
-  stored as keyed hashes. Each entry is kept a further limit past its
-  message's due hour, under that later hour's key. A lookup tries every
-  live hour key: up to twice the limit, 480 keys for 10 days, each one hash
-  of a short id. A tick report's own entry is due at its arrival plus the
-  limit.
+  kept a further limit past their message's due hour, under that later
+  hour's key. A lookup reads every live hour: up to twice the limit, 480
+  hours for 10 days. A tick report's own entry is due at its arrival plus
+  the limit.
+
+**How the sealing is done** (amended while building). Revision 19 said each
+field is sealed with AES-256-GCM but not by what code. The only Dart
+library for it, package:cryptography, does the arithmetic in Dart, which
+DESIGN.md step 1 rules out ("Never write the crypto ... Not in Dart
+specifically, because Dart collects garbage, so a key in memory is copied
+around and cannot be wiped"). So each hour that holds anything is its own
+small SQLite file, `h<hour>.db`, encrypted by SQLite3MultipleCiphers (the C
+library D22 already uses) under that hour's random 256-bit key, given raw
+(no passphrase stretching, which adds nothing to a random key). The outbox
+is a file of its own, `o<n>.db`, under the outbox key. The hour keys and
+the outbox key are one list, sealed by the wrapping key in the vault: one
+vault call opens them all at sign-in. Destroying an hour's key, and the
+wrapping key that sealed any older copy of the list, leaves any copy of its
+file unreadable, as before. The repeat entries are plain ids inside those
+encrypted files, not keyed hashes, since the file is already under the
+hour's key. Measured 2026-12-27 on the laptop: opening an hour's file takes
+about 0.2 ms; a marker written into one was found in neither the file nor
+its rollback journal mid-write. A stand-in vault for the lab and tests
+(FileKeyVault) uses package:cryptography; it is not for phones.
 - Messages not yet sent sit in the outbox under an outbox key, not an hour
   key: a purge does not touch them. They get their due hour when the server
   takes them (below). An unsent message older than the limit is no longer

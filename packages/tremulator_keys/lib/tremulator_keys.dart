@@ -9,6 +9,10 @@ library;
 
 export 'src/conversation.dart';
 export 'src/errors.dart';
+export 'src/history.dart';
+export 'src/history_io.dart'
+    if (dart.library.js_interop) 'src/history_web.dart';
 export 'src/identity.dart';
 export 'src/key_store.dart';
 export 'src/peek.dart';
+export 'src/vault.dart';

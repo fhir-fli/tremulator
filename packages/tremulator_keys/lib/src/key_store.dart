@@ -144,6 +144,7 @@ class KeyStore {
       capabilities: ourCapabilities,
     );
     final c = conversation(r.groupId);
+    _ages.noteConversation(c.id);
     await c.keyAge();
     return c;
   });
@@ -156,6 +157,7 @@ class KeyStore {
       signerBytes: identity.secret,
     );
     final c = conversation(r.groupId);
+    _ages.noteConversation(c.id);
     await c.keyAge();
     return c;
   });
@@ -173,9 +175,16 @@ class KeyStore {
       signerPublicKey: identity.publicKey,
     );
     final c = conversation(r.groupId);
+    _ages.noteConversation(c.id);
     await c.keyAge();
     return Rejoined(conversation: c, commit: r.commit);
   });
+
+  /// Every conversation this phone has started, joined or rejoined and not
+  /// destroyed, oldest id first.
+  List<Conversation> conversations() => [
+    for (final id in _ages.conversations()) conversation(id),
+  ];
 
   /// A handle on a conversation already in the database.
   Conversation conversation(Uint8List id) => Conversation.internal(

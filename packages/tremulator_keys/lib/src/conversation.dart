@@ -344,6 +344,29 @@ class Conversation {
     return r.ciphertext;
   });
 
+  /// Decrypts an application message without using up its key: the same
+  /// bytes can be given to [receive] afterwards. openmls_dart 3.3.0
+  /// `inspect_message` (rust/src/api/engine.rs, read 2026-12-27): "decrypted
+  /// without being consumed: its key stays in storage and the same bytes can
+  /// be processed (or inspected) again". So a client can save what it
+  /// decrypted before the key is gone (F01-STEP3-PLAN.md, "A crash loses no
+  /// message"). Returns null for a change or a proposal, which nothing needs
+  /// saved first: give those to [receive] directly.
+  Future<ReceivedMessage?> inspect(Uint8List blob) => guarded(() async {
+    final r = await _engine.inspectMessage(
+      groupIdBytes: id,
+      messageBytes: blob,
+    );
+    if (r.messageType != ProcessedMessageType.application) {
+      return null;
+    }
+    return ReceivedMessage(
+      epoch: r.epoch,
+      bytes: r.applicationMessage ?? Uint8List(0),
+      senderIndex: r.senderIndex,
+    );
+  });
+
   /// Decrypts or applies one blob collected from the server. Blobs must be
   /// handed in the order the server holds them.
   Future<Received> receive(Uint8List blob) => guarded(() async {

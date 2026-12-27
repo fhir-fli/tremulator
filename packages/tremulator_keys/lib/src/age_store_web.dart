@@ -15,6 +15,7 @@ AgeStore openAgeStore({
 class _MemoryAgeStore implements AgeStore {
   final Map<String, AgeRow> _rows = {};
   final Map<String, DateTime> _packages = {};
+  final Map<String, Uint8List> _conversations = {};
 
   static String _k(Uint8List b) => base64.encode(b);
 
@@ -37,7 +38,17 @@ class _MemoryAgeStore implements AgeStore {
   }
 
   @override
-  void forget(Uint8List conversation) => _rows.remove(_k(conversation));
+  void forget(Uint8List conversation) {
+    _rows.remove(_k(conversation));
+    _conversations.remove(_k(conversation));
+  }
+
+  @override
+  void noteConversation(Uint8List conversation) =>
+      _conversations[_k(conversation)] = conversation;
+
+  @override
+  List<Uint8List> conversations() => _conversations.values.toList();
 
   @override
   void notePackage(Uint8List leafKey, DateTime made) =>
