@@ -367,9 +367,9 @@ Pixel is part of step 4's device check.
     then the phone clock is moved 15 days ahead and the phone restarted, no
     reading yet this boot; a collect answer that takes 15 seconds (not a
     good reading) brings a message stored a day ago, and it is shown.
-    Fails a build that judges on the purge time (15 days fast, it drops the
-    message), including one that would first update its clock from a fast
-    answer.
+    Fails a build that judges on the purge time as it stood before this
+    answer (15 days fast, it drops the message), including one that takes
+    clock corrections from fast answers only.
   - Judged on the answer's Date, clock set back and a slow answer: a
     reading is taken, the phone clock set back 15 days and the phone
     restarted; a collect answer that takes 15 seconds brings a message
