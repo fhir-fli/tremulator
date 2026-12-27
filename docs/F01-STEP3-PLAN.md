@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 7 (after six fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 8 (after seven fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -207,20 +207,25 @@ phones, read or unread, and on the server for uncollected messages."
 answer carries an HTTP Date header (shelf_io adds one; fhirant serves
 through it). As fhirant #207 does, a reading counts only if its request
 took 10 seconds or less (`clockReadingRoundTrip`). From each good reading
-the client keeps the server's time and the phone's time since boot at that
-moment, and on disk the offset between the phone's clock and the server's.
+the client keeps on disk the server's time, the phone's time since boot at
+that moment, the phone's boot count (Android `Settings.Global.BOOT_COUNT`,
+"Boot count since the device starts running API level 24", Settings.java,
+AOSP main), and the offset between the phone's clock and the server's. The
+boot count, not the time since boot, tells a restarted phone: time since
+boot can be larger after a restart than it was at the reading.
 Time since boot must count sleep: Dart's Stopwatch does not (a fresh review
 traced it to CLOCK_MONOTONIC, which "does not count time that the system is
 suspended", man clock_gettime; measured on Linux, 7.8 hours behind the
 boot clock since boot). Android's `SystemClock.elapsedRealtime` counts it
 ("milliseconds since boot, including time spent in sleep", SystemClock.java,
 AOSP main). The app hands the client a call that reads it; Scarab's step 4
-wires it.
+wires it, and a call that reads the boot count.
 
 - Now, for the purge = the last good server time plus the time since boot
-  that has passed since that reading, while the phone has not restarted;
-  after a phone restart, the phone's clock corrected by the stored offset,
-  until the next good reading.
+  that has passed since that reading, while the boot count is unchanged,
+  whether or not the app restarted in between; after a phone restart, the
+  phone's clock corrected by the stored offset, until the next good
+  reading.
 - At sign-in the purge runs on that time, and again as soon as the first
   good reading of the session arrives.
 - A message past due at collection is judged on the Date of that same
@@ -307,9 +312,12 @@ wires it.
   old copy its text, sender and time. Two copies: one taken while the
   message is still in the outbox, one taken just before the purge, after it
   was sent (fake clock, short limit, all within one rotation). From both,
-  nothing may be read. Two runs prove each part can fail: with step 4
-  turned off the row reads from the second copy; with the outbox key not
-  renewed in step 3 the outbox row reads from the first.
+  nothing may be read. The attacker holds the old copies, the live
+  database, the storage key and every vault key that still exists. Two
+  runs prove each part can fail: with step 4 turned off the row reads from
+  the second copy; with the outbox key not renewed in step 3, the old
+  outbox key, still in the live database, opens the outbox row in the
+  first.
 - Rotation tests: kill after each of steps 1 to 4, and twice in a row;
   make the vault refuse step 2 and step 4; reopen or purge again. Every
   message not yet due still reads, no wrapping key below current is left in
@@ -326,7 +334,12 @@ wires it.
   reachable, then offline for a day (warning raised, purge on server time
   throughout); the app left running while the phone sleeps 8 hours with no
   server, the time-since-boot call standing in for the real one (messages
-  due overnight purged at wake; seen failing with a stopwatch); phone clock set back (no message comes back, purging goes
+  due overnight purged at wake; seen failing with a stopwatch); the app
+  restarted with the phone not restarted (server time plus time since boot
+  still used); the phone restarted after 5 days up, then 2 hours up again
+  (the boot count changed: offset path used, not server time plus 2 hours);
+  a good reading purges at once; a good reading lowers a floor that was
+  ahead of it; phone clock set back (no message comes back, purging goes
   on); a reading that took over 10 seconds is ignored; an outbox message
   older than the limit is not destroyed and is not resent by itself.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
