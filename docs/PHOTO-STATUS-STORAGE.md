@@ -204,9 +204,10 @@ Findings, corrections and deletion (added 2026-12-26):
       signed by the records lead as its author (.1): who (owner), what (focus, and the
       image's SHA-256 as an input), when (executionPeriod), why (reasonCode, and the legal
       request or court order as an input), and, for a declined photo, the review's signed
-      findings with decision.erase as an input. A photo with no review (consented or
+      findings with decision.erase as an input (sketched: Task-erasure-a, on its own photo and
+      patient, with QuestionnaireResponse-review-erase). A photo with no review (consented or
       co-signed; lift ruling 12: patients may ask for erasure of any kept photo) has the
-      patient's request and the order as its inputs; the sketch shows that path. It is a clinical record, so the AuditEvent
+      patient's request as its input, reason PATRQT (sketched: Task-erasure-b). It is a clinical record, so the AuditEvent
       retention sweep does not touch it. Its outputs point at the AuditEvents.
     - The deletes themselves: an AuditEvent for each deleted resource, the Media and its
       image (Binary), on each store, shaped as IHE Basic Audit Log Patterns (BALP) 1.1.4
@@ -247,11 +248,12 @@ and eight nested permits (the tool adds the PCF fields and version ids).
   Provenance (6). Added with items 16 to 19, also 0 errors: the review Questionnaire and its
   findings, first and amended (16, 17); Provenances for author, coauthor and addendum
   signatures (17), the wrong chart (18, all 16 resource versions on the chart, recorded after the last of them), the closed
-  review Task (17), and the erasure Task and its signature (19); 25 in all with DS4P. The findings were validated
+  review Task (17), and for each erasure path the Task and its signature, plus path A's
+  findings (19); 28 in all with DS4P. The findings were validated
   against the Questionnaire, which was first shown to flag an answer to an item it lacks
   ("LinkId 'bogus' not found in questionnaire") and a completed response missing a required
   group ("No response answer found for required item 'checks'").
-- The two erasure AuditEvents (19) give 0 errors against BALP 1.1.4
+- The four erasure AuditEvents (19, two per path) give 0 errors against BALP 1.1.4
   IHE.BasicAudit.PatientDelete; a copy without the patient entity gives 2 errors, so the
   profile is applied. Warnings are dom-6 and R4 4.0.1 value sets the R4B package lacks, and
   the custodian agent type, which BALP fixes and R4B's ParticipationRoleType does not hold. Every security label warns "not found in the value set SecurityLabels",

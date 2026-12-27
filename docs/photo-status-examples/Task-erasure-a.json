@@ -1,6 +1,6 @@
 {
  "resourceType": "Task",
- "id": "erase1",
+ "id": "erase-a",
  "status": "completed",
  "intent": "order",
  "code": {
@@ -13,12 +13,12 @@
   ]
  },
  "focus": {
-  "reference": "Media/p1"
+  "reference": "Media/p9"
  },
  "for": {
-  "reference": "Patient/pat1"
+  "reference": "Patient/pat9"
  },
- "authoredOn": "2027-01-09T16:00:00Z",
+ "authoredOn": "2027-01-10T09:00:00Z",
  "executionPeriod": {
   "start": "2027-01-10T09:00:00Z",
   "end": "2027-01-10T09:05:00Z"
@@ -46,7 +46,21 @@
     ]
    },
    "valueReference": {
-    "reference": "DocumentReference/court-order1"
+    "reference": "DocumentReference/court-order9"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-review",
+      "display": "Review findings that decided the erasure"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "QuestionnaireResponse/rev9-findings/_history/1"
    }
   },
   {
@@ -74,7 +88,7 @@
     ]
    },
    "valueReference": {
-    "reference": "AuditEvent/del-media"
+    "reference": "AuditEvent/del-a-media"
    }
   },
   {
@@ -88,7 +102,7 @@
     ]
    },
    "valueReference": {
-    "reference": "AuditEvent/del-binary"
+    "reference": "AuditEvent/del-a-binary"
    }
   }
  ]

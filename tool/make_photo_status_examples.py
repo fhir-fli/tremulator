@@ -247,44 +247,69 @@ w('Provenance-wrong-chart', sign('wc1', chart,
   'PractitionerRole/rec1-role', ['1.2.840.10065.1.12.1.17', '1.2.840.10065.1.12.1.15'], 'performer',
   '2026-12-29T09:00:00Z', reason=cc(AR, 'RECORDMGT'),
   activity=cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'UPDATE')))
-# 19: erasure: an AuditEvent per deleted resource (Media and its Binary) on each store, as
-# IHE BALP 1.1.4 IHE.BasicAudit.PatientDelete; the reason is the agent's purposeOfUse; the
-# decision and its order are in the signed findings (decision.order).
-def audit(aid, what):
+# 19: erasure. Two paths, each on its own photo and patient (the photo above was moved to
+# another chart in 18, so these do not reuse it):
+#  A, a declined photo: the review's signed findings decide erasure (decision.erase) on an
+#    upheld legal request; inputs are the findings and the order.
+#  B, a consented photo with no review (lift ruling 12): the patient's erasure request;
+#    the records lead decides it.
+# Each delete is an AuditEvent per resource (Media and its Binary) on each store, as IHE
+# BALP 1.1.4 IHE.BasicAudit.PatientDelete. The permanent entry is the erasure Task (who:
+# owner; what: focus and the image hash; when: executionPeriod; why: reasonCode and inputs),
+# signed by the records lead as its author; a clinical record, not swept with AuditEvents.
+def audit(aid, what, patient, when, reason):
     return {'resourceType': 'AuditEvent', 'id': aid,
       'meta': {'profile': ['https://profiles.ihe.net/ITI/BALP/StructureDefinition/IHE.BasicAudit.PatientDelete']},
       'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-event-type', 'code': 'rest'},
       'subtype': [{'system': 'http://hl7.org/fhir/restful-interaction', 'code': 'delete'}],
-      'action': 'D', 'recorded': '2027-01-10T09:00:00Z', 'outcome': '0',
+      'action': 'D', 'recorded': when, 'outcome': '0',
       'agent': [
        {'type': cc('http://dicom.nema.org/resources/ontology/DCM', '110150'), 'who': {'reference': 'Device/scarab-ward-4'},
         'requestor': False, 'network': {'address': '10.0.0.24', 'type': '2'}},
        {'type': cc('http://terminology.hl7.org/CodeSystem/provenance-participant-type', 'custodian'),
         'who': {'reference': 'Device/main-server'}, 'requestor': False, 'network': {'address': 'https://main.example/fhir', 'type': '5'}},
        {'type': cc('http://terminology.hl7.org/CodeSystem/v3-ParticipationType', 'AUT'),
-        'who': {'reference': 'PractitionerRole/rec1-role'}, 'requestor': True, 'purposeOfUse': [cc(AR, 'HLEGAL')]}],
+        'who': {'reference': 'PractitionerRole/rec1-role'}, 'requestor': True, 'purposeOfUse': [cc(AR, reason)]}],
       'source': {'observer': {'reference': 'Device/main-server'},
                  'type': [{'system': 'http://terminology.hl7.org/CodeSystem/security-source-type', 'code': '4'}]},
       'entity': [
        {'what': {'reference': what}, 'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-entity-type', 'code': '2'},
         'role': {'system': 'http://terminology.hl7.org/CodeSystem/object-role', 'code': '4'}},
-       {'what': {'reference': 'Patient/pat1'}, 'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-entity-type', 'code': '1'},
+       {'what': {'reference': patient}, 'type': {'system': 'http://terminology.hl7.org/CodeSystem/audit-entity-type', 'code': '1'},
         'role': {'system': 'http://terminology.hl7.org/CodeSystem/object-role', 'code': '1'}}]}
-w('AuditEvent-erasure-media', audit('del-media', 'Media/p1'))
-w('AuditEvent-erasure-binary', audit('del-binary', 'Binary/b1'))
-# The permanent entry: an erasure Task (who: owner; what: focus and input; when:
-# executionPeriod; why: reasonCode and the order or request; the review if there was one),
-# signed by the records lead as its author. A clinical record, not swept with AuditEvents.
-er = {'resourceType': 'Task', 'id': 'erase1', 'status': 'completed', 'intent': 'order',
-  'code': cc(OURS, 'erase-photo', 'Erase clinical photo'), 'focus': {'reference': 'Media/p1'},
-  'for': {'reference': 'Patient/pat1'}, 'authoredOn': '2027-01-09T16:00:00Z',
-  'executionPeriod': {'start': '2027-01-10T09:00:00Z', 'end': '2027-01-10T09:05:00Z'},
-  'owner': {'reference': 'PractitionerRole/rec1-role'}, 'reasonCode': cc(AR, 'HLEGAL'),
-  'input': [
-   {'type': cc(OURS, 'erasure-order', 'Legal request or court order'), 'valueReference': {'reference': 'DocumentReference/court-order1'}},
-   {'type': cc(OURS, 'image-hash', 'SHA-256 of the erased image'), 'valueString': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='}],
-  'output': [{'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-media'}},
-             {'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-binary'}}]}
-w('Task-erasure', er)
-w('Provenance-erasure-task', sign('er1', ['Task/erase1/_history/1'], 'PractitionerRole/rec1-role',
-  ['1.2.840.10065.1.12.1.1'], 'author', '2027-01-10T09:06:00Z'))
+def erasure(tid, media, binary, patient, reason, inputs, when_start, when_end, tag):
+    a1, a2 = f'del-{tag}-media', f'del-{tag}-binary'
+    w(f'AuditEvent-erasure-{tag}-media', audit(a1, media, patient, when_start, reason))
+    w(f'AuditEvent-erasure-{tag}-binary', audit(a2, binary, patient, when_start, reason))
+    t = {'resourceType': 'Task', 'id': tid, 'status': 'completed', 'intent': 'order',
+      'code': cc(OURS, 'erase-photo', 'Erase clinical photo'), 'focus': {'reference': media},
+      'for': {'reference': patient}, 'authoredOn': when_start,
+      'executionPeriod': {'start': when_start, 'end': when_end},
+      'owner': {'reference': 'PractitionerRole/rec1-role'}, 'reasonCode': cc(AR, reason),
+      'input': inputs + [{'type': cc(OURS, 'image-hash', 'SHA-256 of the erased image'),
+                          'valueString': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='}],
+      'output': [{'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': f'AuditEvent/{a}'}} for a in (a1, a2)]}
+    w(f'Task-erasure-{tag}', t)
+    w(f'Provenance-erasure-{tag}', sign(f'{tid}-sig', [f'Task/{tid}/_history/1'], 'PractitionerRole/rec1-role',
+      ['1.2.840.10065.1.12.1.1'], 'author', when_end))
+# Path A: findings of a review that upheld a legal request and decided erasure.
+qa = json.loads(json.dumps(qr).replace('Patient/pat1', 'Patient/pat9').replace('Media/p1', 'Media/p9'))
+qa['id'] = 'rev9-findings'; qa['meta'] = {'versionId': '1'}
+for g in qa['item']:
+    if g['linkId'] == 'decision':
+        for x in g['item']:
+            if x['linkId'] == 'decision.outcome':
+                x['answer'] = [{'valueCoding': {'system': OURS, 'code': 'closed-upheld', 'display': 'closed, concern upheld'}}]
+            if x['linkId'] == 'decision.grounds':
+                x['answer'] = [{'valueString': 'Court order upheld: the image is to be erased.'}]
+        i = [x['linkId'] for x in g['item']].index('decision.use')
+        g['item'].insert(i, {'linkId': 'decision.erase', 'answer': [{'valueBoolean': True}]})
+w('QuestionnaireResponse-review-erase', qa)
+erasure('erase-a', 'Media/p9', 'Binary/b9', 'Patient/pat9', 'HLEGAL', [
+  {'type': cc(OURS, 'erasure-order', 'Legal request or court order'), 'valueReference': {'reference': 'DocumentReference/court-order9'}},
+  {'type': cc(OURS, 'erasure-review', 'Review findings that decided the erasure'), 'valueReference': {'reference': 'QuestionnaireResponse/rev9-findings/_history/1'}}],
+  '2027-01-10T09:00:00Z', '2027-01-10T09:05:00Z', 'a')
+# Path B: a consented photo; the patient's own request.
+erasure('erase-b', 'Media/p8', 'Binary/b8', 'Patient/pat8', 'PATRQT', [
+  {'type': cc(OURS, 'erasure-request', "Patient's erasure request"), 'valueReference': {'reference': 'DocumentReference/erasure-request8'}}],
+  '2027-02-03T10:00:00Z', '2027-02-03T10:04:00Z', 'b')

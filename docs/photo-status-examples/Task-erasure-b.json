@@ -1,0 +1,95 @@
+{
+ "resourceType": "Task",
+ "id": "erase-b",
+ "status": "completed",
+ "intent": "order",
+ "code": {
+  "coding": [
+   {
+    "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+    "code": "erase-photo",
+    "display": "Erase clinical photo"
+   }
+  ]
+ },
+ "focus": {
+  "reference": "Media/p8"
+ },
+ "for": {
+  "reference": "Patient/pat8"
+ },
+ "authoredOn": "2027-02-03T10:00:00Z",
+ "executionPeriod": {
+  "start": "2027-02-03T10:00:00Z",
+  "end": "2027-02-03T10:04:00Z"
+ },
+ "owner": {
+  "reference": "PractitionerRole/rec1-role"
+ },
+ "reasonCode": {
+  "coding": [
+   {
+    "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
+    "code": "PATRQT"
+   }
+  ]
+ },
+ "input": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-request",
+      "display": "Patient's erasure request"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "DocumentReference/erasure-request8"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "image-hash",
+      "display": "SHA-256 of the erased image"
+     }
+    ]
+   },
+   "valueString": "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="
+  }
+ ],
+ "output": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-audit",
+      "display": "Deletion audit record"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "AuditEvent/del-b-media"
+   }
+  },
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "erasure-audit",
+      "display": "Deletion audit record"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "AuditEvent/del-b-binary"
+   }
+  }
+ ]
+}
