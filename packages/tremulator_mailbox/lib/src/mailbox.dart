@@ -22,6 +22,34 @@ String conversationKey(Uint8List id) =>
 /// `MainServerSync.access`, five-minute tokens).
 typedef TokenSource = Future<String?> Function({required bool fresh});
 
+/// One answer's reading of the server's clock (F01-STEP3-PLAN.md, "Purge
+/// time follows the server's clock").
+class ClockReading {
+  /// A reading.
+  const ClockReading({
+    required this.date,
+    required this.roundTrip,
+    required this.uptime,
+    required this.phone,
+  });
+
+  /// The answer's HTTP Date header: the server's time when it answered, cut
+  /// to whole seconds (RFC 9110 section 6.6.1).
+  final DateTime date;
+
+  /// How long the request took, on the phone's time since boot.
+  final Duration roundTrip;
+
+  /// The phone's time since boot when the answer arrived.
+  final Duration uptime;
+
+  /// The phone's own clock when the answer arrived.
+  final DateTime phone;
+}
+
+/// What the server answered to a send.
+typedef SendAnswer = ({String id, DateTime? stored, DateTime? date});
+
 /// One phone's view of the group's server.
 ///
 /// Every call is one FHIR request. Nothing here reads a payload.
@@ -37,10 +65,34 @@ class Mailbox {
     http.Client? client,
     this.connectSocket,
     this.requestTimeout = const Duration(seconds: 30),
+    Duration Function()? uptime,
+    this.onReading,
+    DateTime Function()? phoneClock,
   }) : assert(token == null || tokens == null, 'give token or tokens'),
        _fixed = token,
        _tokens = tokens,
-       _client = client ?? http.Client();
+       _client = client ?? http.Client(),
+       _uptime = uptime ?? _stopwatchSince(),
+       _phoneClock = phoneClock ?? (() => DateTime.now().toUtc());
+
+  /// The time since boot the round trips are timed on. A phone hands in
+  /// Android's `SystemClock.elapsedRealtime`, which counts sleep. The
+  /// default, for the lab and tests, is a Stopwatch, which does not
+  /// (CLOCK_MONOTONIC, F01-STEP3-PLAN.md).
+  final Duration Function() _uptime;
+  final DateTime Function() _phoneClock;
+
+  /// Called with every answer that carries a Date header.
+  final void Function(ClockReading reading)? onReading;
+
+  static Duration Function() _stopwatchSince() {
+    final w = Stopwatch()..start();
+    return () => w.elapsed;
+  }
+
+  /// The Date header of [r], or null if it has none or cannot be read.
+  static DateTime? dateOf(http.BaseResponse r) =>
+      parseHttpDate(r.headers['date']);
 
   /// How long one request may take before it counts as failed. A dead link
   /// otherwise holds a request open for the socket's own timeout, which on a
@@ -213,9 +265,24 @@ class Mailbox {
     required Label label,
     required Uint8List bytes,
     String? uploadKey,
+  }) async => (await sendAnswer(
+    to: to,
+    label: label,
+    bytes: bytes,
+    uploadKey: uploadKey,
+  )).id;
+
+  /// [send], answering also the time the server stored the blob
+  /// (`meta.lastUpdated` of the copy it holds; with [uploadKey], of the
+  /// first copy) and the answer's Date (F01-STEP3-PLAN.md, "Sent").
+  Future<SendAnswer> sendAnswer({
+    required String to,
+    required Label label,
+    required Uint8List bytes,
+    String? uploadKey,
   }) async {
     if (uploadKey == null) {
-      return _create(
+      return _createAnswer(
         _communication(
           label: label,
           recipients: [to],
@@ -246,7 +313,7 @@ class Mailbox {
       ).sendRequest(),
     );
     _check(r, [200, 201]);
-    return _idOf(r);
+    return _answerOf(r);
   }
 
   /// Offers a commit that would move [conversation] to [epoch], with the
@@ -336,12 +403,12 @@ class Mailbox {
   /// with the reported value still returns the blob it came from. [offset]
   /// is for more blobs in one millisecond than a page holds, where a time
   /// cannot move on.
-  Future<({List<Envelope> envelopes, bool more})> collectPage({
+  Future<({List<Envelope> envelopes, bool more, DateTime? date})> collectPage({
     int count = 100,
     String? since,
     int offset = 0,
   }) async {
-    final bundle = await _search('Communication', {
+    final (bundle, date) = await _searchDated('Communication', {
       'recipient': 'Device/$device',
       'status': 'in-progress',
       'category': _collectable,
@@ -358,6 +425,7 @@ class Mailbox {
       more: (bundle.link ?? const <BundleLink>[]).any(
         (l) => l.relation.valueString == 'next',
       ),
+      date: date,
     );
   }
 
@@ -431,19 +499,39 @@ class Mailbox {
     Future<http.Response> Function(Map<String, String> auth) request,
   ) async {
     try {
-      final first = await request(
-        await _auth(fresh: false),
-      ).timeout(requestTimeout);
+      final auth = await _auth(fresh: false);
+      final first = await _timed(() => request(auth));
       if (first.statusCode != 401 || _tokens == null) {
         return first;
       }
       final again = await _auth(fresh: true);
-      return await request(again).timeout(requestTimeout);
+      return await _timed(() => request(again));
     } on MailboxError {
       rethrow;
     } catch (e) {
       throw MailboxError('request failed: $e');
     }
+  }
+
+  /// Sends one request under [requestTimeout], timing it on [_uptime] and
+  /// passing the answer's clock reading to [onReading].
+  Future<http.Response> _timed(Future<http.Response> Function() send) async {
+    final start = _uptime();
+    final r = await send().timeout(requestTimeout);
+    final end = _uptime();
+    final date = dateOf(r);
+    final listener = onReading;
+    if (date != null && listener != null) {
+      listener(
+        ClockReading(
+          date: date,
+          roundTrip: end - start,
+          uptime: end,
+          phone: _phoneClock(),
+        ),
+      );
+    }
+    return r;
   }
 
   static final String _collectable = [
@@ -508,7 +596,10 @@ class Mailbox {
     return p is Attachment ? (p.data?.object ?? Uint8List(0)) : Uint8List(0);
   }
 
-  Future<String> _create(Resource resource) async {
+  Future<String> _create(Resource resource) async =>
+      (await _createAnswer(resource)).id;
+
+  Future<SendAnswer> _createAnswer(Resource resource) async {
     final r = await _send(
       (h) => FhirCreateRequest(
         base: base,
@@ -519,13 +610,33 @@ class Mailbox {
       ).sendRequest(),
     );
     _check(r, [201]);
-    return _idOf(r);
+    return _answerOf(r);
   }
 
-  Future<Bundle> _search(String type, Map<String, String> params) async {
+  SendAnswer _answerOf(http.Response r) {
+    final id = _idOf(r);
+    DateTime? stored;
+    final body = jsonDecode(r.body);
+    if (body is Map<String, dynamic>) {
+      final meta = body['meta'];
+      final last = meta is Map<String, dynamic> ? meta['lastUpdated'] : null;
+      if (last is String) {
+        stored = DateTime.tryParse(last)?.toUtc();
+      }
+    }
+    return (id: id, stored: stored, date: dateOf(r));
+  }
+
+  Future<Bundle> _search(String type, Map<String, String> params) async =>
+      (await _searchDated(type, params)).$1;
+
+  Future<(Bundle, DateTime?)> _searchDated(
+    String type,
+    Map<String, String> params,
+  ) async {
     final r = await _send((h) => _client.get(_uri(type, params), headers: h));
     _check(r, [200]);
-    return Bundle.fromJsonString(r.body);
+    return (Bundle.fromJsonString(r.body), dateOf(r));
   }
 
   Uri _uri(String path, [Map<String, String>? params]) => base.replace(
