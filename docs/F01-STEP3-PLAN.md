@@ -1,0 +1,535 @@
+# F01 step 3: messages and the client's state kept on the phone
+
+Status: APPROVED (Grey 2026-12-27: "yes"), revision 19 after eighteen fresh
+reviews. Building.
+
+Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
+(encrypted by Scarab), not memory. Proof: a client reopened from its store
+reads old messages and keeps the conversation." F01-PLAN.md left open where
+a message is kept: as a FHIR Communication in Scarab's own record store, or in
+the client's own table. This file answers that and says what gets built.
+
+## What survives a restart today
+
+KeyStore (tremulator_keys lib/src/key_store.dart) keeps the openmls database
+on disk under a 32-byte storage key, and the key ages in a second database
+beside it, encrypted by SQLite3MultipleCiphers (D22). Everything else is in
+memory in tremulator_client lib/src/client.dart:
+
+| In memory today | What it is | Lost on restart means |
+|---|---|---|
+| messages | none are kept; each goes out on `incoming` once | no history |
+| `_conversations` | the conversations this client works on | a conversation with no new traffic is never caught up and never changes its key after 7 days (breaks D22: "a phone that only reads still changes after 7 days"); KeyStore has no call that lists them |
+| no outbox | `send` says "A failure leaves nothing to retry with" | a message that failed to send is gone, or would show in history as sent |
+| `_handed` | ids of chat messages and tick reports already handed on | a resent copy is shown twice |
+| `_lastTick` | last delivered/seen status passed on per message | a tick repeats |
+| `_pendingTicks`, `_tickConversations` | ticks not yet taken by the server, and their conversations | a delivered or seen tick is never sent |
+| `_readyReports` | sealed tick reports not yet taken | same |
+| `_tickKeyFailures` | failed tries per report | the retry count starts again (harmless) |
+| `_unwelcomed` | welcomes the server has not taken | the new member never joins |
+| `_unoffered` | bytes of a held key change not yet answered | the change is dropped at the next catch-up (client.dart says so) |
+| `_taken` | collected blobs already handled | a replay is refused by MLS and logged `undecryptable` (D9); harmless, kept so the log stays clean |
+
+## Where messages go: the client's own encrypted database, not the record
+
+1. **Not a Communication in Scarab's store.** R4B defines Communication as
+   "An occurrence of information being transmitted" (read from the R4B
+   package on disk), so it would fit; but fhirant's sync sends every saved
+   version up except AuditEvent and Subscription (`syncSkippedTypes`) and,
+   from a phone, SearchParameter (`deviceSkippedTypes`) (fhirant
+   packages/fhirant_server/lib/src/sync/sync_job.dart, main). Communication
+   is in Scarab's `clinicianWriteTypes` and `patientCompartmentTypes`
+   (scarab lib/core/security/access.dart, main). The text would reach the
+   main server unencrypted, breaking D2 (the server's four jobs, "none of
+   which handle plaintext") and D8 (the server keeps nothing once a message
+   is collected).
+2. **It could not be deleted on time.** R4B http.html: "For servers that
+   maintain a version history, the delete interaction does not remove a
+   resource's version history". fhirant keeps every version. The 10-day
+   limit (SPEC.md: "The same limit applies on phones"; RETENTION.md: "The
+   same limit applies everywhere: on phones") needs
+   the text gone.
+3. **Messages are not the record.** D8: the channel is not part of the
+   patient's record; the decision goes into a note. Photos are the planned
+   exception (PHOTO-STATUS-STORAGE.md, decided, not built).
+4. **Other end-to-end apps keep their own database.** Signal for Android:
+   its own SQLCipher database (app/build.gradle.kts
+   `libs.signal.android.database.sqlcipher`; gradle/libs.versions.toml pins
+   net.zetetic:sqlcipher-android 4.22.0). The Matrix Rust SDK: its own
+   SQLite event cache (crates/matrix-sdk-sqlite src/event_cache_store.rs),
+   values encrypted when a passphrase is given. Read 2026-12-27 from their
+   GitHub main branches.
+5. D22 already names the place: "The same store is meant to hold the tick
+   queue and history later."
+
+So the age database becomes the client's state database, under the storage
+key Scarab hands in; the encryption runs in SQLite3MultipleCiphers.
+
+## Deleting: destroy the key, as the D8 addendum says
+
+The D8 addendum: "a purge destroys the encryption keys for the purged
+messages, which makes any leftover copy unreadable, rather than only
+deleting records." Zeroing rows cannot meet it:
+
+- Measured 2026-12-27: the SQLite3MultipleCiphers 2.8.0 that
+  tremulator_keys builds reads `PRAGMA secure_delete` = 0. (SQLCipher, which
+  Signal and the openmls database use, forces it on for every keyed
+  database: sqlcipher src/sqlcipher.c, `sqlite3BtreeSecureDelete(pDb->pBt,
+  1)`.) Even on, a rollback journal is unlinked, not overwritten, and a WAL
+  keeps old pages until a checkpoint.
+- NIST SP 800-88 Rev. 2 (September 2025), section 3.1.1: on flash with spare
+  cells and wear levelling, overwriting makes it "infeasible for a user to
+  sanitize all previous data".
+
+Section 3.2 calls the alternative cryptographic erase: destroy the keys, not
+the data, with two conditions: (3.2.2) no sensitive data ever stored in
+plaintext,
+and (3.2.3, citing ISO/IEC 27040) "all copies of the target cryptographic
+keys must be able to be sanitized".
+
+**What a phone app can and cannot get.** Android's key hardware (KeyMint,
+Tag.aidl) has `ROLLBACK_RESISTANCE`: a key with it "is guaranteed to be
+permanently deleted and unusable"; "keys without this tag could be deleted
+and then restored from backup", and devices are "not required to support"
+it. Apps cannot ask for it: KeyProtection.java on AOSP main has
+`setRollbackResistant` marked `@hide`, "because implementations only support
+a limited number of rollback-resistant keys; currently the available space
+is reserved for critical system keys" (read 2026-12-27; KeyGenParameterSpec
+has no such setting). No Android app can be sure a deleted key is gone. The
+design does the most an app can:
+
+- Every field of a message row (text, sender, id, reply links, ticks) is
+  sealed with AES-256-GCM under the key for the hour (UTC) it is due in:
+  hour H holds due times from H:00 up to H+1:00. Only the due hour and a
+  random row number are open. Hour H's key and messages go once hour H has
+  ended, so a message goes at most one hour after it is due.
+- The ids the client looks up to drop repeats (`_handed`, `_lastTick`) are
+  stored as keyed hashes. Each entry is kept a further limit past its
+  message's due hour, under that later hour's key. A lookup tries every
+  live hour key: up to twice the limit, 480 keys for 10 days, each one hash
+  of a short id. A tick report's own entry is due at its arrival plus the
+  limit.
+- Messages not yet sent sit in the outbox under an outbox key, not an hour
+  key: a purge does not touch them. They get their due hour when the server
+  takes them (below). An unsent message older than the limit is no longer
+  resent by itself, its age stamped and measured on confirmed time (below),
+  never the phone clock. A message written while the time is unconfirmed
+  is stamped with the time since boot and the boot count (or, when the
+  boot count cannot be read, the run of the app); at the first reading of
+  that same boot (or run) its write time becomes the reading's server time
+  less the time since boot that passed between writing and reading. If
+  that boot or run ends first, the stamp cannot be converted, and the
+  write time is taken as the server time of the last reading kept on disk
+  before it: the earliest it can have been. With no reading kept before
+  it, the message is treated as older than the limit: shown as not sent, not
+  resent by itself. Its age may be overstated, so it may stop resending
+  early; it is never understated. Nothing in the outbox is resent while
+  the time is unconfirmed. It
+  shows as not sent, and sending it again makes a new message with a new
+  id. Every automatic resend then falls inside the
+  window its repeat entry covers.
+- Hour keys and the outbox key are sealed by a wrapping key that is a
+  hardware key of its own, named `tremulator-wrap-<account>-<n>`, made
+  fresh for each purge and deleted at the next. It is a 256-bit AES key in
+  the hardware, not a key pair. The account is in the name because each
+  account has its own state database and two accounts on one phone must
+  not delete each other's key. (Scarab has one store key per phone, made
+  in `createFirstAccount` and reused by `addAccount`, session.dart: anyone
+  signed in to any account on a phone holds the storage key for every
+  account's database there. The vault's locks are phone unlocked, screen
+  lock, or fingerprint or face, none tied to an account (KeyVault.kt), so
+  any code running as Scarab can open any account's wrapping key by name.
+  Accounts are kept apart by Scarab's code, not by encryption.) Scarab's KeyVault
+  today reuses one hardware key per gate for every secret (KeyVault.kt
+  `ALIAS`, `SIGN_IN_ALIAS`, `BIOMETRIC_ALIAS`); a secret replaced there
+  leaves its old copy openable by the same key. A destroyable named key is
+  new work for Scarab security (make, seal, open, delete, and list the
+  names with a prefix). Sent to them before step 4.
+
+Rotation, in this order, finished on open if a crash stops it:
+
+1. One transaction: delete the messages and keys of every hour that has
+   ended on the purge time; record "rotating to n+1".
+2. Make `tremulator-wrap-<account>-<n+1>` in the vault. (At sign-in,
+   history is shown once step 1 has committed; steps 2 to 4 finish after.
+   The time to make a hardware AES key is measured on the Pixel during the
+   build; Scarab records 2.0 s for a StrongBox key pair, key_vault.dart.)
+3. One transaction: make a fresh outbox key and reseal the unsent messages
+   under it; reseal the remaining hour keys and the new outbox key under
+   n+1; record "current = n+1"; clear "rotating". Sync the file and its
+   folder.
+4. Delete every `tremulator-wrap-<account>-<k>` with k below n+1.
+
+On open and before every step 1: if "rotating to n+1" is recorded, steps 2
+to 4 run (step 2 skipped if the key exists); then step 4 runs from the
+vault's list. A step 4 that failed earlier, by a crash or a vault error, is
+made good there; the rotation tests below check it. The old outbox key
+dies with its wrapping key, and with it any leftover copy of a sent
+message's outbox row.
+
+- Keys are kept as byte arrays, zeroed at lock. One exception: the
+  SQLite3MultipleCiphers pragma takes the storage key as hex text
+  (age_store_io.dart lines 36 to 41), and Dart text cannot be wiped; that
+  copy lives until the memory is reused. The openmls side zeroes its copy
+  (encrypted_db.rs).
+- secure_delete is turned on as a second layer.
+
+What is left, said plainly:
+
+- On Android, a deleted hardware key may be restored, as Tag.aidl says.
+  Together with a leftover copy of the database, that would read purged
+  messages. Nothing an app can ask for closes this today.
+- The vault works only while the phone is unlocked and Scarab is signed in
+  (Scarab locks in the background; `unlockedPhone` keys are refused while
+  the phone is locked on Android 15 and up, KeyVault.kt). The purge runs at
+  sign-in, before anything is shown, and on a timer while the app is open
+  (after a phone restart, see "Confirmed and unconfirmed time" below: due
+  messages are hidden, and deleted after the first server answer). A
+  message that falls due while the phone is in a pocket goes at the next
+  sign-in; until then it is under the PIN and the hardware key, which the
+  vault refuses while the phone is locked.
+- The openmls database is SQLCipher with journal_mode DELETE
+  (openmls_dart encrypted_db.rs). Its leftover journal is encrypted under
+  the storage key, which outlives the purge. Closing it needs a change in
+  openmls_dart, a package we do not own.
+- **The server keeps every collected message.** The mailbox deletes a blob
+  once collected "so the server keeps nothing (D8)" (mailbox.dart), but
+  fhir_db's delete moves the row into history (fhir_dao.dart, `deleteResource`:
+  `into(resourcesHistory).insertOnConflictUpdate`). The ciphertext stays on
+  the main server. And no server purge of uncollected messages exists yet
+  (fhirant's hourly sweep purges AuditEvent only; REQUIREMENTS.md row 6:
+  "not built"). Both need fhirant's one-resource purge, the work the
+  FHIRant session took on 2026-12-26; this is added to that request.
+- The keyboard: Flutter text fields let the keyboard learn what is typed
+  unless `enableIMEPersonalizedLearning` is false (text_field.dart). Step 4
+  sets it false on the message box.
+- A leftover copy shows, for a further limit after a purge, that a message
+  with a given id was seen: the repeat entries are keyed hashes under hour
+  keys still live. It does not show the text, sender or time.
+- iOS is not covered yet. Scarab's iOS vault is not built or run on an
+  iPhone (scarab main.dart); the same analysis is done for it when it is.
+- A server clock wrong by days: messages it stamps carry its wrong time,
+  and a receiver whose clock agrees with the corrected server drops them
+  as past due. The main server's clock banner (fhirant #207) is the check.
+- The browser build keeps everything in memory (Grey: "The browser version
+  is just for demo purposes").
+
+## When a message is due
+
+SPEC.md: "deleted 10 days after sending ... The same limit applies on
+phones, read or unread, and on the server for uncollected messages."
+
+**Purge time follows the server's clock, not the phone's.** Every server
+answer carries an HTTP Date header (shelf_io adds one; fhirant serves
+through it). The server's time at the answer lies between the Date and the
+Date plus the round trip plus one second (the Date is cut to whole
+seconds).
+
+- A reading is any server answer whose round trip, timed on the time since
+  boot (which counts sleep), is 10 minutes or less. Longer, the request
+  probably spanned sleep, and the answer is not used. Each reading sets
+  the server time to the Date itself, the earliest the server's time can
+  be: the purge then runs at most the round trip plus one second late
+  and never early. mailbox.dart's own timeouts keep a normal call under
+  about 2 minutes.
+- Readings whose round trip is 10 seconds or less also decide the clock
+  warning, by fhirant #207's rule (`clockReadingRoundTrip`, 10 s; off means
+  more than 1 minute). Slower readings never raise or clear it.
+- Each reading is kept on disk: the server time, the phone's time since
+  boot at that moment, the phone's boot count (Android
+  `Settings.Global.BOOT_COUNT`, "Boot count since the device starts running
+  API level 24", Settings.java, AOSP main), and the offset between the
+  phone's clock and the server's. The boot count, not the time since boot,
+  tells a restarted phone: time since boot can be larger after a restart
+  than it was at the reading.
+- Time since boot must count sleep. Dart's Stopwatch does not (a fresh
+  review traced it to CLOCK_MONOTONIC, which "does not count time that the
+  system is suspended", man clock_gettime; measured on Linux, 7.8 hours
+  behind the boot clock since boot). Android's
+  `SystemClock.elapsedRealtime` counts it ("milliseconds since boot,
+  including time spent in sleep", SystemClock.java, AOSP main). The app
+  hands the client a call that reads it and one that reads the boot count;
+  Scarab's step 4 wires both and reads the boot count on the Pixel.
+
+**Confirmed and unconfirmed time.**
+
+- Confirmed: a reading exists from this boot (same boot count). Purge time
+  = that reading's server time plus the time since boot that has passed
+  since it, whether or not the app restarted in between. If the boot count
+  cannot be read, a reading taken in this run of the app confirms the time
+  for this run only.
+- Unconfirmed: after a phone restart (boot count changed or unreadable)
+  and before the first reading. The phone's clock may have been changed
+  while it was off. The time used is the phone's clock corrected by the
+  stored offset, and only to hide: messages that look due on it are not
+  shown. Nothing is deleted on unconfirmed time; deleting on a changed
+  clock could destroy messages before they are due. The first reading of
+  any speed ends it.
+- A purge runs, on confirmed time only, whenever the earliest hour still
+  kept has ended: checked at sign-in, at every reading, and on the timer.
+  At most one purge per hour that holds anything, so at most 24 a day.
+- A collected message's due time and its past-due check use the Date of
+  that same collect answer.
+- A phone more than 1 minute off shows a clock warning, but the purge goes
+  on at the confirmed time: a wrong phone clock neither stops nor hastens
+  it.
+- No floor under the purge time. An earlier revision kept one ("never
+  earlier than the last purge"); a review worked through it and found it
+  changes nothing a person can see: a message already purged cannot come
+  back (its key is gone), and after a clock set back the floor holds the
+  purge time still for as long as the clock is behind, the same delay as
+  without it.
+- Left open, said plainly: a phone restarted and then kept away from the
+  server keeps due messages on disk, hidden, until it reaches the server.
+  Chosen over deleting on an unchecked clock, which could destroy messages
+  a clinician still needs. A clock set back while the phone was off shows
+  messages past due until the first reading (offline, it cannot be told
+  from a correct clock).
+
+- Received: due = the server's stored time plus the limit, with the stored
+  time taken as no later than the collect answer's Date (a stored time in
+  the future is a clock fault; that Date is used). A missing stored time
+  (`meta.lastUpdated` can be null) is treated the same way. A message
+  already past due when collected (a phone off
+  longer than the limit) is processed, using up its key, and dropped
+  without being shown or ticked delivered, as SPEC.md says: deleted 10 days
+  after sending, read or unread (RETENTION.md: "A phone that stays off
+  longer misses those messages"). Its `_taken` entry is written before the
+  acknowledge, so a kill in between does not bring it back as
+  undecryptable.
+- Sent: due = the stored time the server gives the first recipient's copy,
+  plus the limit, set when the server takes it. Each recipient's copy has
+  its own stored time, and a copy resealed in a new epoch gets a new one;
+  sender and receivers agree to within the time between those sends.
+  `Mailbox.send` returns the stored time for this; if the server's answer
+  has none, the answer's Date is used. Both rules read the
+  server's clock, so the sender's phone clock plays no part.
+- The limit: 10 days. The group's own number (SPEC.md) comes with groups
+  (F19 on); nothing in the code holds it yet. What a changed number does to
+  messages already kept is decided then.
+- Shared history for new members (SPEC.md: "keeping their original deletion
+  time") is a later feature; the due hour is stored per message so it can
+  travel with it then.
+
+## What the client gains
+
+- `TremulatorClient` takes the state database path, the storage key, the
+  account id, and a key-vault interface; Scarab's step 4 wires it to its
+  KeyVault; the lab and tests use a file-backed stand-in.
+- KeyStore lists its conversations, and the client reloads
+  `_conversations` at open.
+- `messages(conversation, {before, limit})` reads history, newest first:
+  id, sender, time, text, and delivered/seen.
+- An outbox: `send` writes the sealed message as not sent first, moves it to
+  history when the server takes it, and resends unsent ones after a restart
+  (within the limit, above).
+- A crash loses no message. openmls 3.3.0 has `inspectMessage`: "decrypted
+  without being consumed: its key stays in storage and the same bytes can
+  be processed (or inspected) again" (rust/src/api/engine.rs); it drops its
+  session unsaved, merging no commit and storing no proposal. A collected
+  message is inspected; one transaction then writes everything handling it
+  produces: its sealed row, its `_taken` entry, its `_handed` and
+  `_lastTick` entries, its delivered tick in the tick queue, and, for a tick
+  report, the update to the rows it ticks. Then it is processed, which uses
+  up its key; then the server copy is acknowledged. `_taken` entries hold
+  server blob ids, kept as keyed hashes under the hour key a limit after
+  collection. The blob itself is not kept on the phone:
+  until the acknowledge, the server still has it. On open, a server copy
+  whose row is already kept is processed and acknowledged without being
+  shown again. If that processing is refused (the app died after
+  processing, or the epoch has moved), the row stays, the copy is
+  acknowledged, and it is not reported as undecryptable. openmls processes
+  a later message while an earlier inspected one waits, up to 5 generations
+  back (`sender_ratchet_max_out_of_order`, config.rs), and not across epochs
+  (`max_past_epochs` 0). The row is saved before processing in every case;
+  the collect crash tests check that none of this loses a message.
+- The rest of the state in the table is written as it changes and read at
+  open.
+
+## Proof
+
+- Restart test (F01-PLAN.md): two clients exchange messages, both close and
+  reopen from disk, history reads back, and the conversation goes on both
+  ways.
+- One test per row of the table: set the state, restart, and the outcome in
+  the right-hand column does not happen. Each seen failing on today's code.
+- Erase test, the attacker's view: copy the database file, journal and WAL
+  before a purge; purge; then, holding the storage key and every vault key
+  that still exists, try to read anything of the purged message from the
+  old copy its text, sender and time. Two copies: one taken while the
+  message is still in the outbox, one taken just before the purge, after it
+  was sent (fake clock, short limit, all within one rotation). From both,
+  nothing may be read. The attacker holds the old copies, the live
+  database, the storage key and every vault key that still exists. Two
+  runs prove each part can fail: with step 4 turned off the row reads from
+  the second copy; with the outbox key not renewed in step 3, the old
+  outbox key, still in the live database, opens the outbox row in the
+  first.
+- Rotation tests: kill after each of steps 1 to 4, and twice in a row;
+  make the vault refuse step 2 and step 4; reopen or purge again. Every
+  message not yet due still reads, no wrapping key below current is left in
+  the vault, and the erase test then passes on the copy taken before.
+- Collect crash tests: kill after inspect, after our write, after process,
+  after acknowledge; reopen; the message is in history exactly once, its
+  delivered tick reaches the sender, a re-encrypted resend of it is
+  dropped, and no "undecryptable" is reported. Seen failing with
+  `process_message` in place of inspect-then-process, and with the tick
+  queued outside the transaction.
+- Due-time tests. A clock test can only fail if the clocks differ or
+  something restarts between the reading and the check; without that every
+  path gives the same time. Each test below says what differs and which
+  wrong build it is seen failing on. A test hook reports the time the
+  client used and whether it was confirmed. "Shown" means visible, not
+  hidden; "kept" means the row exists.
+  - Received, stored 3 days before collection: due 7 days after arrival.
+    Fails a build that counts from arrival.
+  - Stored time 2 days in the future: due is the answer's Date plus the
+    limit. Fails a build that uses the stored time (2 days late). Missing
+    stored time (`meta.lastUpdated` can be null, mailbox.dart): the
+    answer's Date is used and the message is shown. Fails a build that
+    treats it as past due.
+  - Past due: a message stored 11 days before collection is processed (its
+    key used up), not shown, not ticked delivered, and its `_taken` entry
+    written before the acknowledge. Fails a build with no past-due rule.
+  - Sent, phone clock 2 hours ahead of the server: due is the server's
+    stored time plus the limit. Fails a build that uses the phone's time.
+  - Sent, the server's answer has no stored time, phone clock 2 hours
+    ahead: due is the answer's Date plus the limit. Fails a build that
+    falls back to the phone clock.
+  - Clock moved ahead, phone restarted: the phone clock is moved 15 days
+    ahead and the phone restarted; the first collect answer (15 seconds)
+    brings a message stored a day ago, and it is shown. Fails a build that
+    judges on the offset clock (15 days fast, it drops the message).
+  - Clock set back, phone restarted: the phone clock is set back 15 days
+    and the phone restarted; the first collect answer (15 seconds) brings a
+    message stored a day ago: due is that stored time plus the limit, 9
+    days left. Fails a build that clamps on the offset clock (it takes the
+    stored time as 14 days in the future and gets a due time already
+    past).
+  - Phone clock 3 days fast at a reading, then set right while offline
+    for a day: purge time stays on server time throughout; the warning was
+    raised while it was off. Fails a build on the raw phone clock (3 days
+    early) and one always on the offset (3 days late after the fix).
+  - App left running while the phone sleeps 8 hours with no server, the
+    time-since-boot call standing in for the real one: messages due
+    overnight deleted at wake. Fails a stopwatch build.
+  - Reading, then phone clock set back 2 days, then the app restarted with
+    the phone not restarted, no server: confirmed time used, and a message
+    due during those 2 days is deleted. Fails a build keeping the reading
+    in memory only, and one using the offset after an app restart.
+  - Reading at 10:40, 30 minutes after boot, with a message due at 11:40;
+    no server for 5 days; phone restarted; check at 2 hours up:
+    unconfirmed; the message is hidden and kept. Fails a build detecting a restart by time
+    since boot going down (it takes the time as confirmed, at server time
+    plus 1.5 hours, and deletes the message).
+  - Boot count unreadable: a reading, a message falls due, and it is
+    deleted in that run; then the app restarts, another message falls due
+    by the offset clock, and it is hidden and kept until a reading. Fails
+    a build that treats an unreadable count as no restart (it deletes the
+    second message without a reading).
+  - Phone restarted with the clock moved 15 days ahead, no server: sign-in
+    deletes nothing, and messages due in the next 15 days by the offset
+    clock are hidden. The server is then reached by a 15-second answer:
+    messages not really due are shown again, and one really due by server
+    time is deleted at the purge that follows (the vault sees a rotation).
+    Fails a build that deletes on the offset clock, one that never
+    deletes after a restart, and one that ends unconfirmed time only on a
+    reading of 10 seconds or less.
+  - All answers slow, phone restarted with its clock right, every answer
+    15 seconds: the first answer confirms the time; a message really due
+    is deleted at the next purge; a message not due is shown at the timer
+    check. Fails a build that confirms only on fast readings (nothing
+    deleted) and one that ignores slow answers (same). (The build that
+    keeps readings in memory only is caught by the app-restart test
+    above.)
+  - Every reading counts: two readings in one boot; between them the
+    server's clock is corrected an hour back (its Date is an hour earlier
+    than the first reading predicts); a message whose hour ends in that
+    hour is kept. Fails a build that keeps only the first reading of a
+    boot (it deletes the message an hour early).
+  - Unconfirmed time uses the stored offset: a reading while the phone
+    clock is 3 days fast; phone restarted, clock still 3 days fast, no
+    server; a message due a day later by server time is shown. Fails a
+    build that hides on the raw phone clock (it hides the message).
+  - Outbox written while unconfirmed: phone restarted with its clock set
+    back 15 days; a message written, the server not reachable; an hour
+    later the first reading: the message's age is one hour and it is
+    resent. Fails a build that stamps on the offset clock (it dates the
+    message 15 days back and never resends it).
+  - Never early: the fake server holds its answer 8 minutes and stamps the
+    Date just before sending it; a message is due at H:57; a purge check
+    runs at true H:56:30. The message is kept, and goes at the first check
+    more than one second after true H+1:00 (the Date is cut to whole
+    seconds). Fails a build that adds half the round trip (at
+    true H:56:30 it believes H+1:00:30 and deletes the message before it
+    is due).
+  - Outbox stamp from a boot with no reading: phone restarted offline, a
+    message written at 200 hours of uptime, the battery dies, the first
+    reading comes 1 hour into the next boot: the write time is the last
+    kept reading's server time, the message's age is at least the real
+    one, and it is not resent past the limit. Fails a build that reads the
+    old stamp against the new boot's uptime (it dates the message 199
+    hours in the future and keeps resending it).
+  - The same, new boot's uptime past the stamp: a message written at 1 hour
+    of uptime, the phone restarted after 3 days, the first reading at 2
+    hours of uptime: the write time is the last kept reading's server time.
+    Fails a build that spots a restart by time since boot going down (it
+    converts the stamp, dates the message about 3 days late, and
+    understates its age).
+  - Boot count unreadable: a message written at 1 hour of uptime, the phone
+    restarted, the first reading at 2 hours: the fallback is used. And with
+    an app restart only: the write time is exactly the last kept reading's
+    server time. Fails a build that converts stamps across runs when the
+    boot count cannot be read.
+  - No reading ever kept: a message written while unconfirmed and its boot
+    ending before any reading: shown as not sent, not resent. Fails a
+    build that resends it.
+  - A reading purges at once: sign in, a reading, the timer stopped; a
+    kept message's hour ends; a second reading arrives and the message is
+    gone. Fails a build that purges only on the timer, at sign-in, or at
+    the first reading of a session.
+  - No extra purges: hour 10 holds a message and hour 11 holds one due at
+    11:30; a reading at 11:05 purges hour 10; a second reading at 11:40
+    makes no second rotation (the vault sees one key made) and the 11:30
+    message still reads. Fails a build that takes the start of an hour as
+    the trigger (it rotates at 11:40 and deletes hour 11 early).
+  - Warning from fast readings only: phone clock 1 hour off, answers of 15
+    seconds raise no warning; a 2-second answer then raises it; the phone
+    clock is set right and answers of 15 seconds leave the warning up; a
+    2-second answer then clears it. Fails a build that lets slow answers
+    raise the warning, and one that lets them clear it.
+  - An answer that took 11 minutes, purge time 2 hours off: not used, the
+    purge time is unchanged. Fails a build with no upper limit.
+  - Outbox, measuring: two messages are written with the phone clock
+    right, one 5 days and one 11 days ago by server time; then the phone
+    clock is moved 12 days ahead. The first is still resent; the second is
+    not resent and not destroyed. Fails a build that measures age on the
+    phone clock (it reads the first as 17 days old).
+  - Outbox, stamping: the same two messages written while the phone clock
+    is 12 days fast (purge time right), then the clock set right. Same
+    outcome. Fails a build that stamps on the phone clock (it reads the
+    second as never older than the limit and resends it).
+- Repeat tests: a resend arriving after the original's due hour is dropped;
+  a tick report's repeat is dropped.
+- Purge at sign-in removes messages that fell due while locked; the timer
+  purges an open, idle client (fake clock).
+- The secure_delete probe is committed as a test that prints the value, and
+  the measurement can be rerun.
+- The mutation lists (tool/key_age_mutations.py, tool/epoch_mutations.py)
+  gain the new parts.
+- Whole-package format, analyze and test for tremulator_keys,
+  tremulator_client and tremulator_mailbox; fresh reviewer before the PR.
+
+## Files
+
+tremulator_keys: age_store.dart, age_store_io.dart, age_store_web.dart,
+key_store.dart, conversation.dart (`receive` calls
+`processMessageWithInspect` today; inspect comes first), a new sealing file,
+tests. tremulator_mailbox: mailbox.dart (`send` returns the stored time; the
+HTTP Date read for the clock check), tests. tremulator_client: client.dart,
+lab.dart (a file stands in for the vault), tests. docs: this file,
+F01-PLAN.md (the open item closed), DECISIONS.md D22 (the store's wider job)
+and the D8 addendum (how the key is destroyed). Scarab security is sent the
+key-vault interface before step 4. The FHIRant session is sent the two
+server gaps (collected blobs kept in history; no purge of uncollected
+ones).
