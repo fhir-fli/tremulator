@@ -1,7 +1,7 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 19 (after eighteen fresh reviews), waiting
-for Grey.
+Status: APPROVED (Grey 2026-12-27: "yes"), revision 19 after eighteen fresh
+reviews. Building.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
 (encrypted by Scarab), not memory. Proof: a client reopened from its store
