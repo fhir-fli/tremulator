@@ -172,6 +172,13 @@ and eight nested permits (the tool adds the PCF fields and version ids).
   own photo policy page: PCF's examples use an example.org page, Policy-basic-normal or
   Policy-break-glass-only, and none is "care and legal only". Intermediate allows one level
   of nested provision (provision.provision.provision max 0), which items 2 and 3 use.
+- **Nested permits stay within the Media.** PCF's consentIntermediate profile page
+  (profiles.ihe.net/ITI/PCF/1.1.0, read 2026-12-26): "restriction at the root .provision
+  apply to the whole Consent; restrictions at the .provision.provision are exceptions to the
+  base consent". So the root data (the Media) bounds every nested permit. The same page, on
+  purpose: "If more than one label is specified, operations must have all the specified
+  labels". So each permitted purpose gets its own nested permit, as the sketches do; one
+  permit listing all eight would allow only a request carrying all eight.
 - **Spec conflict:** R4B Consent.provision.type says "Not permitted in root rule, required
   in all nested rules" (hl7.fhir.r4b.core StructureDefinition-Consent.json); 13 of the 14
   base Consent examples on disk leave root type out. PCF makes root type 1..1 and every PCF
@@ -184,9 +191,6 @@ and eight nested permits (the tool adds the PCF fields and version ids).
 ## Open before building
 
 - The shape of the review's findings (lift ruling 10), and deletion after review.
-- Whether nested permits inherit the root's data (the Media). The R4B Consent page does not
-  say, and PCF's break-glass example has no root data. Next: PCF volume 3's rules for
-  evaluating provisions. If they do not inherit, each nested permit repeats the data.
 - Task-review is partOf the co-sign Task after that Task completed. R4B partOf is for
   subtasks, and its suspend and resume text treats them as children of a running parent.
   Not settled: whether a review opened after completion fits partOf, or needs
