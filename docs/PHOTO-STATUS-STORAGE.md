@@ -174,7 +174,8 @@ Findings, corrections and deletion (added 2026-12-26):
       been made to it afterwards"), signed as addendum (.15, "the signature on a new amended
       document"), whose Provenance points at the earlier version with entity role revision
       (.15: the original "shall be referenced via an attribute in the new document"), as
-      item 6 does.
+      item 6 does. QuestionnaireResponse has no element for this, so the Provenance carries
+      it.
     - Past versions stay: R4B says "there is no way to update or delete past versions", and
       fhirant keeps them.
     - Why Provenance and not a signature inside the form: R4B's questionnaireresponse-signature
