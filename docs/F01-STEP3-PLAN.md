@@ -187,9 +187,11 @@ dies with its wrapping key, and with it any leftover copy of a sent
 message's outbox row.
 
 - Keys are kept as byte arrays, zeroed at lock. One exception: the
-  SQLite3MultipleCiphers pragma takes the storage key as hex text
-  (age_store_io.dart lines 36 to 41), and Dart text cannot be wiped; that
-  copy lives until the memory is reused. The openmls side zeroes its copy
+  SQLite3MultipleCiphers pragma takes a key as hex text, and Dart text
+  cannot be wiped; that copy lives until the memory is reused. This holds
+  for the storage key (age_store_io.dart) and, since the amendment below,
+  for every hour key and the outbox key each time its file is opened
+  (history_io.dart). The openmls side zeroes its copy
   (encrypted_db.rs).
 - secure_delete is turned on as a second layer.
 

@@ -19,7 +19,7 @@ class Phone {
   Phone(this.dir) : storageKey = randomKey();
   final Directory dir;
   final Uint8List storageKey;
-  late final FileKeyVault vault = FileKeyVault('${dir.path}/vault');
+  late final SlowVault vault = SlowVault('${dir.path}/vault');
   String get dbPath => '${dir.path}/keys.db';
 
   Future<History> open({Set<String> faults = const {}}) => openHistory(
@@ -29,6 +29,21 @@ class Phone {
     vault: vault,
     faults: faults,
   );
+}
+
+/// The stand-in vault, each seal taking [delay]: the phone's hardware is
+/// slow enough for other calls to run while it works.
+class SlowVault extends FileKeyVault {
+  SlowVault(super.folder);
+  Duration delay = Duration.zero;
+
+  @override
+  Future<Uint8List> seal(String name, Uint8List plain) async {
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+    return super.seal(name, plain);
+  }
 }
 
 DateTime at(int hour, [int minute = 0]) => DateTime.fromMillisecondsSinceEpoch(
@@ -231,7 +246,7 @@ void main() {
 
   test('the outbox survives a purge and a reopen, and moves on send', () async {
     final h = await p.open();
-    final row = h.queue(
+    final row = await h.queue(
       conversation: conv,
       id: bytes('o1'),
       record: bytes('x'),
@@ -242,7 +257,7 @@ void main() {
     await h.close();
     final again = await p.open();
     expect(again.outbox().single.row, row);
-    again.sentQueued(row, at(base + 2), at(base + 50));
+    await again.sentQueued(row, at(base + 2), at(base + 50));
     await again.finishSend(row);
     expect(again.outbox(), isEmpty);
     expect(again.find(bytes('o1'), at(base + 50))?.record, bytes('x'));
@@ -259,14 +274,14 @@ void main() {
       final h = await p.open(faults: faults);
       // Something kept past the purge, so the live ring is not empty.
       await keepText(h, 'stays', at(base + 30));
-      final row = h.queue(
+      final row = await h.queue(
         conversation: conv,
         id: bytes('msg'),
         record: bytes(marker),
       );
       final copyA = Directory('${tmp.path}/copyA')..createSync();
       copyAll(p.dir, copyA);
-      h.sentQueued(row, at(base), at(base + 1, 10));
+      await h.sentQueued(row, at(base), at(base + 1, 10));
       await h.finishSend(row);
       final copyB = Directory('${tmp.path}/copyB')..createSync();
       copyAll(p.dir, copyB);
@@ -298,19 +313,28 @@ void main() {
   });
 
   group('rotation stopped part way', () {
+    // Each case ends the same way: the ended message gone from a copy of
+    // the flash taken before the purge, the later one and the outbox still
+    // there, the wrapping key moved on from 0 to 1 and the only one left.
+    late Directory before;
     Future<void> check(History h) async {
       expect(texts(h), ['later']);
       expect(h.outbox().single.id, bytes('o1'));
+      expect(h.wrap, 1);
+      expect(h.rotationPending, isFalse);
       final wraps = await p.vault.names(wrapPrefix(account));
-      expect(wraps, [wrapName(account, h.wrap)]);
+      expect(wraps, [wrapName(account, 1)]);
+      expect(await attackerFinds('ended', [before, p.dir], p), isEmpty);
     }
 
     Future<History> setUpAndKill(Set<String> faults) async {
       final h = await p.open();
       await keepText(h, 'ended', at(base, 10));
       await keepText(h, 'later', at(base + 5, 10));
-      h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+      await h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
       await h.close();
+      before = Directory('${tmp.path}/before')..createSync();
+      copyAll(p.dir, before);
       final k = await p.open(faults: faults);
       await expectLater(k.purge(at(base + 1)), throwsA(isA<HistoryKilled>()));
       await k.close();
@@ -331,8 +355,10 @@ void main() {
         final h = await p.open();
         await keepText(h, 'ended', at(base, 10));
         await keepText(h, 'later', at(base + 5, 10));
-        h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+        await h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
         await h.close();
+        before = Directory('${tmp.path}/before')..createSync();
+        copyAll(p.dir, before);
         final k = await p.open(faults: {'step2'});
         await expectLater(k.purge(at(base + 1)), throwsA(isA<HistoryKilled>()));
         await k.close();
@@ -350,7 +376,9 @@ void main() {
       final h = await p.open();
       await keepText(h, 'ended', at(base, 10));
       await keepText(h, 'later', at(base + 5, 10));
-      h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+      await h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+      before = Directory('${tmp.path}/before')..createSync();
+      copyAll(p.dir, before);
       p.vault.refused.add('make');
       await expectLater(h.purge(at(base + 1)), throwsA(isA<KeysError>()));
       await h.close();
@@ -366,7 +394,9 @@ void main() {
         final h = await p.open();
         await keepText(h, 'ended', at(base, 10));
         await keepText(h, 'later', at(base + 5, 10));
-        h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+        await h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+        before = Directory('${tmp.path}/before')..createSync();
+        copyAll(p.dir, before);
         p.vault.refused.add('delete');
         await expectLater(h.purge(at(base + 1)), throwsA(isA<KeysError>()));
         await h.close();
@@ -392,5 +422,126 @@ void main() {
     expect(await p.vault.names(wrapPrefix('acct2')), [wrapName('acct2', 0)]);
     await other.close();
     await h.close();
+  });
+
+  group('calls at the same time', () {
+    test('a purge and a new hour at once leave a store that reopens', () async {
+      p.vault.delay = const Duration(milliseconds: 200);
+      final h = await p.open();
+      await keepText(h, 'ended', at(base, 10));
+      final newHour = keepText(h, 'new', at(base + 7, 10));
+      final purge = h.purge(at(base + 1));
+      await Future.wait([newHour, purge]);
+      expect(texts(h), ['new']);
+      expect(h.hours, [base + 7]);
+      await h.close();
+      p.vault.delay = Duration.zero;
+      final again = await p.open();
+      expect(texts(again), ['new']);
+      await again.close();
+    });
+
+    test('two new hours at once are both kept', () async {
+      p.vault.delay = const Duration(milliseconds: 100);
+      final h = await p.open();
+      await Future.wait([
+        keepText(h, 'one', at(base + 1, 10)),
+        keepText(h, 'two', at(base + 2, 10)),
+      ]);
+      expect(h.hours, [base + 1, base + 2]);
+      await h.close();
+      p.vault.delay = Duration.zero;
+      final again = await p.open();
+      expect(texts(again), unorderedEquals(['one', 'two']));
+      await again.close();
+    });
+  });
+
+  test(
+    'a message the server took is not carried into the next outbox',
+    () async {
+      const marker = 'TAKENSECRET-77';
+      final h = await p.open();
+      await keepText(h, 'stays', at(base + 30));
+      final row = await h.queue(
+        conversation: conv,
+        id: bytes('t1'),
+        record: bytes(marker),
+      );
+      // Taken, but the move into history never ran (a crash, a refusal).
+      await h.sentQueued(row, at(base), at(base, 30));
+      final copy = Directory('${tmp.path}/copy')..createSync();
+      copyAll(p.dir, copy);
+      await h.purge(at(base + 2));
+      expect(h.outbox(), isEmpty);
+      await h.close();
+      expect(await attackerFinds(marker, [copy, p.dir], p), isEmpty);
+    },
+  );
+
+  test(
+    "account a never takes account a-'s wrapping keys for its own",
+    () async {
+      final dash = await openHistory(
+        dbPath: '${p.dir.path}/dash.db',
+        storageKey: p.storageKey,
+        account: 'a-',
+        vault: p.vault,
+      );
+      await dash.close();
+      final plain = await openHistory(
+        dbPath: '${p.dir.path}/plain.db',
+        storageKey: p.storageKey,
+        account: 'a',
+        vault: p.vault,
+      );
+      await keepText(plain, 'ended', at(base, 10));
+      await plain.purge(at(base + 1));
+      await plain.close();
+      final again = await openHistory(
+        dbPath: '${p.dir.path}/dash.db',
+        storageKey: p.storageKey,
+        account: 'a-',
+        vault: p.vault,
+      );
+      expect(again.wrap, 0);
+      await again.close();
+    },
+  );
+
+  test('a wiped store leaves no wrapping key to be taken up again', () async {
+    final h = await p.open();
+    for (var i = 0; i < 3; i++) {
+      await keepText(h, 'm$i', at(base + i, 10));
+      await h.purge(at(base + i + 1));
+    }
+    expect(h.wrap, 3);
+    await h.close();
+    File('${p.dbPath}.ages').deleteSync();
+    final fresh = await p.open();
+    expect(fresh.wrap, 0);
+    expect(await p.vault.names(wrapPrefix(account)), [wrapName(account, 0)]);
+    await fresh.close();
+  });
+
+  test('a vault that refuses at open still shows history; the next purge '
+      'finishes the rotation', () async {
+    final h = await p.open();
+    await keepText(h, 'ended', at(base, 10));
+    await keepText(h, 'later', at(base + 5, 10));
+    final k = await p.open(faults: {'step1'});
+    await h.close();
+    await expectLater(k.purge(at(base + 1)), throwsA(isA<HistoryKilled>()));
+    await k.close();
+    p.vault.refused.add('make');
+    final shown = await p.open();
+    expect(texts(shown), ['later']);
+    expect(shown.rotationPending, isTrue);
+    p.vault.refused.clear();
+    await shown.purge(at(base + 1));
+    expect(shown.rotationPending, isFalse);
+    expect(shown.wrap, 1);
+    expect(await p.vault.names(wrapPrefix(account)), [wrapName(account, 1)]);
+    await shown.close();
   });
 }

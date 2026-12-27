@@ -94,6 +94,9 @@ enum MarkKind {
 /// Messages and the client's state, kept on the phone so that only
 /// destroying keys is needed to erase them (F01-STEP3-PLAN.md).
 ///
+/// Changes run one at a time in the order they were called; reads see the
+/// changes that have finished.
+///
 /// Each hour that holds anything has its own key and its own encrypted
 /// file; the outbox has a key and a file of its own. Those keys are sealed
 /// by a wrapping key in the phone's key hardware, replaced at every
@@ -105,6 +108,10 @@ abstract class History {
 
   /// The hours that have a key.
   List<int> get hours;
+
+  /// Whether a purge's rotation was stopped (a crash or a vault refusal)
+  /// and waits to be finished, before the next purge or at the next open.
+  bool get rotationPending;
 
   /// Keeps a message due at [due]. If a message with [id] is already kept
   /// in that hour, keeps the first and returns false.
@@ -119,8 +126,9 @@ abstract class History {
   /// The message with [id] kept in the hour [due] falls in, or null.
   Kept? find(Uint8List id, DateTime due);
 
-  /// Replaces the record of a kept message.
-  void update(Kept kept, Uint8List record);
+  /// Replaces the record of a kept message. Does nothing if its hour has
+  /// been purged.
+  Future<void> update(Kept kept, Uint8List record);
 
   /// Messages kept for [conversation], newest first: at most [limit], all
   /// shown before [before] if given.
@@ -133,7 +141,7 @@ abstract class History {
   bool marked(MarkKind kind, Uint8List id);
 
   /// Puts a message in the outbox.
-  int queue({
+  Future<int> queue({
     required Uint8List conversation,
     required Uint8List id,
     required Uint8List record,
@@ -146,17 +154,17 @@ abstract class History {
   List<Queued> outbox();
 
   /// Sets when an outbox message was written, once that is known.
-  void dateQueued(int row, DateTime written);
+  Future<void> dateQueued(int row, DateTime written);
 
   /// Records that the server took an outbox message: it becomes due at
   /// [due], shown at [time]. Then [finishSend] moves it.
-  void sentQueued(int row, DateTime time, DateTime due);
+  Future<void> sentQueued(int row, DateTime time, DateTime due);
 
   /// Moves an outbox message the server took ([sentQueued]) into history.
   Future<void> finishSend(int row);
 
   /// Removes an outbox message without keeping it.
-  void dropQueued(int row);
+  Future<void> dropQueued(int row);
 
   /// A value of the client's own state, or null.
   Uint8List? state(String key);

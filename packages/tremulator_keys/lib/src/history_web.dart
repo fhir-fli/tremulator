@@ -32,6 +32,9 @@ class _MemoryHistory implements History {
   int get wrap => 0;
 
   @override
+  bool get rotationPending => false;
+
+  @override
   List<int> get hours => {..._rows.keys, ..._marks.keys}.toList()..sort();
 
   @override
@@ -69,7 +72,7 @@ class _MemoryHistory implements History {
       _rows[hourOf(due)]?.where((k) => _same(k.id, id)).firstOrNull;
 
   @override
-  void update(Kept kept, Uint8List record) {
+  Future<void> update(Kept kept, Uint8List record) async {
     final rows = _rows[kept.hour];
     if (rows == null) {
       return;
@@ -119,14 +122,14 @@ class _MemoryHistory implements History {
       _marks.values.any((s) => s.contains(_k(kind, id)));
 
   @override
-  int queue({
+  Future<int> queue({
     required Uint8List conversation,
     required Uint8List id,
     required Uint8List record,
     DateTime? written,
     int? boot,
     Duration? uptime,
-  }) {
+  }) async {
     final row = _next++;
     _box.add(
       Queued(
@@ -153,7 +156,7 @@ class _MemoryHistory implements History {
   }
 
   @override
-  void dateQueued(int row, DateTime written) => _replace(
+  Future<void> dateQueued(int row, DateTime written) async => _replace(
     row,
     (q) => Queued(
       row: q.row,
@@ -167,22 +170,23 @@ class _MemoryHistory implements History {
   );
 
   @override
-  void sentQueued(int row, DateTime time, DateTime due) => _replace(
-    row,
-    (q) => q.due != null
-        ? q
-        : Queued(
-            row: q.row,
-            conversation: q.conversation,
-            id: q.id,
-            record: q.record,
-            written: q.written,
-            boot: q.boot,
-            uptime: q.uptime,
-            due: due,
-            time: time,
-          ),
-  );
+  Future<void> sentQueued(int row, DateTime time, DateTime due) async =>
+      _replace(
+        row,
+        (q) => q.due != null
+            ? q
+            : Queued(
+                row: q.row,
+                conversation: q.conversation,
+                id: q.id,
+                record: q.record,
+                written: q.written,
+                boot: q.boot,
+                uptime: q.uptime,
+                due: due,
+                time: time,
+              ),
+      );
 
   @override
   Future<void> finishSend(int row) async {
@@ -199,11 +203,12 @@ class _MemoryHistory implements History {
       due: due,
       record: q.record,
     );
-    dropQueued(row);
+    await dropQueued(row);
   }
 
   @override
-  void dropQueued(int row) => _box.removeWhere((q) => q.row == row);
+  Future<void> dropQueued(int row) async =>
+      _box.removeWhere((q) => q.row == row);
 
   @override
   Uint8List? state(String key) => _state[key];

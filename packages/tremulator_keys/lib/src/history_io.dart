@@ -89,7 +89,13 @@ Database _openEncrypted(String path, String hexKey, {required bool raw}) {
     db
       ..select('SELECT count(*) FROM sqlite_master')
       ..execute('PRAGMA secure_delete = ON')
-      ..execute('PRAGMA temp_store = MEMORY');
+      ..execute('PRAGMA temp_store = MEMORY')
+      // EXTRA also syncs the folder after each commit's journal is
+      // removed (sqlite.org pragma.html, read 2026-12-27: "the directory
+      // containing a rollback journal is synced after that journal is
+      // unlinked"), which makes a new
+      // hour or outbox file's own entry in the folder last.
+      ..execute('PRAGMA synchronous = EXTRA');
   } on SqliteException catch (e) {
     db.close();
     throw KeysError('cannot open $path: ${e.message}');
@@ -170,6 +176,18 @@ class _History implements History {
   Database? _outbox;
   bool _closed = false;
 
+  /// Every change runs here, one at a time, so that a change waiting on the
+  /// vault never works from keys another change has moved on from (fresh
+  /// review of part 1: a purge and a new hour at once left a ring sealed
+  /// under a deleted wrapping key).
+  Future<void> _tail = Future.value();
+
+  Future<T> _serial<T>(Future<T> Function() body) {
+    final run = _tail.then((_) => body());
+    _tail = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
   @override
   int get wrap => _wrap;
 
@@ -179,6 +197,12 @@ class _History implements History {
   @override
   int? get earliest => _keys.isEmpty ? null : hours.first;
 
+  @override
+  bool get rotationPending => _pending != null;
+
+  /// The rotation recorded and not finished, if any.
+  int? _pending;
+
   String _hourPath(int hour) => '${_dir.path}/h$hour.db';
   String _outboxPath(int n) => '${_dir.path}/o$n.db';
 
@@ -187,6 +211,12 @@ class _History implements History {
       return op();
     } on SqliteException catch (e) {
       throw KeysError('history: ${e.message}');
+    }
+  }
+
+  void _checkOpen() {
+    if (_closed) {
+      throw const KeysError('history is closed');
     }
   }
 
@@ -210,21 +240,30 @@ class _History implements History {
     } finally {
       _zero(ring);
     }
-    final rotating = r['rotating'] as int?;
-    if (rotating != null) {
-      await _finishRotation(rotating);
-    } else {
-      _outbox = _openOutbox(_wrap, _outboxKey);
-    }
-    await _deleteOldWraps();
+    _outbox = _openOutbox(_wrap, _outboxKey);
+    _pending = r['rotating'] as int?;
     _deleteLeftovers();
+    // History is readable from here. The rest of a rotation a crash or a
+    // vault refusal stopped is finished now if the vault allows, and
+    // otherwise at the next purge (F01-STEP3-PLAN.md: history is shown
+    // once step 1 has committed; steps 2 to 4 finish after).
+    try {
+      await _finishPending();
+    } on KeysError {
+      // Still pending; tried again before the next purge.
+    }
   }
 
-  /// No ring yet: anything in the folder is from an open that never
-  /// finished, and nothing can read it.
+  /// No ring yet: anything in the folder, and any wrapping key of this
+  /// account in the vault, is from a store that is gone or an open that
+  /// never finished, and is deleted, so nothing new is ever sealed under
+  /// an old key.
   Future<void> _first() async {
     for (final f in _dir.listSync().whereType<File>()) {
       f.deleteSync();
+    }
+    for (final name in await _ownWraps()) {
+      await _vault.delete(name.$1);
     }
     await _vault.make(wrapName(_account, 0));
     _outboxKey = _randomKey();
@@ -238,7 +277,19 @@ class _History implements History {
       [sealed],
     );
     _wrap = 0;
-    await _deleteOldWraps();
+  }
+
+  /// This account's wrapping keys in the vault, with their numbers. A name
+  /// counts only if what follows the prefix is digits alone, so account
+  /// `a` never takes `tremulator-wrap-a--0` (account `a-`) for its own
+  /// (fresh review of part 1).
+  Future<List<(String, int)>> _ownWraps() async {
+    final prefix = wrapPrefix(_account);
+    return [
+      for (final name in await _vault.names(prefix))
+        if (RegExp(r'^\d+$').hasMatch(name.substring(prefix.length)))
+          (name, int.parse(name.substring(prefix.length))),
+    ];
   }
 
   Database _openOutbox(int n, Uint8List key) {
@@ -304,35 +355,33 @@ class _History implements History {
   }
 
   /// Gives hour [hour] a key, sealing the ring again first, so that no
-  /// file is ever written under a key the ring does not hold.
+  /// file is ever written under a key the ring does not hold. Runs inside
+  /// [_serial].
   Future<void> _ensureHour(int hour) async {
     if (_keys.containsKey(hour)) {
       return;
     }
     final key = _randomKey();
     final next = {..._keys, hour: key};
-    final sealed = await _vault.seal(
-      wrapName(_account, _wrap),
-      _encodeRing(next, _outboxKey),
-    );
-    if (_keys.containsKey(hour)) {
-      // Another call added it while this one waited for the vault.
+    final Uint8List sealed;
+    try {
+      sealed = await _vault.seal(
+        wrapName(_account, _wrap),
+        _encodeRing(next, _outboxKey),
+      );
+    } on Object {
       _zero(key);
-      return;
+      rethrow;
     }
     // A file left by a crash before its key was saved cannot be read.
-    final stale = File(_hourPath(hour));
-    if (stale.existsSync()) {
-      stale.deleteSync();
-    }
+    _deleteFile(_hourPath(hour));
     _guard(
       () => _main.execute('UPDATE ring SET sealed = ? WHERE id = 0', [sealed]),
     );
     _keys = next;
   }
 
-  @override
-  Future<bool> keep({
+  Future<bool> _keepNow({
     required Uint8List conversation,
     required Uint8List id,
     required DateTime time,
@@ -362,6 +411,24 @@ class _History implements History {
     });
   }
 
+  @override
+  Future<bool> keep({
+    required Uint8List conversation,
+    required Uint8List id,
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  }) => _serial(() async {
+    _checkOpen();
+    return _keepNow(
+      conversation: conversation,
+      id: id,
+      time: time,
+      due: due,
+      record: record,
+    );
+  });
+
   Kept _kept(int hour, Row r) => Kept(
     hour: hour,
     row: r['row'] as int,
@@ -374,26 +441,33 @@ class _History implements History {
 
   @override
   Kept? find(Uint8List id, DateTime due) {
+    _checkOpen();
     final hour = hourOf(due);
     if (!_keys.containsKey(hour)) {
       return null;
     }
     return _guard(() {
-      final r = _hour(hour).select(
-        'SELECT * FROM message WHERE id = ?',
-        [id],
-      ).firstOrNull;
+      final r = _hour(
+        hour,
+      ).select('SELECT * FROM message WHERE id = ?', [id]).firstOrNull;
       return r == null ? null : _kept(hour, r);
     });
   }
 
   @override
-  void update(Kept kept, Uint8List record) => _guard(
-    () => _hour(kept.hour).execute(
-      'UPDATE message SET record = ? WHERE row = ?',
-      [record, kept.row],
-    ),
-  );
+  Future<void> update(Kept kept, Uint8List record) => _serial(() async {
+    _checkOpen();
+    if (!_keys.containsKey(kept.hour)) {
+      // Purged meanwhile: nothing to update.
+      return;
+    }
+    _guard(
+      () => _hour(kept.hour).execute(
+        'UPDATE message SET record = ? WHERE row = ?',
+        [record, kept.row],
+      ),
+    );
+  });
 
   @override
   List<Kept> messages(
@@ -401,6 +475,7 @@ class _History implements History {
     DateTime? before,
     int limit = 50,
   }) => _guard(() {
+    _checkOpen();
     final all = <Kept>[];
     final cut = before?.microsecondsSinceEpoch ?? (1 << 62);
     for (final hour in hours) {
@@ -419,19 +494,22 @@ class _History implements History {
   });
 
   @override
-  Future<void> mark(MarkKind kind, Uint8List id, DateTime until) async {
-    final hour = hourOf(until);
-    await _ensureHour(hour);
-    _guard(
-      () => _hour(hour).execute(
-        'INSERT OR IGNORE INTO mark (kind, id) VALUES (?, ?)',
-        [kind.index, id],
-      ),
-    );
-  }
+  Future<void> mark(MarkKind kind, Uint8List id, DateTime until) =>
+      _serial(() async {
+        _checkOpen();
+        final hour = hourOf(until);
+        await _ensureHour(hour);
+        _guard(
+          () => _hour(hour).execute(
+            'INSERT OR IGNORE INTO mark (kind, id) VALUES (?, ?)',
+            [kind.index, id],
+          ),
+        );
+      });
 
   @override
   bool marked(MarkKind kind, Uint8List id) => _guard(() {
+    _checkOpen();
     for (final hour in hours) {
       final r = _hour(hour).select(
         'SELECT 1 FROM mark WHERE kind = ? AND id = ?',
@@ -453,96 +531,113 @@ class _History implements History {
   }
 
   @override
-  int queue({
+  Future<int> queue({
     required Uint8List conversation,
     required Uint8List id,
     required Uint8List record,
     DateTime? written,
     int? boot,
     Duration? uptime,
-  }) => _guard(() {
-    _box.execute(
-      'INSERT INTO item (conversation, id, record, written, boot, uptime) '
-      'VALUES (?, ?, ?, ?, ?, ?)',
-      [
-        conversation,
-        id,
-        record,
-        written?.microsecondsSinceEpoch,
-        boot,
-        uptime?.inMicroseconds,
-      ],
-    );
-    return _box.lastInsertRowId;
-  });
+  }) => _serial(
+    () async => _guard(() {
+      _box.execute(
+        'INSERT INTO item (conversation, id, record, written, boot, uptime) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          conversation,
+          id,
+          record,
+          written?.microsecondsSinceEpoch,
+          boot,
+          uptime?.inMicroseconds,
+        ],
+      );
+      return _box.lastInsertRowId;
+    }),
+  );
 
   static DateTime? _at(Object? us) => us == null
       ? null
       : DateTime.fromMicrosecondsSinceEpoch(us as int, isUtc: true);
 
-  @override
-  List<Queued> outbox() => _guard(
-    () => [
-      for (final r in _box.select('SELECT * FROM item ORDER BY row'))
-        Queued(
-          row: r['row'] as int,
-          conversation: Uint8List.fromList(r['conversation'] as List<int>),
-          id: Uint8List.fromList(r['id'] as List<int>),
-          record: Uint8List.fromList(r['record'] as List<int>),
-          written: _at(r['written']),
-          boot: r['boot'] as int?,
-          uptime: r['uptime'] == null
-              ? null
-              : Duration(microseconds: r['uptime'] as int),
-          due: _at(r['due']),
-          time: _at(r['time']),
-        ),
-    ],
-  );
+  List<Queued> _items(Database box, {String where = ''}) => [
+    for (final r in box.select('SELECT * FROM item $where ORDER BY row'))
+      Queued(
+        row: r['row'] as int,
+        conversation: Uint8List.fromList(r['conversation'] as List<int>),
+        id: Uint8List.fromList(r['id'] as List<int>),
+        record: Uint8List.fromList(r['record'] as List<int>),
+        written: _at(r['written']),
+        boot: r['boot'] as int?,
+        uptime: r['uptime'] == null
+            ? null
+            : Duration(microseconds: r['uptime'] as int),
+        due: _at(r['due']),
+        time: _at(r['time']),
+      ),
+  ];
 
   @override
-  void dateQueued(int row, DateTime written) => _guard(
-    () => _box.execute(
-      'UPDATE item SET written = ?, boot = NULL, uptime = NULL WHERE row = ?',
-      [written.microsecondsSinceEpoch, row],
+  List<Queued> outbox() => _guard(() => _items(_box));
+
+  @override
+  Future<void> dateQueued(int row, DateTime written) => _serial(
+    () async => _guard(
+      () => _box.execute(
+        'UPDATE item SET written = ?, boot = NULL, uptime = NULL '
+        'WHERE row = ?',
+        [written.microsecondsSinceEpoch, row],
+      ),
     ),
   );
 
   @override
-  void sentQueued(int row, DateTime time, DateTime due) => _guard(
-    () => _box.execute(
-      'UPDATE item SET time = ?, due = ? WHERE row = ? AND due IS NULL',
-      [time.microsecondsSinceEpoch, due.microsecondsSinceEpoch, row],
+  Future<void> sentQueued(int row, DateTime time, DateTime due) => _serial(
+    () async => _guard(
+      () => _box.execute(
+        'UPDATE item SET time = ?, due = ? WHERE row = ? AND due IS NULL',
+        [time.microsecondsSinceEpoch, due.microsecondsSinceEpoch, row],
+      ),
     ),
   );
 
-  @override
-  Future<void> finishSend(int row) async {
-    final q = outbox().where((q) => q.row == row).firstOrNull;
-    if (q == null) {
-      return;
-    }
+  /// Moves outbox row [q], which the server took, into history.
+  Future<void> _move(Queued q) async {
     final due = q.due;
     final time = q.time;
     if (due == null || time == null) {
-      throw KeysError('history: outbox row $row was not taken');
+      throw KeysError('history: outbox row ${q.row} was not taken');
     }
-    await keep(
+    await _keepNow(
       conversation: q.conversation,
       id: q.id,
       time: time,
       due: due,
       record: q.record,
     );
-    dropQueued(row);
+    _guard(() => _box.execute('DELETE FROM item WHERE row = ?', [q.row]));
   }
 
   @override
-  void dropQueued(int row) =>
-      _guard(() => _box.execute('DELETE FROM item WHERE row = ?', [row]));
+  Future<void> finishSend(int row) => _serial(() async {
+    final q = _guard(
+      () => _items(_box, where: 'WHERE row = $row'),
+    ).firstOrNull;
+    if (q != null) {
+      await _move(q);
+    }
+  });
+
+  @override
+  Future<void> dropQueued(int row) => _serial(
+    () async => _guard(
+      () => _box.execute('DELETE FROM item WHERE row = ?', [row]),
+    ),
+  );
 
   @override
   Uint8List? state(String key) => _guard(() {
+    _checkOpen();
     final r = _main.select('SELECT value FROM state WHERE key = ?', [
       key,
     ]).firstOrNull;
@@ -551,18 +646,28 @@ class _History implements History {
 
   @override
   void setState(String key, Uint8List? value) => _guard(() {
+    _checkOpen();
     if (value == null) {
       _main.execute('DELETE FROM state WHERE key = ?', [key]);
     } else {
-      _main.execute(
-        'INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)',
-        [key, value],
-      );
+      _main.execute('INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)', [
+        key,
+        value,
+      ]);
     }
   });
 
   @override
-  Future<void> purge(DateTime now) async {
+  Future<void> purge(DateTime now) => _serial(() async {
+    _checkOpen();
+    // A rotation an earlier purge or open could not finish goes first.
+    await _finishPending();
+    // Outbox rows the server took become history before anything is
+    // carried into a new outbox (fresh review of part 1: a taken row was
+    // resealed into the new outbox past its due hour).
+    for (final q in _items(_box, where: 'WHERE due IS NOT NULL')) {
+      await _move(q);
+    }
     final ended = [
       for (final h in hours)
         if (!hourEnd(h).isAfter(now)) h,
@@ -584,16 +689,17 @@ class _History implements History {
         [sealed, next],
       ),
     );
+    final gone = [for (final h in ended) _keys[h]!];
+    _keys = remaining;
+    _pending = next;
     for (final h in ended) {
       _open.remove(h)?.close();
-      _zero(_keys[h]!);
       _deleteFile(_hourPath(h));
     }
-    _keys = remaining;
+    gone.forEach(_zero);
     _stopAt('step1');
-    await _finishRotation(next);
-    await _deleteOldWraps();
-  }
+    await _finishPending();
+  });
 
   void _deleteFile(String path) {
     for (final p in [path, '$path-journal', '$path-wal', '$path-shm']) {
@@ -604,22 +710,33 @@ class _History implements History {
     }
   }
 
+  /// Steps 2 to 4 of a recorded rotation, if one is pending; then step 4
+  /// alone, from the vault's own list.
+  Future<void> _finishPending() async {
+    final next = _pending;
+    if (next != null) {
+      await _rotateTo(next);
+    }
+    await _deleteOtherWraps();
+  }
+
   /// Steps 2 and 3 of the rotation (F01-STEP3-PLAN.md): make wrapping key
-  /// [next], move the outbox under a fresh key, and seal every key under
-  /// [next].
-  Future<void> _finishRotation(int next) async {
+  /// [next], move the unsent outbox rows under a fresh key, and seal every
+  /// key under [next].
+  Future<void> _rotateTo(int next) async {
     // Step 2.
     await _vault.make(wrapName(_account, next));
     _stopAt('step2');
-    // Step 3: a fresh outbox key and file, holding the same rows.
-    final oldBox = _outbox ?? _openOutbox(_wrap, _outboxKey);
-    _outbox = null;
+    // Step 3: a fresh outbox key and file, holding the unsent rows. The old
+    // outbox stays in use until the new one is recorded.
+    final oldBox = _box;
     _deleteFile(_outboxPath(next));
     final newKey = _faults.contains('keep-outbox-key')
         ? Uint8List.fromList(_outboxKey)
         : _randomKey();
-    final newBox = _openOutbox(next, newKey);
+    Database? newBox;
     try {
+      newBox = _openOutbox(next, newKey);
       final rows = oldBox.select('SELECT * FROM item ORDER BY row');
       newBox.execute('BEGIN');
       for (final r in rows) {
@@ -651,8 +768,9 @@ class _History implements History {
         ),
       );
     } on Object {
-      newBox.close();
-      _outbox = oldBox;
+      newBox?.close();
+      _deleteFile(_outboxPath(next));
+      _zero(newKey);
       rethrow;
     }
     oldBox.close();
@@ -661,20 +779,23 @@ class _History implements History {
     _outboxKey = newKey;
     _outbox = newBox;
     _wrap = next;
+    _pending = null;
     _deleteFile(_outboxPath(oldWrap));
     _stopAt('step3');
   }
 
-  /// Step 4: every wrapping key below the current one goes, from the
-  /// vault's own list, so one a crash or an error left behind goes too.
-  Future<void> _deleteOldWraps() async {
+  /// Step 4: every wrapping key of this account but the current one goes,
+  /// from the vault's own list: one a crash or an error left behind, and
+  /// one above the current number (from a store since wiped), which would
+  /// otherwise be taken up again when the count reaches it.
+  Future<void> _deleteOtherWraps() async {
     if (_faults.contains('skip-step4')) {
       return;
     }
-    final prefix = wrapPrefix(_account);
-    for (final name in await _vault.names(prefix)) {
-      final n = int.tryParse(name.substring(prefix.length));
-      if (n != null && n < _wrap) {
+    // While a rotation is pending, the key it makes is not yet in use but
+    // will be: kept.
+    for (final (name, n) in await _ownWraps()) {
+      if (n != _wrap && n != _pending) {
         await _vault.delete(name);
       }
     }
@@ -702,6 +823,8 @@ class _History implements History {
       return;
     }
     _closed = true;
+    // Let a change already running finish its write.
+    await _tail;
     for (final db in _open.values) {
       db.close();
     }
