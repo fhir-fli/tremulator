@@ -50,7 +50,8 @@ w('Task-cosign-cancelled', t)
 # 14: review of a decline
 t = {'resourceType': 'Task', 'id': 'rev1', 'status': 'in-progress', 'intent': 'order',
   'code': cc(OURS, 'review-decline', 'Review declined photo co-sign'),
-  'partOf': [{'reference': 'Task/cs-decl'}], 'focus': {'reference': 'Media/p1'},
+  'focus': {'reference': 'Media/p1'},
+  'input': [{'type': cc(OURS, 'reviews-decline', 'Declined co-sign under review'), 'valueReference': {'reference': 'Task/cs-decl'}}],
   'for': {'reference': 'Patient/pat1'}, 'authoredOn': '2026-12-26T12:00:00Z',
   'owner': {'reference': 'Practitioner/rev1'}, 'businessStatus': {'text': 'under review'}}
 w('Task-review', t)

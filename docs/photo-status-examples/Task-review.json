@@ -12,14 +12,25 @@
    }
   ]
  },
- "partOf": [
-  {
-   "reference": "Task/cs-decl"
-  }
- ],
  "focus": {
   "reference": "Media/p1"
  },
+ "input": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "reviews-decline",
+      "display": "Declined co-sign under review"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "Task/cs-decl"
+   }
+  }
+ ],
  "for": {
   "reference": "Patient/pat1"
  },

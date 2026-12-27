@@ -132,7 +132,10 @@ Review, around the Media:
     "not co-signed, supervisor unavailable"; never a co-sign.
 13. **Attending reverses a decline:** a new co-sign Provenance (as 9) whose reason says it
     reverses the decline; the declined Task stays in the record.
-14. **Review of a decline:** a Task partOf the co-sign Task; owner the reviewer; businessStatus
+14. **Review of a decline:** a Task, focus the Media, with Task.input (our type "declined
+    co-sign under review") pointing at the declined Task, as in 11. Not partOf: R4B defines
+    it as the "Task that this particular task is part of", and the review starts after the
+    co-sign Task has completed and is not a step of it; owner the reviewer; businessStatus
     "under review", then "closed, appropriate" or "closed, concern upheld". A second approver
     or the privacy officer each sign it with their own Provenance (Task.owner holds one).
     Its findings (lift ruling 10's fields) are Task.output entries; their exact shape is the
@@ -191,9 +194,6 @@ and eight nested permits (the tool adds the PCF fields and version ids).
 ## Open before building
 
 - The shape of the review's findings (lift ruling 10), and deletion after review.
-- Task-review is partOf the co-sign Task after that Task completed. R4B partOf is for
-  subtasks, and its suspend and resume text treats them as children of a running parent.
-  Not settled: whether a review opened after completion fits partOf, or needs
-  Task.input or basedOn instead.
+
 - A note's link to a Media labelled R or V shows no inline image; the note says an image
   exists.
