@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 6 (after five fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 7 (after six fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -122,8 +122,10 @@ design does the most an app can:
   not delete each other's key. (Scarab has one store key per phone, made
   in `createFirstAccount` and reused by `addAccount`, session.dart: anyone
   signed in to any account on a phone holds the storage key for every
-  account's database there. Only the per-account wrapping keys keep the
-  accounts' messages apart.) Scarab's KeyVault
+  account's database there. The vault's locks are phone unlocked, screen
+  lock, or fingerprint or face, none tied to an account (KeyVault.kt), so
+  any code running as Scarab can open any account's wrapping key by name.
+  Accounts are kept apart by Scarab's code, not by encryption.) Scarab's KeyVault
   today reuses one hardware key per gate for every secret (KeyVault.kt
   `ALIAS`, `SIGN_IN_ALIAS`, `BIOMETRIC_ALIAS`); a secret replaced there
   leaves its old copy openable by the same key. A destroyable named key is
@@ -205,22 +207,34 @@ phones, read or unread, and on the server for uncollected messages."
 answer carries an HTTP Date header (shelf_io adds one; fhirant serves
 through it). As fhirant #207 does, a reading counts only if its request
 took 10 seconds or less (`clockReadingRoundTrip`). From each good reading
-the client keeps the server's time and a monotonic stopwatch started at
-that moment, and on disk the offset between the phone's clock and the
-server's.
+the client keeps the server's time and the phone's time since boot at that
+moment, and on disk the offset between the phone's clock and the server's.
+Time since boot must count sleep: Dart's Stopwatch does not (a fresh review
+traced it to CLOCK_MONOTONIC, which "does not count time that the system is
+suspended", man clock_gettime; measured on Linux, 7.8 hours behind the
+boot clock since boot). Android's `SystemClock.elapsedRealtime` counts it
+("milliseconds since boot, including time spent in sleep", SystemClock.java,
+AOSP main). The app hands the client a call that reads it; Scarab's step 4
+wires it.
 
-- Now, for the purge = the last good server time plus the stopwatch since,
-  within one run of the app; after a restart, the phone's clock corrected
-  by the stored offset, until the next good reading.
+- Now, for the purge = the last good server time plus the time since boot
+  that has passed since that reading, while the phone has not restarted;
+  after a phone restart, the phone's clock corrected by the stored offset,
+  until the next good reading.
+- At sign-in the purge runs on that time, and again as soon as the first
+  good reading of the session arrives.
+- A message past due at collection is judged on the Date of that same
+  collect answer, a fresh server reading.
 - A phone more than 1 minute off (#207's rule) shows a clock warning, but
   the purge goes on at the corrected time: a wrong phone clock neither
   stops nor hastens it.
 - The purge time never goes back past the last purge's time (kept on
-  disk). It is always a server-corrected time, so it never sits in the
-  future of the server's clock.
-- Left open, said plainly: a phone whose clock is changed while the app is
-  closed and the server cannot be reached purges by that changed clock
-  until the next good reading.
+  disk), and at each good reading that floor is lowered to the server's
+  time if it is ahead of it.
+- Left open, said plainly: after a phone restart with no server reachable,
+  a phone clock changed while the phone was off is used, corrected only by
+  the old offset. Set ahead, messages are purged early, before they are
+  due, until the next good reading. Set back, purging waits.
 
 - Received: due = the server's stored time plus the limit, with the stored
   time taken as no later than arrival measured on the corrected clock (a
@@ -290,11 +304,12 @@ server's.
 - Erase test, the attacker's view: copy the database file, journal and WAL
   before a purge; purge; then, holding the storage key and every vault key
   that still exists, try to read anything of the purged message from the
-  old copy its text, sender and time, from its row and from its outbox row
-  (the message is written, sent and purged within one rotation, on a fake
-  clock and a short limit, so its outbox key dies in this purge). All must
-  fail. Two runs prove each part can fail: with step 4 turned off the row
-  reads; with the outbox key not renewed in step 3 the outbox row reads.
+  old copy its text, sender and time. Two copies: one taken while the
+  message is still in the outbox, one taken just before the purge, after it
+  was sent (fake clock, short limit, all within one rotation). From both,
+  nothing may be read. Two runs prove each part can fail: with step 4
+  turned off the row reads from the second copy; with the outbox key not
+  renewed in step 3 the outbox row reads from the first.
 - Rotation tests: kill after each of steps 1 to 4, and twice in a row;
   make the vault refuse step 2 and step 4; reopen or purge again. Every
   message not yet due still reads, no wrapping key below current is left in
@@ -309,7 +324,9 @@ server's.
   a message past due at collection is dropped unseen and unticked; a sent
   message gets the server's time; phone clock 3 days fast with the server
   reachable, then offline for a day (warning raised, purge on server time
-  throughout); phone clock set back (no message comes back, purging goes
+  throughout); the app left running while the phone sleeps 8 hours with no
+  server, the time-since-boot call standing in for the real one (messages
+  due overnight purged at wake; seen failing with a stopwatch); phone clock set back (no message comes back, purging goes
   on); a reading that took over 10 seconds is ignored; an outbox message
   older than the limit is not destroyed and is not resent by itself.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
