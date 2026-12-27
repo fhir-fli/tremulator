@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 14 (after thirteen fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 15 (after fourteen fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -171,11 +171,11 @@ What is left, said plainly:
   (Scarab locks in the background; `unlockedPhone` keys are refused while
   the phone is locked on Android 15 and up, KeyVault.kt). The purge runs at
   sign-in, before anything is shown, and on a timer while the app is open
-  (after a phone restart, see "Purge time" below: due messages are hidden,
-  and deleted once the server has been heard from).
-  A message that falls due while the phone is in a pocket goes at the next
-  sign-in; until then it is under the PIN and hardware key, as all stored
-  history is (threat model A3).
+  (after a phone restart, see "Confirmed and unconfirmed time" below: due
+  messages are hidden, and deleted after the first server answer). A
+  message that falls due while the phone is in a pocket goes at the next
+  sign-in; until then it is under the PIN and the hardware key, which the
+  vault refuses while the phone is locked.
 - The openmls database is SQLCipher with journal_mode DELETE
   (openmls_dart encrypted_db.rs). Its leftover journal is encrypted under
   the storage key, which outlives the purge. Closing it needs a change in
@@ -209,55 +209,57 @@ phones, read or unread, and on the server for uncollected messages."
 
 **Purge time follows the server's clock, not the phone's.** Every server
 answer carries an HTTP Date header (shelf_io adds one; fhirant serves
-through it). As fhirant #207 does, a reading counts as good only if its
-request took 10 seconds or less (`clockReadingRoundTrip`); only good
-readings raise or clear the clock warning. A slower answer still bounds
-the server's time: it was between the Date and the Date plus the round
-trip plus one second (the Date is cut to whole seconds). If the purge time
-falls outside that window, the slow answer is used as a reading too (the
-Date plus half the round trip). Round trips are timed on the time since
-boot, which counts sleep; an answer that took over 10 minutes (a request
-that spanned sleep) is not used at all. A slow reading is off by at most
-half its round trip, under 5 minutes, which does not matter at hour keys;
-mailbox.dart's own timeouts keep a normal call under about 2 minutes. A
-phone whose answers are all slow is therefore still corrected. From each
-reading
-the client keeps on disk the server's time, the phone's time since boot at
-that moment, the phone's boot count (Android `Settings.Global.BOOT_COUNT`,
-"Boot count since the device starts running API level 24", Settings.java,
-AOSP main), and the offset between the phone's clock and the server's. The
-boot count, not the time since boot, tells a restarted phone: time since
-boot can be larger after a restart than it was at the reading.
-Time since boot must count sleep: Dart's Stopwatch does not (a fresh review
-traced it to CLOCK_MONOTONIC, which "does not count time that the system is
-suspended", man clock_gettime; measured on Linux, 7.8 hours behind the
-boot clock since boot). Android's `SystemClock.elapsedRealtime` counts it
-("milliseconds since boot, including time spent in sleep", SystemClock.java,
-AOSP main). The app hands the client a call that reads it; Scarab's step 4
-wires it, and a call that reads the boot count. If the boot count cannot be
-read, the phone is taken as restarted (the offset path); reading it on the
-Pixel is part of step 4's device check.
+through it). The server's time at the answer lies between the Date and the
+Date plus the round trip plus one second (the Date is cut to whole
+seconds).
 
-- Now, for the purge = the last good server time plus the time since boot
-  that has passed since that reading, while the boot count is unchanged,
-  whether or not the app restarted in between; after a phone restart, the
-  phone's clock corrected by the stored offset, until the next good
-  reading.
-- A purge runs whenever the earliest hour still kept has ended on the
-  purge time: checked at sign-in, at every reading, and on the timer. At
-  most one purge per hour that holds anything, so at most 24 a day.
-- After a phone restart, until the first reading of the new boot, nothing
-  is deleted. The phone's clock may have been changed while it was off,
-  and deleting on it could destroy messages before they are due. Messages
-  that look due on the offset clock are hidden instead, and deleted by the
-  first purge after a reading.
+- A reading is any server answer whose round trip, timed on the time since
+  boot (which counts sleep), is 10 minutes or less. Longer, the request
+  probably spanned sleep, and the answer is not used. Each reading sets
+  the server time to the Date plus half the round trip: off by under 5
+  minutes, which does not matter at hour keys. mailbox.dart's own timeouts
+  keep a normal call under about 2 minutes.
+- Readings whose round trip is 10 seconds or less also decide the clock
+  warning, by fhirant #207's rule (`clockReadingRoundTrip`, 10 s; off means
+  more than 1 minute). Slower readings never raise or clear it.
+- Each reading is kept on disk: the server time, the phone's time since
+  boot at that moment, the phone's boot count (Android
+  `Settings.Global.BOOT_COUNT`, "Boot count since the device starts running
+  API level 24", Settings.java, AOSP main), and the offset between the
+  phone's clock and the server's. The boot count, not the time since boot,
+  tells a restarted phone: time since boot can be larger after a restart
+  than it was at the reading.
+- Time since boot must count sleep. Dart's Stopwatch does not (a fresh
+  review traced it to CLOCK_MONOTONIC, which "does not count time that the
+  system is suspended", man clock_gettime; measured on Linux, 7.8 hours
+  behind the boot clock since boot). Android's
+  `SystemClock.elapsedRealtime` counts it ("milliseconds since boot,
+  including time spent in sleep", SystemClock.java, AOSP main). The app
+  hands the client a call that reads it and one that reads the boot count;
+  Scarab's step 4 wires both and reads the boot count on the Pixel.
+
+**Confirmed and unconfirmed time.**
+
+- Confirmed: a reading exists from this boot (same boot count). Purge time
+  = that reading's server time plus the time since boot that has passed
+  since it, whether or not the app restarted in between. If the boot count
+  cannot be read, a reading taken in this run of the app confirms the time
+  for this run only.
+- Unconfirmed: after a phone restart (boot count changed or unreadable)
+  and before the first reading. The phone's clock may have been changed
+  while it was off. The time used is the phone's clock corrected by the
+  stored offset, and only to hide: messages that look due on it are not
+  shown. Nothing is deleted on unconfirmed time; deleting on a changed
+  clock could destroy messages before they are due. The first reading of
+  any speed ends it.
+- A purge runs, on confirmed time only, whenever the earliest hour still
+  kept has ended: checked at sign-in, at every reading, and on the timer.
+  At most one purge per hour that holds anything, so at most 24 a day.
 - A collected message's due time and its past-due check use the Date of
-  that same collect answer, whatever its round trip: an error of a minute
-  or two does not matter at hour keys. The 10-second rule decides only
-  whether the answer also updates the stored clock.
-- A phone more than 1 minute off (#207's rule) shows a clock warning, but
-  the purge goes on at the corrected time: a wrong phone clock neither
-  stops nor hastens it.
+  that same collect answer.
+- A phone more than 1 minute off shows a clock warning, but the purge goes
+  on at the confirmed time: a wrong phone clock neither stops nor hastens
+  it.
 - No floor under the purge time. An earlier revision kept one ("never
   earlier than the last purge"); a review worked through it and found it
   changes nothing a person can see: a message already purged cannot come
@@ -265,11 +267,11 @@ Pixel is part of step 4's device check.
   purge time still for as long as the clock is behind, the same delay as
   without it.
 - Left open, said plainly: a phone restarted and then kept away from the
-  server keeps due messages on disk, hidden, under the PIN and hardware
-  key, until it reaches the server. Chosen over deleting on an unchecked
-  clock, which could destroy messages a clinician still needs. A clock set
-  back while the phone was off shows messages past due until the first
-  reading (it cannot be told from a correct clock offline).
+  server keeps due messages on disk, hidden, until it reaches the server.
+  Chosen over deleting on an unchecked clock, which could destroy messages
+  a clinician still needs. A clock set back while the phone was off shows
+  messages past due until the first reading (offline, it cannot be told
+  from a correct clock).
 
 - Received: due = the server's stored time plus the limit, with the stored
   time taken as no later than the collect answer's Date (a stored time in
@@ -363,15 +365,16 @@ Pixel is part of step 4's device check.
 - Due-time tests. A clock test can only fail if the clocks differ or
   something restarts between the reading and the check; without that every
   path gives the same time. Each test below says what differs and which
-  wrong build it is seen failing on. A test hook reports the purge time the
-  client used.
+  wrong build it is seen failing on. A test hook reports the time the
+  client used and whether it was confirmed. "Shown" means visible, not
+  hidden; "kept" means the row exists.
   - Received, stored 3 days before collection: due 7 days after arrival.
     Fails a build that counts from arrival.
-  - Stored time 2 days in the future: due is arrival plus the limit. Fails
-    a build that uses the stored time (2 days late). Missing stored time
-    (`meta.lastUpdated` can be null, mailbox.dart): the answer's Date is
-    used and the message is shown. Fails a build that treats it as past
-    due.
+  - Stored time 2 days in the future: due is the answer's Date plus the
+    limit. Fails a build that uses the stored time (2 days late). Missing
+    stored time (`meta.lastUpdated` can be null, mailbox.dart): the
+    answer's Date is used and the message is shown. Fails a build that
+    treats it as past due.
   - Past due: a message stored 11 days before collection is processed (its
     key used up), not shown, not ticked delivered, and its `_taken` entry
     written before the acknowledge. Fails a build with no past-due rule.
@@ -380,70 +383,66 @@ Pixel is part of step 4's device check.
   - Sent, the server's answer has no stored time, phone clock 2 hours
     ahead: due is the answer's Date plus the limit. Fails a build that
     falls back to the phone clock.
-  - Judged on the answer's Date, clock moved ahead: a reading is taken,
-    then the phone clock is moved 15 days ahead and the phone restarted, no
-    reading yet this boot; a collect answer that takes 15 seconds (not a
-    good reading) brings a message stored a day ago, and it is shown.
-    Fails a build that judges on the purge time as it stood before this
-    answer (15 days fast, it drops the message), including one that takes
-    clock corrections from fast answers only.
-  - Judged on the answer's Date, clock set back and a slow answer: a
-    reading is taken, the phone clock set back 15 days and the phone
-    restarted; a collect answer that takes 15 seconds brings a message
-    stored a day ago: due is that stored time plus the limit (9 days
-    left). Fails a build that clamps on the corrected clock (it takes the
+  - Clock moved ahead, phone restarted: the phone clock is moved 15 days
+    ahead and the phone restarted; the first collect answer (15 seconds)
+    brings a message stored a day ago, and it is shown. Fails a build that
+    judges on the offset clock (15 days fast, it drops the message).
+  - Clock set back, phone restarted: the phone clock is set back 15 days
+    and the phone restarted; the first collect answer (15 seconds) brings a
+    message stored a day ago: due is that stored time plus the limit, 9
+    days left. Fails a build that clamps on the offset clock (it takes the
     stored time as 14 days in the future and gets a due time already
     past).
-  - Phone clock 3 days fast at the reading, then set right while offline
-    for a day: purge time stays on server time throughout; warning raised
-    while it was off. Fails a build on the raw phone clock (3 days early)
-    and one always on the offset (3 days late after the fix).
+  - Phone clock 3 days fast at a reading, then set right while offline
+    for a day: purge time stays on server time throughout; the warning was
+    raised while it was off. Fails a build on the raw phone clock (3 days
+    early) and one always on the offset (3 days late after the fix).
   - App left running while the phone sleeps 8 hours with no server, the
     time-since-boot call standing in for the real one: messages due
-    overnight purged at wake. Fails a stopwatch build.
+    overnight deleted at wake. Fails a stopwatch build.
   - Reading, then phone clock set back 2 days, then the app restarted with
-    the phone not restarted: server time plus time since boot used. Fails
-    a build keeping the pair in memory only, and one using the offset
-    after an app restart.
-  - Reading at 30 minutes up, no server for 5 days, phone restarted, check
-    at 2 hours up: the offset path is used, and nothing is deleted until a
-    reading (due messages hidden). Fails a build detecting a restart by
-    time since boot going down (it deletes on server time plus 1.5 hours,
-    about 5 days slow, and shows messages past due).
-  - Reading, then phone clock set back 2 days, then the boot count made
-    unreadable: treated as a restart; hiding uses the phone clock corrected
-    by the stored offset, and nothing is deleted until a reading. Fails a
-    build that treats an unreadable count as no restart (it deletes on
-    server time plus time since boot).
-  - A good reading purges at once: sign in, a good reading, the timer
-    stopped; a kept message's hour ends; a second good reading arrives and
-    the message is gone. Fails a build that purges only on the timer, at
-    sign-in, or at the first reading of a session.
-  - No extra purges: hour 10 holds a message and hour 11 holds one due at
-    11:30; a good reading at 11:05 purges hour 10; a second good reading at
-    11:40 makes no second rotation (the vault sees one key made) and the
-    11:30 message still reads. Fails a build that takes the start of an
-    hour as the trigger (it rotates at 11:40 and deletes hour 11 early).
-  - A good reading, then the phone clock moved 1 hour ahead (no restart,
-    so the purge time stays right), then an answer that takes 15 seconds:
-    no warning raised, offset on disk unchanged. Fails a build that treats
-    slow answers as good readings (it raises the warning and stores a new
-    offset).
-  - An answer that took 11 minutes, purge time 2 hours off: not used.
-    Fails a build with no upper limit.
-  - All answers slow: phone restarted 15 days fast, every answer takes 15
-    seconds; the first collect answer brings a message stored a day ago;
-    it is shown, and still kept at the next timer check, with at most one
-    rotation for an hour that ended. Then the app restarts with the phone
-    not restarted, and the message is still kept. Fails a build that
-    ignores slow answers (it deletes the message at the timer check) and
-    one that keeps a slow correction in memory only (it deletes it after
-    the app restart).
-  - Phone restart with the clock moved 15 days ahead, no server: sign-in
+    the phone not restarted, no server: confirmed time used, and a message
+    due during those 2 days is deleted. Fails a build keeping the reading
+    in memory only, and one using the offset after an app restart.
+  - Reading at 30 minutes up with a message due an hour later, no server
+    for 5 days, phone restarted, check at 2 hours up: unconfirmed; the
+    message is hidden and kept. Fails a build detecting a restart by time
+    since boot going down (it takes the time as confirmed, at server time
+    plus 1.5 hours, and deletes the message).
+  - Boot count unreadable: a reading, a message falls due, and it is
+    deleted in that run; then the app restarts, another message falls due
+    by the offset clock, and it is hidden and kept until a reading. Fails
+    a build that treats an unreadable count as no restart (it deletes the
+    second message without a reading).
+  - Phone restarted with the clock moved 15 days ahead, no server: sign-in
     deletes nothing, and messages due in the next 15 days by the offset
-    clock are hidden; the server is then reached, a reading arrives, and
-    the messages not really due show again. Fails a build that deletes on
-    the offset clock.
+    clock are hidden. The server is then reached by a 15-second answer:
+    messages not really due are shown again, and one really due by server
+    time is deleted at the purge that follows (the vault sees a rotation).
+    Fails a build that deletes on the offset clock, one that never
+    deletes after a restart, and one that ends unconfirmed time only on a
+    reading of 10 seconds or less.
+  - All answers slow, phone restarted with its clock right, every answer
+    15 seconds: the first answer confirms the time; a message really due
+    is deleted at the next purge; a message not due is shown at the timer
+    check and again after the app restarts. Fails a build that confirms
+    only on fast readings (nothing deleted), one that ignores slow answers
+    (same), and one that keeps the reading in memory only (the message is
+    hidden after the app restart).
+  - A reading purges at once: sign in, a reading, the timer stopped; a
+    kept message's hour ends; a second reading arrives and the message is
+    gone. Fails a build that purges only on the timer, at sign-in, or at
+    the first reading of a session.
+  - No extra purges: hour 10 holds a message and hour 11 holds one due at
+    11:30; a reading at 11:05 purges hour 10; a second reading at 11:40
+    makes no second rotation (the vault sees one key made) and the 11:30
+    message still reads. Fails a build that takes the start of an hour as
+    the trigger (it rotates at 11:40 and deletes hour 11 early).
+  - Warning from fast readings only: phone clock 1 hour off, answers of 15
+    seconds raise no warning; a 2-second answer then raises it. Fails a
+    build that lets slow answers raise or clear the warning.
+  - An answer that took 11 minutes, purge time 2 hours off: not used, the
+    purge time is unchanged. Fails a build with no upper limit.
   - Outbox, measuring: two messages are written with the phone clock
     right, one 5 days and one 11 days ago by server time; then the phone
     clock is moved 12 days ahead. The first is still resent; the second is
