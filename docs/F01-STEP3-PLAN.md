@@ -340,13 +340,16 @@ Pixel is part of step 4's device check.
   client used.
   - Received, stored 3 days before collection: due 7 days after arrival.
     Fails a build that counts from arrival.
-  - Stored time in the future: arrival used. Missing: arrival used.
+  - Stored time 2 days in the future: due is arrival plus the limit. Fails
+    a build that uses the stored time (2 days late). Missing stored time:
+    arrival used.
   - Sent, phone clock 2 hours ahead of the server: due is the server's
     stored time plus the limit. Fails a build that uses the phone's time.
   - Past due at collection, judged on that answer's Date: phone restarted,
     phone clock 15 days fast, no reading yet this boot; a message stored a
     day ago is collected and shown. Fails a build that judges on the
-    stored corrected clock (it drops the message).
+    corrected clock as it stood before this answer's Date was read (it
+    drops the message).
   - Phone clock 3 days fast at the reading, then set right while offline
     for a day: purge time stays on server time throughout; warning raised
     while it was off. Fails a build on the raw phone clock (3 days early)
