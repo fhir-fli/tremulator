@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 10 (after nine fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 11 (after ten fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -110,8 +110,8 @@ design does the most an app can:
   limit.
 - Messages not yet sent sit in the outbox under an outbox key, not an hour
   key: a purge does not touch them. They get their due hour when the server
-  takes them (below). An unsent message older than the limit is no longer
-  resent by itself; it shows as not sent, and sending it again makes a new
+  takes them (below). An unsent message older than the limit, measured on
+  the purge time below, is no longer resent by itself; it shows as not sent, and sending it again makes a new
   message with a new id. Every automatic resend then falls inside the
   window its repeat entry covers.
 - Hour keys and the outbox key are sealed by a wrapping key that is a
@@ -228,10 +228,12 @@ Pixel is part of step 4's device check.
   whether or not the app restarted in between; after a phone restart, the
   phone's clock corrected by the stored offset, until the next good
   reading.
-- At sign-in the purge runs on that time, and again as soon as the first
-  good reading of the session arrives.
-- A message past due at collection is judged on the Date of that same
-  collect answer, a fresh server reading.
+- A purge runs whenever the purge time passes the earliest due hour still
+  kept: checked at sign-in, at every good reading, and on the timer.
+- A collected message's due time and its past-due check use the Date of
+  that same collect answer, whatever its round trip: an error of a minute
+  or two does not matter at hour keys. The 10-second rule decides only
+  whether the answer also updates the stored clock.
 - A phone more than 1 minute off (#207's rule) shows a clock warning, but
   the purge goes on at the corrected time: a wrong phone clock neither
   stops nor hastens it.
@@ -247,8 +249,8 @@ Pixel is part of step 4's device check.
   due, until the next good reading. Set back, purging waits.
 
 - Received: due = the server's stored time plus the limit, with the stored
-  time taken as no later than arrival measured on the corrected clock (a
-  stored time in the future is a clock fault; arrival is used). A message
+  time taken as no later than the collect answer's Date (a stored time in
+  the future is a clock fault; that Date is used). A message
   already past due when collected (a phone off
   longer than the limit) is processed, using up its key, and dropped
   without being shown or ticked delivered, as SPEC.md says: deleted 10 days
@@ -341,15 +343,27 @@ Pixel is part of step 4's device check.
   - Received, stored 3 days before collection: due 7 days after arrival.
     Fails a build that counts from arrival.
   - Stored time 2 days in the future: due is arrival plus the limit. Fails
-    a build that uses the stored time (2 days late). Missing stored time:
-    arrival used.
+    a build that uses the stored time (2 days late). Missing stored time
+    (`meta.lastUpdated` can be null, mailbox.dart): the answer's Date is
+    used and the message is shown. Fails a build that treats it as past
+    due.
+  - Past due: a message stored 11 days before collection is processed (its
+    key used up), not shown, not ticked delivered, and its `_taken` entry
+    written before the acknowledge. Fails a build with no past-due rule.
   - Sent, phone clock 2 hours ahead of the server: due is the server's
     stored time plus the limit. Fails a build that uses the phone's time.
-  - Past due at collection, judged on that answer's Date: phone restarted,
-    phone clock 15 days fast, no reading yet this boot; a message stored a
-    day ago is collected and shown. Fails a build that judges on the
-    corrected clock as it stood before this answer's Date was read (it
-    drops the message).
+  - Judged on the answer's Date, clock moved ahead: a reading is taken,
+    then the phone clock is moved 15 days ahead and the phone restarted, no
+    reading yet this boot; a message stored a day ago is collected and
+    shown. Fails a build that judges on the corrected clock (15 days fast,
+    it drops the message).
+  - Judged on the answer's Date, clock set back and a slow answer: a
+    reading is taken, the phone clock set back 15 days and the phone
+    restarted; a collect answer that takes 15 seconds brings a message
+    stored a day ago: due is that stored time plus the limit (9 days
+    left). Fails a build that clamps on the corrected clock (it takes the
+    stored time as 14 days in the future and gets a due time already
+    past).
   - Phone clock 3 days fast at the reading, then set right while offline
     for a day: purge time stays on server time throughout; warning raised
     while it was off. Fails a build on the raw phone clock (3 days early)
@@ -367,13 +381,14 @@ Pixel is part of step 4's device check.
   - Reading, then phone clock set back 2 days, then the boot count made
     unreadable: the purge time is the phone clock corrected by the stored
     offset. Fails a build that treats an unreadable count as no restart.
-  - A good reading purges at once: a message falls due, the timer is
-    stopped, a reading arrives, the message is gone. Fails a build that
-    purges only on the timer.
+  - A good reading purges at once: a message kept from an earlier session
+    falls due, the timer is stopped, a good reading arrives, the message is
+    gone. Fails a build that purges only on the timer or at sign-in.
   - A reading that took over 10 seconds, phone clock 1 hour off: no
     warning, offset unchanged. Fails a build that keeps slow readings.
-  - An outbox message older than the limit is not destroyed and is not
-    resent by itself.
+  - Outbox, phone clock 12 days fast: a message written 5 days ago by
+    server time is still resent; one written 11 days ago is not resent and
+    is not destroyed. Fails a build measuring age on the phone clock.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
