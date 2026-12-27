@@ -1,6 +1,9 @@
 {
  "resourceType": "Task",
  "id": "rev1",
+ "meta": {
+  "versionId": "2"
+ },
  "status": "in-progress",
  "intent": "order",
  "code": {
@@ -36,25 +39,9 @@
  },
  "authoredOn": "2026-12-26T12:00:00Z",
  "owner": {
-  "reference": "Practitioner/rev1"
+  "reference": "PractitionerRole/rev1-role"
  },
  "businessStatus": {
   "text": "under review"
- },
- "output": [
-  {
-   "type": {
-    "coding": [
-     {
-      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
-      "code": "review-findings",
-      "display": "Review findings"
-     }
-    ]
-   },
-   "valueReference": {
-    "reference": "QuestionnaireResponse/rev1-findings"
-   }
-  }
- ]
+ }
 }

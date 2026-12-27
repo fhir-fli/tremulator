@@ -8,7 +8,9 @@ import json, sys, copy
 out = sys.argv[1]
 OURS = 'https://tremulator.fhirfli.dev/CodeSystem/photo-review'
 AR = 'http://terminology.hl7.org/CodeSystem/v3-ActReason'
+WRITTEN = {}
 def w(name, r):
+    WRITTEN[name] = r
     with open(f'{out}/{name}.json', 'w') as f:
         json.dump(r, f, indent=1); f.write('\n')
     print(name, flush=True)
@@ -53,9 +55,14 @@ t = {'resourceType': 'Task', 'id': 'rev1', 'status': 'in-progress', 'intent': 'o
   'focus': {'reference': 'Media/p1'},
   'input': [{'type': cc(OURS, 'reviews-decline', 'Declined co-sign under review'), 'valueReference': {'reference': 'Task/cs-decl'}}],
   'for': {'reference': 'Patient/pat1'}, 'authoredOn': '2026-12-26T12:00:00Z',
-  'owner': {'reference': 'Practitioner/rev1'}, 'businessStatus': {'text': 'under review'},
-  'output': [{'type': cc(OURS, 'review-findings', 'Review findings'), 'valueReference': {'reference': 'QuestionnaireResponse/rev1-findings'}}]}
+  'owner': {'reference': 'PractitionerRole/rev1-role'}, 'businessStatus': {'text': 'under review'}}
+t = {'resourceType': 'Task', 'id': 'rev1', 'meta': {'versionId': '2'}, **{k: v for k, v in t.items() if k not in ('resourceType', 'id')}}
 w('Task-review', t)
+# version 3: closed; the decision's status after; output the findings (16).
+t3 = copy.deepcopy(t); t3['meta'] = {'versionId': '3'}; t3['status'] = 'completed'
+t3['businessStatus'] = {'text': 'closed, appropriate'}
+t3['output'] = [{'type': cc(OURS, 'review-findings', 'Review findings'), 'valueReference': {'reference': 'QuestionnaireResponse/rev1-findings'}}]
+w('Task-review-closed', t3)
 # PCF 1.1.0 profiles make performer, organization, source[x] and policy.uri required (1..1);
 # its examples carry no policyRule.
 POLICY = 'https://tremulator.fhirfli.dev/policy/clinical-photos'
@@ -151,7 +158,6 @@ groups = [
  ('decision', 'Decision (status before and after: the review Task versions this signature covers)', [
    item('decision.grounds', 'Grounds', 'text', **R), item('decision.policy', 'Policy version', 'string', **R),
    item('decision.country', 'Country rule applied', 'string', **R),
-   item('decision.order', 'Legal request or court order behind an erasure', 'reference', refs=['DocumentReference']),
    item('decision.use', 'Permitted use unchanged: care and legal only', 'display')]),
  ('followup', 'Follow-up', [item('followup.incident', 'Incident or safeguarding reference', 'string'),
    item('followup.chart', 'Wrong-chart correction', 'text'), item('followup.notices', 'Notices', 'text'),
@@ -187,6 +193,8 @@ qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'meta': {'
      txt('checks.purpose', 'Wound care.'), txt('checks.exposure', 'Leg only; face not shown.'),
      txt('checks.told', 'Not yet: sedated.'), txt('checks.left', 'No; access log shows care team only.')]},
    {'linkId': 'patient', 'item': [txt('patient.retry', 'Sedated; to be told when awake, checked daily.')]},
+   {'linkId': 'second', 'item': [txt('second.trigger', 'Patient could not be told before review.'),
+     txt('second.opinion', 'Agree: care purpose, proportionate.'), ans('second.date', 'valueDate', '2026-12-27')]},
    {'linkId': 'decision', 'item': [txt('decision.grounds', 'Right patient, care purpose, exposure in proportion.'),
      txt('decision.policy', 'Clinical photos policy 1'), txt('decision.country', 'US'), {'linkId': 'decision.use'}]},
    {'linkId': 'followup', 'item': [txt('followup.appeal', 'Patient may appeal to the privacy officer.')]}]}
@@ -203,7 +211,7 @@ def sign(pid, targets, who, sigcodes, ptype, when, reason=None, entity=None, act
     p['signature'] = [{'type': [{'system': 'urn:iso-astm:E1762-95:2013', 'code': c} for c in sigcodes], 'when': when,
                        'who': {'reference': who}, 'sigFormat': 'application/jose', 'data': 'ZXhhbXBsZQ=='}]
     return p
-SIGNED = ['QuestionnaireResponse/rev1-findings/_history/1', 'Task/rev1/_history/3']
+SIGNED = ['QuestionnaireResponse/rev1-findings/_history/1', 'Task/rev1/_history/2', 'Task/rev1/_history/3']
 w('Provenance-review-author', sign('rs1', SIGNED, 'PractitionerRole/rev1-role', ['1.2.840.10065.1.12.1.1'], 'author', '2026-12-27T15:05:00Z'))
 w('Provenance-review-coauthor', sign('rs2', SIGNED, 'PractitionerRole/priv1-role', ['1.2.840.10065.1.12.1.2'], 'attester', '2026-12-27T16:00:00Z'))
 # A correction: version 2, status amended, a changed answer, signed as addendum; the
@@ -213,7 +221,9 @@ qr2['authored'] = '2026-12-28T08:00:00Z'
 for g in qr2['item']:
     if g['linkId'] == 'checks':
         for x in g['item']:
-            if x['linkId'] == 'checks.told': x['answer'] = [{'valueString': 'Told 2026-12-28 by the reviewer, in Spanish; no objection.'}]
+            if x['linkId'] == 'checks.told': x['answer'] = [{'valueString': 'Yes, 2026-12-28.'}]
+    if g['linkId'] == 'patient':
+        g['item'] = [txt('patient.told', '2026-12-28, by the reviewer, in Spanish.'), txt('patient.response', 'No objection.')]
 w('QuestionnaireResponse-review-findings-amended', qr2)
 w('Provenance-review-addendum', sign('rs3', ['QuestionnaireResponse/rev1-findings/_history/2'], 'PractitionerRole/rev1-role',
   ['1.2.840.10065.1.12.1.15'], 'author', '2026-12-28T08:05:00Z',
@@ -221,7 +231,12 @@ w('Provenance-review-addendum', sign('rs3', ['QuestionnaireResponse/rev1-finding
 # 18: wrong patient: every resource on the wrong chart (Media, Tasks, findings, Consents)
 # gets a corrected version; one Provenance marks all the past versions: ASTM .17 with the
 # addendum sub-type .15 it requires, by the records lead as performer.
-w('Provenance-wrong-chart', sign('wc1', ['Media/p1/_history/1', 'Task/cs-req/_history/1', 'Consent/obj1/_history/1'],
+def on_chart(r):
+    return json.dumps(r).count('"Patient/pat1"') > 0
+chart = sorted({f"{r['resourceType']}/{r['id']}/_history/{r.get('meta', {}).get('versionId', '1')}"
+                for r in list(WRITTEN.values()) + [json.load(open(f'{out}/Media-restricted.json'))]
+                if r['resourceType'] != 'Provenance' and on_chart(r)})
+w('Provenance-wrong-chart', sign('wc1', chart,
   'PractitionerRole/rec1-role', ['1.2.840.10065.1.12.1.17', '1.2.840.10065.1.12.1.15'], 'performer',
   '2026-12-27T09:00:00Z', reason=cc(AR, 'RECORDMGT'),
   activity=cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'UPDATE')))
@@ -250,3 +265,20 @@ def audit(aid, what):
         'role': {'system': 'http://terminology.hl7.org/CodeSystem/object-role', 'code': '1'}}]}
 w('AuditEvent-erasure-media', audit('del-media', 'Media/p1'))
 w('AuditEvent-erasure-binary', audit('del-binary', 'Binary/b1'))
+# The permanent entry: an erasure Task (who: owner; what: focus and input; when:
+# executionPeriod; why: reasonCode and the order or request; the review if there was one),
+# signed by the records lead as its author. A clinical record, not swept with AuditEvents.
+er = {'resourceType': 'Task', 'id': 'erase1', 'status': 'completed', 'intent': 'order',
+  'code': cc(OURS, 'erase-photo', 'Erase clinical photo'), 'focus': {'reference': 'Media/p1'},
+  'for': {'reference': 'Patient/pat1'}, 'authoredOn': '2027-01-09T16:00:00Z',
+  'executionPeriod': {'start': '2027-01-10T09:00:00Z', 'end': '2027-01-10T09:05:00Z'},
+  'owner': {'reference': 'PractitionerRole/rec1-role'}, 'reasonCode': cc(AR, 'HLEGAL'),
+  'input': [
+   {'type': cc(OURS, 'erasure-order', 'Legal request or court order'), 'valueReference': {'reference': 'DocumentReference/court-order1'}},
+   {'type': cc(OURS, 'erasure-review', 'Review that decided the erasure'), 'valueReference': {'reference': 'Task/rev1'}},
+   {'type': cc(OURS, 'image-hash', 'SHA-256 of the erased image'), 'valueString': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='}],
+  'output': [{'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-media'}},
+             {'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-binary'}}]}
+w('Task-erasure', er)
+w('Provenance-erasure-task', sign('er1', ['Task/erase1/_history/1'], 'PractitionerRole/rec1-role',
+  ['1.2.840.10065.1.12.1.1'], 'author', '2027-01-10T09:06:00Z'))

@@ -158,18 +158,19 @@ Findings, corrections and deletion (added 2026-12-26):
     - The status before and after is not a form answer: it lives on the review Task only
       (15). The signatures in 17 cover the Task version that holds it, so it is signed
       without being written twice.
-    - decision.order holds the legal request or court order behind an erasure (19).
     - The image hash is a SHA-256 answer, because R4B Attachment.hash is SHA-1.
     - The review Task does not claim SDC's sdc-task profile (SDC 4.0.0, "how Task is used to
       ask for a Questionnaire to be completed"): its Task.code is bound required to
       complete-questionnaire or fulfill, and our Task's code says what is being reviewed.
 17. **Signing and corrections (ruling 10: signed, time-stamped, append-only, corrections as
     addenda):**
-    - Each signer gets a Provenance whose targets are the findings version and the review
-      Task version they sign. The reviewer signs as author (ASTM E1762
+    - Each signer gets a Provenance whose targets are the completed findings version and the
+      review Task's versions before and after the decision (under review, then closed), so
+      both statuses are signed. The reviewer signs as author (ASTM E1762
       1.2.840.10065.1.12.1.1, "the primary or sole author"; agent type author). The privacy
       officer or second approver signs as coauthor (.2, "There can be multiple coauthors";
-      agent type attester), after filling the second-approver answers in the same version.
+      agent type attester). They fill the second-approver answers while the form is still in
+      progress; both sign the completed version that holds them.
     - A correction is a new version with status amended (R4B: "changes or additions have
       been made to it afterwards"), signed as addendum (.15, "the signature on a new amended
       document"), whose Provenance points at the earlier version with entity role revision
@@ -194,15 +195,22 @@ Findings, corrections and deletion (added 2026-12-26):
     past version".
 19. **Deletion (decline ruling 2: only as a documented outcome of review, an upheld legal
     request or court order, with a permanent entry of who deleted what, when and why):**
-    - Why and on whose order: the review's signed findings (decision.grounds,
-      decision.order). Who, what and when: an AuditEvent for each deleted resource, the
-      Media and its image (Binary), on each store, shaped as IHE Basic Audit Log Patterns
-      (BALP) 1.1.4 IHE.BasicAudit.PatientDelete, with the records lead's purposeOfUse
-      HLEGAL. Both stay after the image is gone; the findings keep the image hash.
-    - Not a Provenance: R4B defines Provenance.target as resources "generated or updated by
-      the activity" and its signature as "A digital signature on the target", so a signed
-      Provenance on the deleted photo would make the deleter its author. BALP is the
-      published pattern for recording a delete.
+    - The permanent entry is an erasure Task of ours ("Erase clinical photo"), completed,
+      signed by the records lead as its author (.1): who (owner), what (focus, and the
+      image's SHA-256 as an input), when (executionPeriod), why (reasonCode, and the legal
+      request or court order as an input), and the review Task as an input when a review
+      decided it. It also covers erasure asked for outside a review (lift ruling 12: patients
+      may ask for erasure of any kept photo). It is a clinical record, so the AuditEvent
+      retention sweep does not touch it. Its outputs point at the AuditEvents.
+    - The deletes themselves: an AuditEvent for each deleted resource, the Media and its
+      image (Binary), on each store, shaped as IHE Basic Audit Log Patterns (BALP) 1.1.4
+      IHE.BasicAudit.PatientDelete, with the records lead's purposeOfUse HLEGAL. These follow
+      the deployment's audit retention (fhirant --audit-retention-days); the Task is what
+      stays.
+    - Not a Provenance on the photo: R4B defines Provenance.target as resources "generated or
+      updated by the activity" and its signature as "A digital signature on the target", so
+      a signed Provenance on the deleted photo would make the deleter its author. The
+      Provenance signs the erasure Task instead.
     - An ordinary FHIR delete does not remove the image: R4B says "the delete interaction
       does not remove a resource's version history", but also "servers are free to
       completely delete the resource and it's history if policy or business rules make this
@@ -213,7 +221,7 @@ Findings, corrections and deletion (added 2026-12-26):
       the AuditEvent retention sweep) but none for one resource, and restoring a backup
       puts back every resource it holds. **Work item for fhirant:** remove one Media, all
       its versions and its image file, on the main server, the cloud server and every
-      phone's encrypted store, keeping the findings and AuditEvents; and keep an erased
+      phone's encrypted store, keeping the erasure Task and the findings; and keep an erased
       photo from coming back when an older backup is restored. Copies sent in a chat are
       already deleted with the chat's messages (10 days, or the group's setting).
     - At the end of record retention the photo goes with the rest of the record (decline
@@ -232,7 +240,8 @@ and eight nested permits (the tool adds the PCF fields and version ids).
   version 1 (2), 2 quarantined (3) and 3 lifted (6); the teaching Consent (7); the lifting
   Provenance (6). Added with items 16 to 19, also 0 errors: the review Questionnaire and its
   findings, first and amended (16, 17); Provenances for author, coauthor and addendum
-  signatures (17) and the wrong chart (18); 22 in all with DS4P. The findings were validated
+  signatures (17), the wrong chart (18, all 15 resource versions on the chart), the closed
+  review Task (17), and the erasure Task and its signature (19); 25 in all with DS4P. The findings were validated
   against the Questionnaire, which was first shown to flag an answer to an item it lacks
   ("LinkId 'bogus' not found in questionnaire") and a completed response missing a required
   group ("No response answer found for required item 'checks'").
