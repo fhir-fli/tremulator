@@ -1,0 +1,47 @@
+{
+ "resourceType": "Task",
+ "id": "rev9",
+ "meta": {
+  "versionId": "2"
+ },
+ "status": "in-progress",
+ "intent": "order",
+ "code": {
+  "coding": [
+   {
+    "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+    "code": "review-decline",
+    "display": "Review declined photo co-sign"
+   }
+  ]
+ },
+ "focus": {
+  "reference": "Media/p9"
+ },
+ "input": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+      "code": "reviews-decline",
+      "display": "Declined co-sign under review"
+     }
+    ]
+   },
+   "valueReference": {
+    "reference": "Task/cs9-decl"
+   }
+  }
+ ],
+ "for": {
+  "reference": "Patient/pat9"
+ },
+ "authoredOn": "2027-01-03T09:00:00Z",
+ "owner": {
+  "reference": "PractitionerRole/rev1-role"
+ },
+ "businessStatus": {
+  "text": "under review"
+ }
+}

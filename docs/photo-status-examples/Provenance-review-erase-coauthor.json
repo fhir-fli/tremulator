@@ -1,0 +1,44 @@
+{
+ "resourceType": "Provenance",
+ "id": "rs9b",
+ "target": [
+  {
+   "reference": "QuestionnaireResponse/rev9-findings/_history/1"
+  },
+  {
+   "reference": "Task/rev9/_history/2"
+  }
+ ],
+ "recorded": "2027-01-08T12:00:00Z",
+ "agent": [
+  {
+   "type": {
+    "coding": [
+     {
+      "system": "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
+      "code": "attester"
+     }
+    ]
+   },
+   "who": {
+    "reference": "PractitionerRole/priv1-role"
+   }
+  }
+ ],
+ "signature": [
+  {
+   "type": [
+    {
+     "system": "urn:iso-astm:E1762-95:2013",
+     "code": "1.2.840.10065.1.12.1.2"
+    }
+   ],
+   "when": "2027-01-08T12:00:00Z",
+   "who": {
+    "reference": "PractitionerRole/priv1-role"
+   },
+   "sigFormat": "application/jose",
+   "data": "ZXhhbXBsZQ=="
+  }
+ ]
+}

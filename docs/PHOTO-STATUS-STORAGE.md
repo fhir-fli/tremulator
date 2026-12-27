@@ -205,9 +205,12 @@ Findings, corrections and deletion (added 2026-12-26):
       image's SHA-256 as an input), when (executionPeriod), why (reasonCode, and the legal
       request or court order as an input), and, for a declined photo, the review's signed
       findings with decision.erase as an input (sketched: Task-erasure-a, on its own photo and
-      patient, with QuestionnaireResponse-review-erase). A photo with no review (consented or
-      co-signed; lift ruling 12: patients may ask for erasure of any kept photo) has the
-      patient's request as its input, reason PATRQT (sketched: Task-erasure-b). It is a clinical record, so the AuditEvent
+      patient, with its review Task, findings and both signatures). A photo with no review
+      (consented or co-signed; lift ruling 12: patients may ask for erasure of any kept
+      photo) has the patient's request and the written decision upholding it as inputs,
+      reason PATRQT (sketched: Task-erasure-b). A request is never acted on bare: decline
+      ruling 2 allows deletion only for "an upheld legal request or court order", and decline
+      ruling 5 sends it to formal legal review in Uganda. Each photo's hash is its own. It is a clinical record, so the AuditEvent
       retention sweep does not touch it. Its outputs point at the AuditEvents.
     - The deletes themselves: an AuditEvent for each deleted resource, the Media and its
       image (Binary), on each store, shaped as IHE Basic Audit Log Patterns (BALP) 1.1.4
@@ -249,7 +252,7 @@ and eight nested permits (the tool adds the PCF fields and version ids).
   findings, first and amended (16, 17); Provenances for author, coauthor and addendum
   signatures (17), the wrong chart (18, all 16 resource versions on the chart, recorded after the last of them), the closed
   review Task (17), and for each erasure path the Task and its signature, plus path A's
-  findings (19); 28 in all with DS4P. The findings were validated
+  review Task, findings and two signatures (19); 31 in all with DS4P. The findings were validated
   against the Questionnaire, which was first shown to flag an answer to an item it lacks
   ("LinkId 'bogus' not found in questionnaire") and a completed response missing a required
   group ("No response answer found for required item 'checks'").

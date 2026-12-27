@@ -4,7 +4,9 @@ Usage: python3 -I tool/make_photo_status_examples.py docs/photo-status-examples 
 Re-running is idempotent. Hand-written inputs: Media-restricted.json, Provenance-cosign.json,
 and Consent-objection.json's data reference and eight nested permits (the tool adds the PCF fields).
 """
-import json, sys, copy
+import json, sys, copy, hashlib, base64
+def fakehash(photo):
+    return base64.b64encode(hashlib.sha256(photo.encode()).digest()).decode()
 out = sys.argv[1]
 OURS = 'https://tremulator.fhirfli.dev/CodeSystem/photo-review'
 AR = 'http://terminology.hl7.org/CodeSystem/v3-ActReason'
@@ -183,7 +185,7 @@ qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'meta': {'
   'authored': '2026-12-27T15:00:00Z', 'author': {'reference': 'PractitionerRole/rev1-role'},
   'item': [
    {'linkId': 'image', 'item': [ans('image.id', 'valueReference', {'reference': 'Media/p1'}),
-     txt('image.hash', 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='),
+     txt('image.hash', fakehash('Media/p1')),
      ans('image.captured', 'valueDateTime', '2026-12-26T09:40:00Z'),
      ans('image.photographer', 'valueReference', {'reference': 'PractitionerRole/res1-role'}),
      txt('image.device', 'Ward phone 4'), txt('image.site', 'Left lower leg'),
@@ -287,29 +289,49 @@ def erasure(tid, media, binary, patient, reason, inputs, when_start, when_end, t
       'executionPeriod': {'start': when_start, 'end': when_end},
       'owner': {'reference': 'PractitionerRole/rec1-role'}, 'reasonCode': cc(AR, reason),
       'input': inputs + [{'type': cc(OURS, 'image-hash', 'SHA-256 of the erased image'),
-                          'valueString': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='}],
+                          'valueString': fakehash(media)}],
       'output': [{'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': f'AuditEvent/{a}'}} for a in (a1, a2)]}
     w(f'Task-erasure-{tag}', t)
     w(f'Provenance-erasure-{tag}', sign(f'{tid}-sig', [f'Task/{tid}/_history/1'], 'PractitionerRole/rec1-role',
       ['1.2.840.10065.1.12.1.1'], 'author', when_end))
-# Path A: findings of a review that upheld a legal request and decided erasure.
+# Path A: a review that upheld a court order and decided erasure: its own findings,
+# signed by reviewer and privacy officer, and its review Task.
 qa = json.loads(json.dumps(qr).replace('Patient/pat1', 'Patient/pat9').replace('Media/p1', 'Media/p9'))
-qa['id'] = 'rev9-findings'; qa['meta'] = {'versionId': '1'}
+qa['id'] = 'rev9-findings'; qa['meta'] = {'versionId': '1'}; qa['authored'] = '2027-01-08T11:00:00Z'
+def setans(q, link, a):
+    for g in q['item']:
+        for x in g.get('item', []):
+            if x['linkId'] == link: x['answer'] = a; return
+    raise KeyError(link)
+setans(qa, 'image.hash', [{'valueString': fakehash('Media/p9')}])
+setans(qa, 'image.captured', [{'valueDateTime': '2027-01-02T14:10:00Z'}])
+setans(qa, 'requests.task', [{'valueReference': {'reference': 'Task/cs9-decl'}}])
+setans(qa, 'second.opinion', [{'valueString': 'Agree: the court order requires erasure.'}])
+setans(qa, 'second.date', [{'valueDate': '2027-01-08'}])
+setans(qa, 'decision.outcome', [{'valueCoding': {'system': OURS, 'code': 'closed-upheld', 'display': 'closed, concern upheld'}}])
+setans(qa, 'decision.grounds', [{'valueString': 'Court order upheld: the image is to be erased.'}])
 for g in qa['item']:
     if g['linkId'] == 'decision':
-        for x in g['item']:
-            if x['linkId'] == 'decision.outcome':
-                x['answer'] = [{'valueCoding': {'system': OURS, 'code': 'closed-upheld', 'display': 'closed, concern upheld'}}]
-            if x['linkId'] == 'decision.grounds':
-                x['answer'] = [{'valueString': 'Court order upheld: the image is to be erased.'}]
         i = [x['linkId'] for x in g['item']].index('decision.use')
         g['item'].insert(i, {'linkId': 'decision.erase', 'answer': [{'valueBoolean': True}]})
 w('QuestionnaireResponse-review-erase', qa)
+r9 = {'resourceType': 'Task', 'id': 'rev9', 'meta': {'versionId': '2'}, 'status': 'in-progress', 'intent': 'order',
+  'code': cc(OURS, 'review-decline', 'Review declined photo co-sign'), 'focus': {'reference': 'Media/p9'},
+  'input': [{'type': cc(OURS, 'reviews-decline', 'Declined co-sign under review'), 'valueReference': {'reference': 'Task/cs9-decl'}}],
+  'for': {'reference': 'Patient/pat9'}, 'authoredOn': '2027-01-03T09:00:00Z',
+  'owner': {'reference': 'PractitionerRole/rev1-role'}, 'businessStatus': {'text': 'under review'}}
+w('Task-review-erase', r9)
+S9 = ['QuestionnaireResponse/rev9-findings/_history/1', 'Task/rev9/_history/2']
+w('Provenance-review-erase-author', sign('rs9a', S9, 'PractitionerRole/rev1-role', ['1.2.840.10065.1.12.1.1'], 'author', '2027-01-08T11:05:00Z'))
+w('Provenance-review-erase-coauthor', sign('rs9b', S9, 'PractitionerRole/priv1-role', ['1.2.840.10065.1.12.1.2'], 'attester', '2027-01-08T12:00:00Z'))
 erasure('erase-a', 'Media/p9', 'Binary/b9', 'Patient/pat9', 'HLEGAL', [
   {'type': cc(OURS, 'erasure-order', 'Legal request or court order'), 'valueReference': {'reference': 'DocumentReference/court-order9'}},
   {'type': cc(OURS, 'erasure-review', 'Review findings that decided the erasure'), 'valueReference': {'reference': 'QuestionnaireResponse/rev9-findings/_history/1'}}],
   '2027-01-10T09:00:00Z', '2027-01-10T09:05:00Z', 'a')
-# Path B: a consented photo; the patient's own request.
+# Path B: a consented photo; the patient's own request, upheld in writing by the privacy
+# officer or legal review (decline ruling 2: "an upheld legal request"; in Uganda formal
+# legal review, decline ruling 5).
 erasure('erase-b', 'Media/p8', 'Binary/b8', 'Patient/pat8', 'PATRQT', [
-  {'type': cc(OURS, 'erasure-request', "Patient's erasure request"), 'valueReference': {'reference': 'DocumentReference/erasure-request8'}}],
+  {'type': cc(OURS, 'erasure-request', "Patient's erasure request"), 'valueReference': {'reference': 'DocumentReference/erasure-request8'}},
+  {'type': cc(OURS, 'erasure-decision', 'Written decision upholding the request (privacy officer or legal review)'), 'valueReference': {'reference': 'DocumentReference/erasure-decision8'}}],
   '2027-02-03T10:00:00Z', '2027-02-03T10:04:00Z', 'b')
