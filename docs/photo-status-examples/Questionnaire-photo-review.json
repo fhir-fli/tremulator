@@ -268,6 +268,33 @@
      "required": true
     },
     {
+     "linkId": "decision.outcome",
+     "text": "Outcome (sets the review Task's closing status)",
+     "type": "choice",
+     "required": true,
+     "answerOption": [
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-appropriate",
+        "display": "closed, appropriate"
+       }
+      },
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-upheld",
+        "display": "closed, concern upheld"
+       }
+      }
+     ]
+    },
+    {
+     "linkId": "decision.erase",
+     "text": "Erase the image (an upheld legal request or court order; decline ruling 2)",
+     "type": "boolean"
+    },
+    {
      "linkId": "decision.use",
      "text": "Permitted use unchanged: care and legal only",
      "type": "display"

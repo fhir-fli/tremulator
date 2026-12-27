@@ -206,7 +206,7 @@
      "linkId": "checks.left",
      "answer": [
       {
-       "valueString": "No; access log shows care team only."
+       "valueString": "Yes: sent to the on-call plastic surgeon, outside the care team."
       }
      ]
     }
@@ -232,7 +232,7 @@
      "linkId": "second.trigger",
      "answer": [
       {
-       "valueString": "Patient could not be told before review."
+       "valueString": "The image left the care team."
       }
      ]
     },
@@ -278,6 +278,18 @@
      "answer": [
       {
        "valueString": "US"
+      }
+     ]
+    },
+    {
+     "linkId": "decision.outcome",
+     "answer": [
+      {
+       "valueCoding": {
+        "system": "https://tremulator.fhirfli.dev/CodeSystem/photo-review",
+        "code": "closed-appropriate",
+        "display": "closed, appropriate"
+       }
       }
      ]
     },

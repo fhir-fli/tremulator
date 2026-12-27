@@ -61,6 +61,7 @@ w('Task-review', t)
 # version 3: closed; the decision's status after; output the findings (16).
 t3 = copy.deepcopy(t); t3['meta'] = {'versionId': '3'}; t3['status'] = 'completed'
 t3['businessStatus'] = {'text': 'closed, appropriate'}
+t3['lastModified'] = '2026-12-27T16:05:00Z'
 t3['output'] = [{'type': cc(OURS, 'review-findings', 'Review findings'), 'valueReference': {'reference': 'QuestionnaireResponse/rev1-findings'}}]
 w('Task-review-closed', t3)
 # PCF 1.1.0 profiles make performer, organization, source[x] and policy.uri required (1..1);
@@ -95,6 +96,7 @@ w('Consent-objection-quarantined', c)
 # Media labels narrowed to match (item 3): purposes HLEGAL RECORDMGT HCOMPL BTG.
 m = json.load(open(f'{out}/Media-restricted.json'))
 m['id'] = 'p1'
+m = {'resourceType': 'Media', 'id': 'p1', 'meta': {**m.get('meta', {}), 'versionId': '2'}, **{k: v for k, v in m.items() if k not in ('resourceType', 'id', 'meta')}}
 keep = []
 for lab in m['meta']['security']:
     if lab['system'] == AR and lab['code'] in ('TREAT', 'HPAYMT', 'PATRQT', 'PATSFTY', 'PUBHLTH'):
@@ -158,6 +160,10 @@ groups = [
  ('decision', 'Decision (status before and after: the review Task versions this signature covers)', [
    item('decision.grounds', 'Grounds', 'text', **R), item('decision.policy', 'Policy version', 'string', **R),
    item('decision.country', 'Country rule applied', 'string', **R),
+   item('decision.outcome', 'Outcome (sets the review Task\'s closing status)', 'choice', answerOption=[
+     {'valueCoding': {'system': OURS, 'code': c, 'display': d}} for c, d in
+     (('closed-appropriate', 'closed, appropriate'), ('closed-upheld', 'closed, concern upheld'))], **R),
+   item('decision.erase', 'Erase the image (an upheld legal request or court order; decline ruling 2)', 'boolean'),
    item('decision.use', 'Permitted use unchanged: care and legal only', 'display')]),
  ('followup', 'Follow-up', [item('followup.incident', 'Incident or safeguarding reference', 'string'),
    item('followup.chart', 'Wrong-chart correction', 'text'), item('followup.notices', 'Notices', 'text'),
@@ -191,12 +197,13 @@ qr = {'resourceType': 'QuestionnaireResponse', 'id': 'rev1-findings', 'meta': {'
      ans('reviewer.independent', 'valueBoolean', True)]},
    {'linkId': 'checks', 'item': [txt('checks.identity', 'Wristband in frame matches.'),
      txt('checks.purpose', 'Wound care.'), txt('checks.exposure', 'Leg only; face not shown.'),
-     txt('checks.told', 'Not yet: sedated.'), txt('checks.left', 'No; access log shows care team only.')]},
+     txt('checks.told', 'Not yet: sedated.'), txt('checks.left', 'Yes: sent to the on-call plastic surgeon, outside the care team.')]},
    {'linkId': 'patient', 'item': [txt('patient.retry', 'Sedated; to be told when awake, checked daily.')]},
-   {'linkId': 'second', 'item': [txt('second.trigger', 'Patient could not be told before review.'),
+   {'linkId': 'second', 'item': [txt('second.trigger', 'The image left the care team.'),
      txt('second.opinion', 'Agree: care purpose, proportionate.'), ans('second.date', 'valueDate', '2026-12-27')]},
    {'linkId': 'decision', 'item': [txt('decision.grounds', 'Right patient, care purpose, exposure in proportion.'),
-     txt('decision.policy', 'Clinical photos policy 1'), txt('decision.country', 'US'), {'linkId': 'decision.use'}]},
+     txt('decision.policy', 'Clinical photos policy 1'), txt('decision.country', 'US'),
+     ans('decision.outcome', 'valueCoding', {'system': OURS, 'code': 'closed-appropriate', 'display': 'closed, appropriate'}), {'linkId': 'decision.use'}]},
    {'linkId': 'followup', 'item': [txt('followup.appeal', 'Patient may appeal to the privacy officer.')]}]}
 w('QuestionnaireResponse-review-findings', qr)
 # 17: signatures. Each Provenance covers the findings version and the review Task version
@@ -211,7 +218,7 @@ def sign(pid, targets, who, sigcodes, ptype, when, reason=None, entity=None, act
     p['signature'] = [{'type': [{'system': 'urn:iso-astm:E1762-95:2013', 'code': c} for c in sigcodes], 'when': when,
                        'who': {'reference': who}, 'sigFormat': 'application/jose', 'data': 'ZXhhbXBsZQ=='}]
     return p
-SIGNED = ['QuestionnaireResponse/rev1-findings/_history/1', 'Task/rev1/_history/2', 'Task/rev1/_history/3']
+SIGNED = ['QuestionnaireResponse/rev1-findings/_history/1', 'Task/rev1/_history/2']
 w('Provenance-review-author', sign('rs1', SIGNED, 'PractitionerRole/rev1-role', ['1.2.840.10065.1.12.1.1'], 'author', '2026-12-27T15:05:00Z'))
 w('Provenance-review-coauthor', sign('rs2', SIGNED, 'PractitionerRole/priv1-role', ['1.2.840.10065.1.12.1.2'], 'attester', '2026-12-27T16:00:00Z'))
 # A correction: version 2, status amended, a changed answer, signed as addendum; the
@@ -238,7 +245,7 @@ chart = sorted({f"{r['resourceType']}/{r['id']}/_history/{r.get('meta', {}).get(
                 if r['resourceType'] != 'Provenance' and on_chart(r)})
 w('Provenance-wrong-chart', sign('wc1', chart,
   'PractitionerRole/rec1-role', ['1.2.840.10065.1.12.1.17', '1.2.840.10065.1.12.1.15'], 'performer',
-  '2026-12-27T09:00:00Z', reason=cc(AR, 'RECORDMGT'),
+  '2026-12-29T09:00:00Z', reason=cc(AR, 'RECORDMGT'),
   activity=cc('http://terminology.hl7.org/CodeSystem/v3-DataOperation', 'UPDATE')))
 # 19: erasure: an AuditEvent per deleted resource (Media and its Binary) on each store, as
 # IHE BALP 1.1.4 IHE.BasicAudit.PatientDelete; the reason is the agent's purposeOfUse; the
@@ -275,7 +282,6 @@ er = {'resourceType': 'Task', 'id': 'erase1', 'status': 'completed', 'intent': '
   'owner': {'reference': 'PractitionerRole/rec1-role'}, 'reasonCode': cc(AR, 'HLEGAL'),
   'input': [
    {'type': cc(OURS, 'erasure-order', 'Legal request or court order'), 'valueReference': {'reference': 'DocumentReference/court-order1'}},
-   {'type': cc(OURS, 'erasure-review', 'Review that decided the erasure'), 'valueReference': {'reference': 'Task/rev1'}},
    {'type': cc(OURS, 'image-hash', 'SHA-256 of the erased image'), 'valueString': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg='}],
   'output': [{'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-media'}},
              {'type': cc(OURS, 'erasure-audit', 'Deletion audit record'), 'valueReference': {'reference': 'AuditEvent/del-binary'}}]}
