@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 8 (after seven fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 9 (after eight fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -219,7 +219,9 @@ suspended", man clock_gettime; measured on Linux, 7.8 hours behind the
 boot clock since boot). Android's `SystemClock.elapsedRealtime` counts it
 ("milliseconds since boot, including time spent in sleep", SystemClock.java,
 AOSP main). The app hands the client a call that reads it; Scarab's step 4
-wires it, and a call that reads the boot count.
+wires it, and a call that reads the boot count. If the boot count cannot be
+read, the phone is taken as restarted (the offset path); reading it on the
+Pixel is part of step 4's device check.
 
 - Now, for the purge = the last good server time plus the time since boot
   that has passed since that reading, while the boot count is unchanged,
@@ -330,18 +332,32 @@ wires it, and a call that reads the boot count.
   queued outside the transaction.
 - Due-time tests: stored time normal, in the future (arrival used), missing;
   a message past due at collection is dropped unseen and unticked; a sent
-  message gets the server's time; phone clock 3 days fast with the server
-  reachable, then offline for a day (warning raised, purge on server time
-  throughout); the app left running while the phone sleeps 8 hours with no
-  server, the time-since-boot call standing in for the real one (messages
-  due overnight purged at wake; seen failing with a stopwatch); the app
-  restarted with the phone not restarted (server time plus time since boot
-  still used); the phone restarted after 5 days up, then 2 hours up again
-  (the boot count changed: offset path used, not server time plus 2 hours);
-  a good reading purges at once; a good reading lowers a floor that was
-  ahead of it; phone clock set back (no message comes back, purging goes
-  on); a reading that took over 10 seconds is ignored; an outbox message
-  older than the limit is not destroyed and is not resent by itself.
+  message gets the server's time; a reading that took over 10 seconds is
+  ignored; an outbox message older than the limit is not destroyed and is
+  not resent by itself. The clock tests each change the phone's clock or
+  restart something between the reading and the check, as without that
+  every path gives the same time and a wrong build passes:
+  - phone clock 3 days fast at the reading, then set right while offline
+    for a day: purge on server time throughout, warning raised while it was
+    off;
+  - the app left running while the phone sleeps 8 hours with no server, the
+    time-since-boot call standing in for the real one: messages due
+    overnight purged at wake; seen failing with a stopwatch;
+  - reading, then the phone clock set back 2 days, then the app restarted
+    with the phone not restarted: server time plus time since boot still
+    used; seen failing with the pair kept in memory only, and with the
+    offset path used after an app restart;
+  - reading at 30 minutes up, no server for 5 days, phone restarted, check
+    at 2 hours up: the boot count changed, the offset path is used, not
+    server time plus 2 hours; seen failing with restart detected by time
+    since boot going down;
+  - boot count unreadable: the offset path is used;
+  - a good reading purges at once;
+  - floor: the phone clock set 12 days ahead while offline, a purge runs,
+    then a good reading, then a message is collected that is due 5 days
+    after the server's time: the next purge keeps it, the floor having been
+    lowered at the reading; seen failing with the floor left where it was;
+  - phone clock set back: no message comes back, purging goes on.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
