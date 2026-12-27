@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 18 (after seventeen fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 19 (after eighteen fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -120,10 +120,11 @@ design does the most an app can:
   less the time since boot that passed between writing and reading. If
   that boot or run ends first, the stamp cannot be converted, and the
   write time is taken as the server time of the last reading kept on disk
-  before it: the earliest it can have been. With no reading ever kept, the
-  message is treated as older than the limit: shown as not sent, not
+  before it: the earliest it can have been. With no reading kept before
+  it, the message is treated as older than the limit: shown as not sent, not
   resent by itself. Its age may be overstated, so it may stop resending
-  early; it is never understated. It
+  early; it is never understated. Nothing in the outbox is resent while
+  the time is unconfirmed. It
   shows as not sent, and sending it again makes a new message with a new
   id. Every automatic resend then falls inside the
   window its repeat entry covers.
@@ -458,7 +459,8 @@ seconds).
   - Never early: the fake server holds its answer 8 minutes and stamps the
     Date just before sending it; a message is due at H:57; a purge check
     runs at true H:56:30. The message is kept, and goes at the first check
-    after true H+1:00. Fails a build that adds half the round trip (at
+    more than one second after true H+1:00 (the Date is cut to whole
+    seconds). Fails a build that adds half the round trip (at
     true H:56:30 it believes H+1:00:30 and deletes the message before it
     is due).
   - Outbox stamp from a boot with no reading: phone restarted offline, a
