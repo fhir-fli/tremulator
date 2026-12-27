@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 5 (after four fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 6 (after five fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -116,9 +116,14 @@ design does the most an app can:
   window its repeat entry covers.
 - Hour keys and the outbox key are sealed by a wrapping key that is a
   hardware key of its own, named `tremulator-wrap-<account>-<n>`, made
-  fresh for each purge and deleted at the next. The account is in the name
-  because Scarab keeps a store key per account (key_vault.dart) and two
-  accounts on one phone must not delete each other's key. Scarab's KeyVault
+  fresh for each purge and deleted at the next. It is a 256-bit AES key in
+  the hardware, not a key pair. The account is in the name because each
+  account has its own state database and two accounts on one phone must
+  not delete each other's key. (Scarab has one store key per phone, made
+  in `createFirstAccount` and reused by `addAccount`, session.dart: anyone
+  signed in to any account on a phone holds the storage key for every
+  account's database there. Only the per-account wrapping keys keep the
+  accounts' messages apart.) Scarab's KeyVault
   today reuses one hardware key per gate for every secret (KeyVault.kt
   `ALIAS`, `SIGN_IN_ALIAS`, `BIOMETRIC_ALIAS`); a secret replaced there
   leaves its old copy openable by the same key. A destroyable named key is
@@ -129,7 +134,10 @@ Rotation, in this order, finished on open if a crash stops it:
 
 1. One transaction: delete the due messages and hour keys; record
    "rotating to n+1".
-2. Make `tremulator-wrap-<account>-<n+1>` in the vault.
+2. Make `tremulator-wrap-<account>-<n+1>` in the vault. (At sign-in,
+   history is shown once step 1 has committed; steps 2 to 4 finish after.
+   The time to make a hardware AES key is measured on the Pixel during the
+   build; Scarab records 2.0 s for a StrongBox key pair, key_vault.dart.)
 3. One transaction: make a fresh outbox key and reseal the unsent messages
    under it; reseal the remaining hour keys and the new outbox key under
    n+1; record "current = n+1"; clear "rotating". Sync the file and its
@@ -168,7 +176,7 @@ What is left, said plainly:
   openmls_dart, a package we do not own.
 - **The server keeps every collected message.** The mailbox deletes a blob
   once collected "so the server keeps nothing (D8)" (mailbox.dart), but
-  fhir_db's delete moves the row into history (fhir_dao.dart, `delete`:
+  fhir_db's delete moves the row into history (fhir_dao.dart, `deleteResource`:
   `into(resourcesHistory).insertOnConflictUpdate`). The ciphertext stays on
   the main server. And no server purge of uncollected messages exists yet
   (fhirant's hourly sweep purges AuditEvent only; REQUIREMENTS.md row 6:
@@ -177,6 +185,14 @@ What is left, said plainly:
 - The keyboard: Flutter text fields let the keyboard learn what is typed
   unless `enableIMEPersonalizedLearning` is false (text_field.dart). Step 4
   sets it false on the message box.
+- A leftover copy shows, for a further limit after a purge, that a message
+  with a given id was seen: the repeat entries are keyed hashes under hour
+  keys still live. It does not show the text, sender or time.
+- iOS is not covered yet. Scarab's iOS vault is not built or run on an
+  iPhone (scarab main.dart); the same analysis is done for it when it is.
+- A server clock wrong by days: messages it stamps carry its wrong time,
+  and a receiver whose clock agrees with the corrected server drops them
+  as past due. The main server's clock banner (fhirant #207) is the check.
 - The browser build keeps everything in memory (Grey: "The browser version
   is just for demo purposes").
 
@@ -185,29 +201,43 @@ What is left, said plainly:
 SPEC.md: "deleted 10 days after sending ... The same limit applies on
 phones, read or unread, and on the server for uncollected messages."
 
-**The clock check.** The client compares the phone's clock with the
-server's at every answer (the HTTP Date header), by the rule fhirant #207
-uses for the main server: off means more than 1 minute. While the two
-disagree, nothing is purged and the person sees a clock warning; nothing
-is destroyed on a clock nobody can vouch for. With no server answer in the
-last hour, the phone's clock is used, never earlier than the last purge's
-time (kept on disk): a clock set back neither brings messages back into
-view nor stops purging for good. Left open, said plainly: a phone clock
-set ahead while the phone has no server contact purges early, until the
-server is reached.
+**Purge time follows the server's clock, not the phone's.** Every server
+answer carries an HTTP Date header (shelf_io adds one; fhirant serves
+through it). As fhirant #207 does, a reading counts only if its request
+took 10 seconds or less (`clockReadingRoundTrip`). From each good reading
+the client keeps the server's time and a monotonic stopwatch started at
+that moment, and on disk the offset between the phone's clock and the
+server's.
+
+- Now, for the purge = the last good server time plus the stopwatch since,
+  within one run of the app; after a restart, the phone's clock corrected
+  by the stored offset, until the next good reading.
+- A phone more than 1 minute off (#207's rule) shows a clock warning, but
+  the purge goes on at the corrected time: a wrong phone clock neither
+  stops nor hastens it.
+- The purge time never goes back past the last purge's time (kept on
+  disk). It is always a server-corrected time, so it never sits in the
+  future of the server's clock.
+- Left open, said plainly: a phone whose clock is changed while the app is
+  closed and the server cannot be reached purges by that changed clock
+  until the next good reading.
 
 - Received: due = the server's stored time plus the limit, with the stored
-  time taken as no later than arrival (a stored time in the future is a
-  clock fault; arrival is used). When the clocks disagree at arrival,
-  arrival is used. A message already past due when collected (a phone off
+  time taken as no later than arrival measured on the corrected clock (a
+  stored time in the future is a clock fault; arrival is used). A message
+  already past due when collected (a phone off
   longer than the limit) is processed, using up its key, and dropped
   without being shown or ticked delivered, as SPEC.md says: deleted 10 days
-  after sending, read or unread.
+  after sending, read or unread (RETENTION.md: "A phone that stays off
+  longer misses those messages"). Its `_taken` entry is written before the
+  acknowledge, so a kill in between does not bring it back as
+  undecryptable.
 - Sent: due = the stored time the server gives the first recipient's copy,
   plus the limit, set when the server takes it. Each recipient's copy has
   its own stored time, and a copy resealed in a new epoch gets a new one;
   sender and receivers agree to within the time between those sends.
-  `Mailbox.send` returns the stored time for this.
+  `Mailbox.send` returns the stored time for this. Both rules read the
+  server's clock, so the sender's phone clock plays no part.
 - The limit: 10 days. The group's own number (SPEC.md) comes with groups
   (F19 on); nothing in the code holds it yet. What a changed number does to
   messages already kept is decided then.
@@ -231,9 +261,13 @@ server is reached.
   without being consumed: its key stays in storage and the same bytes can
   be processed (or inspected) again" (rust/src/api/engine.rs); it drops its
   session unsaved, merging no commit and storing no proposal. A collected
-  message is inspected; its sealed row and its `_taken` entry are written
-  in one transaction; then it is processed, which uses up its key; then the
-  server copy is acknowledged. The blob itself is not kept on the phone:
+  message is inspected; one transaction then writes everything handling it
+  produces: its sealed row, its `_taken` entry, its `_handed` and
+  `_lastTick` entries, its delivered tick in the tick queue, and, for a tick
+  report, the update to the rows it ticks. Then it is processed, which uses
+  up its key; then the server copy is acknowledged. `_taken` entries hold
+  server blob ids, kept as keyed hashes under the hour key a limit after
+  collection. The blob itself is not kept on the phone:
   until the acknowledge, the server still has it. On open, a server copy
   whose row is already kept is processed and acknowledged without being
   shown again. If that processing is refused (the app died after
@@ -256,23 +290,28 @@ server is reached.
 - Erase test, the attacker's view: copy the database file, journal and WAL
   before a purge; purge; then, holding the storage key and every vault key
   that still exists, try to read anything of the purged message from the
-  old copy: its row, its outbox row from before it was sent, its repeat
-  entries. All must fail. Run once with step 4 turned off: the text must be
-  readable, proving the test can fail.
+  old copy its text, sender and time, from its row and from its outbox row
+  (the message is written, sent and purged within one rotation, on a fake
+  clock and a short limit, so its outbox key dies in this purge). All must
+  fail. Two runs prove each part can fail: with step 4 turned off the row
+  reads; with the outbox key not renewed in step 3 the outbox row reads.
 - Rotation tests: kill after each of steps 1 to 4, and twice in a row;
   make the vault refuse step 2 and step 4; reopen or purge again. Every
   message not yet due still reads, no wrapping key below current is left in
   the vault, and the erase test then passes on the copy taken before.
 - Collect crash tests: kill after inspect, after our write, after process,
-  after acknowledge; reopen; the message is in history exactly once, and no
-  "undecryptable" is reported. Seen failing with `process_message` in place
-  of inspect-then-process.
+  after acknowledge; reopen; the message is in history exactly once, its
+  delivered tick reaches the sender, a re-encrypted resend of it is
+  dropped, and no "undecryptable" is reported. Seen failing with
+  `process_message` in place of inspect-then-process, and with the tick
+  queued outside the transaction.
 - Due-time tests: stored time normal, in the future (arrival used), missing;
   a message past due at collection is dropped unseen and unticked; a sent
-  message gets the server's time; the clocks disagree by more than a
-  minute (no purge, warning raised); phone clock set back (no message comes
-  back, purging goes on); an outbox message older than the limit is not
-  destroyed and is not resent by itself.
+  message gets the server's time; phone clock 3 days fast with the server
+  reachable, then offline for a day (warning raised, purge on server time
+  throughout); phone clock set back (no message comes back, purging goes
+  on); a reading that took over 10 seconds is ignored; an outbox message
+  older than the limit is not destroyed and is not resent by itself.
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
