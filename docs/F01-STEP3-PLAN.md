@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 11 (after ten fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 12 (after eleven fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -99,9 +99,10 @@ has no such setting). No Android app can be sure a deleted key is gone. The
 design does the most an app can:
 
 - Every field of a message row (text, sender, id, reply links, ticks) is
-  sealed with AES-256-GCM under the key for the hour (UTC) it is due. Only
-  the due hour and a random row number are open. A message goes at most one
-  hour after it is due.
+  sealed with AES-256-GCM under the key for the hour (UTC) it is due in:
+  hour H holds due times from H:00 up to H+1:00. Only the due hour and a
+  random row number are open. Hour H's key and messages go once hour H has
+  ended, so a message goes at most one hour after it is due.
 - The ids the client looks up to drop repeats (`_handed`, `_lastTick`) are
   stored as keyed hashes. Each entry is kept a further limit past its
   message's due hour, under that later hour's key. A lookup tries every
@@ -110,8 +111,9 @@ design does the most an app can:
   limit.
 - Messages not yet sent sit in the outbox under an outbox key, not an hour
   key: a purge does not touch them. They get their due hour when the server
-  takes them (below). An unsent message older than the limit, measured on
-  the purge time below, is no longer resent by itself; it shows as not sent, and sending it again makes a new
+  takes them (below). An unsent message older than the limit is no longer
+  resent by itself, its age stamped and measured on the purge time below,
+  never the phone clock; it shows as not sent, and sending it again makes a new
   message with a new id. Every automatic resend then falls inside the
   window its repeat entry covers.
 - Hour keys and the outbox key are sealed by a wrapping key that is a
@@ -228,8 +230,9 @@ Pixel is part of step 4's device check.
   whether or not the app restarted in between; after a phone restart, the
   phone's clock corrected by the stored offset, until the next good
   reading.
-- A purge runs whenever the purge time passes the earliest due hour still
-  kept: checked at sign-in, at every good reading, and on the timer.
+- A purge runs whenever the earliest hour still kept has ended on the
+  purge time: checked at sign-in, at every good reading, and on the timer.
+  At most one purge per hour that holds anything, so at most 24 a day.
 - A collected message's due time and its past-due check use the Date of
   that same collect answer, whatever its round trip: an error of a minute
   or two does not matter at hour keys. The 10-second rule decides only
@@ -250,7 +253,8 @@ Pixel is part of step 4's device check.
 
 - Received: due = the server's stored time plus the limit, with the stored
   time taken as no later than the collect answer's Date (a stored time in
-  the future is a clock fault; that Date is used). A message
+  the future is a clock fault; that Date is used). A missing stored time
+  (`meta.lastUpdated` can be null) is treated the same way. A message
   already past due when collected (a phone off
   longer than the limit) is processed, using up its key, and dropped
   without being shown or ticked delivered, as SPEC.md says: deleted 10 days
@@ -354,9 +358,11 @@ Pixel is part of step 4's device check.
     stored time plus the limit. Fails a build that uses the phone's time.
   - Judged on the answer's Date, clock moved ahead: a reading is taken,
     then the phone clock is moved 15 days ahead and the phone restarted, no
-    reading yet this boot; a message stored a day ago is collected and
-    shown. Fails a build that judges on the corrected clock (15 days fast,
-    it drops the message).
+    reading yet this boot; a collect answer that takes 15 seconds (not a
+    good reading) brings a message stored a day ago, and it is shown.
+    Fails a build that judges on the purge time (15 days fast, it drops the
+    message), including one that would first update its clock from a fast
+    answer.
   - Judged on the answer's Date, clock set back and a slow answer: a
     reading is taken, the phone clock set back 15 days and the phone
     restarted; a collect answer that takes 15 seconds brings a message
@@ -381,14 +387,20 @@ Pixel is part of step 4's device check.
   - Reading, then phone clock set back 2 days, then the boot count made
     unreadable: the purge time is the phone clock corrected by the stored
     offset. Fails a build that treats an unreadable count as no restart.
-  - A good reading purges at once: a message kept from an earlier session
-    falls due, the timer is stopped, a good reading arrives, the message is
-    gone. Fails a build that purges only on the timer or at sign-in.
+  - A good reading purges at once: sign in, a good reading, the timer
+    stopped; a kept message's hour ends; a second good reading arrives and
+    the message is gone. Fails a build that purges only on the timer, at
+    sign-in, or at the first reading of a session.
+  - No extra purges: two good readings within one hour after a purge run
+    no second rotation (the vault sees one key made). Fails a build that
+    takes the start of an hour as the trigger.
   - A reading that took over 10 seconds, phone clock 1 hour off: no
     warning, offset unchanged. Fails a build that keeps slow readings.
-  - Outbox, phone clock 12 days fast: a message written 5 days ago by
-    server time is still resent; one written 11 days ago is not resent and
-    is not destroyed. Fails a build measuring age on the phone clock.
+  - Outbox: two messages are written with the phone clock right, one 5
+    days and one 11 days ago by server time; then the phone clock is moved
+    12 days ahead. The first is still resent; the second is not resent and
+    not destroyed. Fails a build that stamps or measures age on the phone
+    clock (it reads the first as 17 days old).
 - Repeat tests: a resend arriving after the original's due hour is dropped;
   a tick report's repeat is dropped.
 - Purge at sign-in removes messages that fell due while locked; the timer
