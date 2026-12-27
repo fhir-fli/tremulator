@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
 
@@ -201,6 +202,7 @@ void main() {
       danaLog = [];
       wire = Wire();
       dana = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('dana-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
         report: danaLog.add,
@@ -281,6 +283,7 @@ void main() {
       // gone, as after a restart.
       final againLog = <Map<String, Object?>>[];
       final again = await Client.start(
+        history: memoryHistory(),
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,
@@ -310,6 +313,7 @@ void main() {
       await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
       final againLog = <Map<String, Object?>>[];
       final again = await Client.start(
+        history: memoryHistory(),
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,
@@ -413,6 +417,7 @@ void main() {
       final ellaLog = <Map<String, Object?>>[];
       final ellaWire = Wire();
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: Mailbox(base: server.base, client: ellaWire),
         report: ellaLog.add,
@@ -488,6 +493,7 @@ void main() {
       final ellaWire = Wire();
       final mb = SameInstantMailbox(base: server.base, client: ellaWire);
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         report: log.add,
@@ -526,6 +532,7 @@ void main() {
         cap: 4,
       );
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         report: log.add,
@@ -567,6 +574,7 @@ void main() {
         listInWriteOrder: true,
       );
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         report: log.add,
@@ -617,6 +625,7 @@ void main() {
         cap: 4,
       );
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         collectRetry: const Duration(hours: 1),
@@ -625,6 +634,7 @@ void main() {
       addTearDown(ella.close);
       final fayWire = Wire();
       final fay = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('fay-phone'),
         mailbox: Mailbox(base: server.base, client: fayWire),
         collectRetry: const Duration(hours: 1),
@@ -668,6 +678,7 @@ void main() {
       final ellaLog = <Map<String, Object?>>[];
       final mb = SameInstantMailbox(base: server.base);
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         report: ellaLog.add,
@@ -696,6 +707,7 @@ void main() {
         'hands every message on in order', () async {
       final ellaLog = <Map<String, Object?>>[];
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: SameInstantMailbox(base: server.base),
         report: ellaLog.add,
@@ -727,6 +739,7 @@ void main() {
       final ellaWire = Wire();
       final mb = GapMailbox(base: server.base, client: ellaWire);
       final ella = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('ella-phone'),
         mailbox: mb,
         report: log.add,
@@ -929,6 +942,7 @@ void main() {
       wire.failPosts = false;
       final againLog = <Map<String, Object?>>[];
       final again = await Client.start(
+        history: memoryHistory(),
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,
@@ -1154,6 +1168,7 @@ void main() {
       final o = await dana.prepare(view, 'written before the restart');
       final againLog = <Map<String, Object?>>[];
       final again = await Client.start(
+        history: memoryHistory(),
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,

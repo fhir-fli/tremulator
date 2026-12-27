@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 
@@ -27,6 +29,7 @@ Future<Client> phone(
   List<Map<String, Object?>>? log,
   Mailbox? mailbox,
 }) async => Client.start(
+  history: memoryHistory(),
   keys: await KeyStore.open(
     dbPath: ':memory:',
     storageKey: randomKey(),
@@ -121,8 +124,31 @@ class Wire extends http.BaseClient {
     };
   }
 
+  /// Added to the server's Date header on every answer, so a test can put
+  /// the server's clock where it needs it (an hour's end, say).
+  Duration dateShift = Duration.zero;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final r = await _send(request);
+    final date = r.headers['date'];
+    if (dateShift == Duration.zero || date == null) {
+      return r;
+    }
+    return http.StreamedResponse(
+      r.stream,
+      r.statusCode,
+      contentLength: r.contentLength,
+      request: r.request,
+      headers: {
+        ...r.headers,
+        'date': HttpDate.format(HttpDate.parse(date).add(dateShift)),
+      },
+      reasonPhrase: r.reasonPhrase,
+    );
+  }
+
+  Future<http.StreamedResponse> _send(http.BaseRequest request) async {
     if (failAll ||
         (failDeviceReads &&
             request.method == 'GET' &&

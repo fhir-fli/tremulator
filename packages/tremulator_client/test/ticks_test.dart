@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
 
@@ -205,6 +206,7 @@ void main() {
       carolLog = [];
       wire = Wire();
       carol = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('carol-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
         report: carolLog.add,
@@ -284,6 +286,7 @@ void main() {
       carolLog = [];
       wire = Wire();
       carol = await Client.start(
+        history: memoryHistory(),
         keys: await keyStore('carol-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
         report: carolLog.add,
@@ -529,6 +532,7 @@ void main() {
     final log = <Map<String, Object?>>[];
     final wire = Wire();
     final dave = await Client.start(
+      history: memoryHistory(),
       keys: await keyStore('dave-phone'),
       mailbox: Mailbox(base: server.base, client: wire),
       report: log.add,

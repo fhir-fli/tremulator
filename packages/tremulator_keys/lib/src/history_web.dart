@@ -13,7 +13,11 @@ Future<History> openHistory({
   required String account,
   required KeyVault vault,
   Set<String> faults = const {},
-}) async => _MemoryHistory();
+}) async => memoryHistory();
+
+/// History in memory only, gone when the app stops: the browser demo's,
+/// and for tests that never restart a phone.
+History memoryHistory() => _MemoryHistory();
 
 class _MemoryHistory implements History {
   final Map<int, List<Kept>> _rows = {};

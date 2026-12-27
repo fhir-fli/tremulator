@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
@@ -33,11 +34,13 @@ void main() {
     aliceLog = [];
     bobLog = [];
     alice = await Client.start(
+      history: memoryHistory(),
       keys: await keysFor('alice-phone'),
       mailbox: Mailbox(base: server.base),
       report: aliceLog.add,
     );
     bob = await Client.start(
+      history: memoryHistory(),
       keys: await keysFor('bob-phone'),
       mailbox: Mailbox(base: server.base),
       report: bobLog.add,
@@ -168,6 +171,7 @@ void main() {
     );
     final carolLog = <Map<String, Object?>>[];
     var carol = await Client.start(
+      history: memoryHistory(),
       keys: await carolKeys(),
       mailbox: Mailbox(base: server.base),
       report: carolLog.add,
@@ -181,6 +185,7 @@ void main() {
     await carol.close();
 
     carol = await Client.start(
+      history: memoryHistory(),
       keys: await carolKeys(),
       mailbox: Mailbox(base: server.base),
       report: carolLog.add,
@@ -208,6 +213,7 @@ void main() {
       danaLog = [];
       wire = Wire();
       dana = await Client.start(
+        history: memoryHistory(),
         keys: await keysFor('dana-phone'),
         mailbox: Mailbox(base: server.base, client: wire),
         report: danaLog.add,

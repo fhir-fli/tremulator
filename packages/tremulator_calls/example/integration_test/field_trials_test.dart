@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:tremulator_calls/tremulator_calls.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
@@ -103,6 +104,7 @@ void main() {
 Future<Client> _phone(String name, Uri base) async {
   final rng = Random.secure();
   return Client.start(
+    history: memoryHistory(),
     keys: await KeyStore.open(
       dbPath: ':memory:',
       storageKey: Uint8List.fromList(

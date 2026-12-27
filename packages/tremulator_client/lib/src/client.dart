@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:tremulator_client/src/content.dart';
+import 'package:tremulator_client/src/server_clock.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 
@@ -148,16 +149,40 @@ class Outgoing {
 class Client {
   Client._({
     required this.keys,
+    required this.history,
     required this.mailbox,
     required this.report,
     required this.collectRetry,
     required this.drainPage,
     required this.keyChangeAfterMessages,
     required this.keyChangeAfter,
-  });
+    required this.limit,
+    required int? Function() bootCount,
+  }) : clock = ServerClock(
+         history: history,
+         // The same time since boot the mailbox times answers on. bootCount
+         // is Android's Settings.Global.BOOT_COUNT; without it a reading
+         // confirms only this run of the app.
+         uptime: mailbox.uptime,
+         bootCount: bootCount,
+         phone: mailbox.phoneClock,
+       );
 
   /// The key store.
   final KeyStore keys;
+
+  /// Messages, the outbox and the client's own state, kept on the phone
+  /// (F01-STEP3-PLAN.md). The client closes it with itself.
+  final History history;
+
+  /// The server's time as this phone knows it; purges run on its
+  /// confirmed time only.
+  final ServerClock clock;
+
+  /// How long a message is kept: SPEC.md, "deleted 10 days after sending".
+  /// The group's own number comes with groups (F19 on); the lab sets a
+  /// shorter one to exercise it.
+  final Duration limit;
 
   /// The server connection.
   final Mailbox mailbox;
@@ -280,16 +305,35 @@ class Client {
     int drainPage = 200,
     int keyChangeAfterMessages = 50,
     Duration keyChangeAfter = const Duration(days: 7),
+    required History history,
+    int? Function()? bootCount,
+    Duration limit = const Duration(days: 10),
   }) async {
     final client = Client._(
       keys: keys,
+      history: history,
       mailbox: mailbox,
       report: report ?? (_) {},
       collectRetry: collectRetry,
       drainPage: drainPage,
       keyChangeAfterMessages: keyChangeAfterMessages,
       keyChangeAfter: keyChangeAfter,
+      limit: limit,
+      bootCount: bootCount ?? () => null,
     );
+    final before = mailbox.onReading;
+    mailbox.onReading = (r) {
+      before?.call(r);
+      client._onReading(r);
+    };
+    // Every conversation the store holds: one with no new traffic is still
+    // caught up and still changes its key after 7 days (D22).
+    for (final c in keys.conversations()) {
+      client._conversations[conversationKey(c.id)] = c;
+    }
+    // Messages that fell due while the app was closed, if the time is
+    // confirmed (a reading from this boot), before anything is shown.
+    await client._purgeIfDue();
     final deviceId = await mailbox.register(
       deviceName: keys.identity.name,
       publicKey: keys.identity.publicKey,
@@ -305,6 +349,82 @@ class Client {
 
   /// This phone's Device id on the server.
   String get device => mailbox.device;
+
+  /// One server answer's clock reading: kept, outbox stamps from this boot
+  /// dated by it, then a purge if an hour has ended (F01-STEP3-PLAN.md: a
+  /// purge is checked at sign-in, at every reading, and on the timer).
+  void _onReading(ClockReading r) {
+    if (_closed || !clock.take(r)) {
+      return;
+    }
+    final dates = clock.datable(history.outbox());
+    if (dates.isNotEmpty) {
+      _purges = _purges
+          .then((_) async {
+            for (final (row, written) in dates) {
+              await history.dateQueued(row, written);
+            }
+          })
+          .catchError((Object e) {
+            report({'event': 'outbox-date-failed', 'error': '$e'});
+          });
+    }
+    unawaited(_purgeIfDue());
+  }
+
+  /// Purges, on confirmed time only, if the earliest hour kept has ended;
+  /// then sets the timer for the next hour's end. Never throws: a failure
+  /// is reported and tried again at the next reading or timer.
+  Future<void> _purgeIfDue() {
+    if (_closed) {
+      return _purges;
+    }
+    return _purges = _purges
+        .then((_) async {
+          final now = clock.confirmed;
+          if (now == null || _closed) {
+            return;
+          }
+          final first = history.earliest;
+          if (first != null && !hourEnd(first).isAfter(now)) {
+            final hours = history.hours.length;
+            await history.purge(now);
+            report({
+              'event': 'purged',
+              'hours': hours - history.hours.length,
+              'at': now.toIso8601String(),
+            });
+          }
+          _setPurgeTimer();
+        })
+        .catchError((Object e) {
+          report({'event': 'purge-failed', 'error': '$e'});
+        });
+  }
+
+  /// A timer to the end of the earliest hour kept, on confirmed time, so
+  /// an open and idle client still purges.
+  void _setPurgeTimer() {
+    _purgeTimer?.cancel();
+    _purgeTimer = null;
+    final now = clock.confirmed;
+    final first = history.earliest;
+    if (now == null || first == null || _closed) {
+      return;
+    }
+    var wait = hourEnd(first).difference(now);
+    if (wait.isNegative) {
+      wait = Duration.zero;
+    }
+    _purgeTimer = Timer(wait, () => unawaited(_purgeIfDue()));
+  }
+
+  /// Purges and outbox datings, one after another.
+  Future<void> _purges = Future.value();
+
+  /// Completes once every purge and outbox dating started so far is done.
+  Future<void> get purgesSettled => _purges;
+  Timer? _purgeTimer;
 
   /// Starts a conversation with the phone named [peerName]: takes one of its
   /// key packages, adds it, offers the commit, and once the server has taken
@@ -960,6 +1080,7 @@ class Client {
     _closed = true;
     _retry?.cancel();
     _tickRetry?.cancel();
+    _purgeTimer?.cancel();
     await _wakeup?.close();
     try {
       await _inFlight;
@@ -983,7 +1104,9 @@ class Client {
     await _incoming.close();
     await _ticks.close();
     mailbox.close();
+    await _purges;
     await keys.close();
+    await history.close();
   }
 
   Future<void> _handle(Envelope e) async {

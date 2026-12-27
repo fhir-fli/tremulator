@@ -63,6 +63,7 @@ Future<void> main(List<String> argv) async {
   final Client client;
   try {
     client = await Client.start(
+      history: await openLabHistory(state, args['name'] as String),
       keys: keys,
       mailbox: Mailbox(
         base: Uri.parse(args['server'] as String),

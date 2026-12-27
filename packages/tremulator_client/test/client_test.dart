@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
@@ -187,6 +188,7 @@ void main() {
   test('sending costs one commit check plus one request per peer', () async {
     final counter = _Counting();
     final carol = await Client.start(
+      history: memoryHistory(),
       keys: await KeyStore.open(
         dbPath: ':memory:',
         storageKey: randomKey(),
@@ -211,6 +213,7 @@ void main() {
       final link = _Link();
       final log = <Map<String, Object?>>[];
       final dana = await Client.start(
+        history: memoryHistory(),
         keys: await KeyStore.open(
           dbPath: ':memory:',
           storageKey: randomKey(),
@@ -247,6 +250,7 @@ void main() {
     var signedIn = true;
     var asks = 0;
     final fay = await Client.start(
+      history: memoryHistory(),
       keys: await KeyStore.open(
         dbPath: ':memory:',
         storageKey: randomKey(),
@@ -305,6 +309,7 @@ void main() {
     final link = _Link();
     final log = <Map<String, Object?>>[];
     final erin = await Client.start(
+      history: memoryHistory(),
       keys: await KeyStore.open(
         dbPath: ':memory:',
         storageKey: randomKey(),

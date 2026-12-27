@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:tremulator_client/src/client.dart';
+import 'package:tremulator_keys/file_vault.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 
 /// The lab's event log: one JSON line per event, written synchronously and
@@ -69,6 +70,16 @@ Future<KeyStore> openLabKeys(Directory state, String name) async {
     identity: identity,
   );
 }
+
+/// The lab phone's history in [state], under the storage key
+/// [openLabKeys] wrote, with a folder standing in for the key hardware
+/// ([FileKeyVault]: the lab has none).
+Future<History> openLabHistory(Directory state, String name) => openHistory(
+  dbPath: '${state.path}/history.db',
+  storageKey: File('${state.path}/storage.key').readAsBytesSync(),
+  account: name,
+  vault: FileKeyVault('${state.path}/vault'),
+);
 
 /// Collects, reporting a failure instead of throwing.
 Future<void> guardedCollect(Client client) async {

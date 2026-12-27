@@ -82,8 +82,16 @@ class Mailbox {
   final Duration Function() _uptime;
   final DateTime Function() _phoneClock;
 
-  /// Called with every answer that carries a Date header.
-  final void Function(ClockReading reading)? onReading;
+  /// The time since boot the round trips are timed on (see above), for the
+  /// client's clock, which must use the same one.
+  Duration Function() get uptime => _uptime;
+
+  /// The phone's own clock, as readings record it.
+  DateTime Function() get phoneClock => _phoneClock;
+
+  /// Called with every answer that carries a Date header. The client sets
+  /// it at start to keep its clock (ServerClock).
+  void Function(ClockReading reading)? onReading;
 
   static Duration Function() _stopwatchSince() {
     final w = Stopwatch()..start();
