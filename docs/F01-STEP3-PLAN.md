@@ -1,6 +1,6 @@
 # F01 step 3: messages and the client's state kept on the phone
 
-Status: PROPOSED 2026-12-27, revision 17 (after sixteen fresh reviews), waiting
+Status: PROPOSED 2026-12-27, revision 18 (after seventeen fresh reviews), waiting
 for Grey.
 
 Step 3 of F01-PLAN.md: "Keys and messages kept in a store the app hands in
@@ -120,8 +120,10 @@ design does the most an app can:
   less the time since boot that passed between writing and reading. If
   that boot or run ends first, the stamp cannot be converted, and the
   write time is taken as the server time of the last reading kept on disk
-  before it: the earliest it can have been. Its age may then be
-  overstated, so it may stop resending early; it is never understated. It
+  before it: the earliest it can have been. With no reading ever kept, the
+  message is treated as older than the limit: shown as not sent, not
+  resent by itself. Its age may be overstated, so it may stop resending
+  early; it is never understated. It
   shows as not sent, and sending it again makes a new message with a new
   id. Every automatic resend then falls inside the
   window its repeat entry covers.
@@ -455,18 +457,31 @@ seconds).
     message 15 days back and never resends it).
   - Never early: the fake server holds its answer 8 minutes and stamps the
     Date just before sending it; a message is due at H:57; a purge check
-    runs at true H:56. The message is kept, and goes at the first check
+    runs at true H:56:30. The message is kept, and goes at the first check
     after true H+1:00. Fails a build that adds half the round trip (at
-    true H:56 it believes H+1:00 and deletes the message a minute before
-    it is due).
+    true H:56:30 it believes H+1:00:30 and deletes the message before it
+    is due).
   - Outbox stamp from a boot with no reading: phone restarted offline, a
     message written at 200 hours of uptime, the battery dies, the first
     reading comes 1 hour into the next boot: the write time is the last
     kept reading's server time, the message's age is at least the real
     one, and it is not resent past the limit. Fails a build that reads the
     old stamp against the new boot's uptime (it dates the message 199
-    hours in the future and keeps resending it). The same with the boot
-    count unreadable and an app restart in place of the new boot.
+    hours in the future and keeps resending it).
+  - The same, new boot's uptime past the stamp: a message written at 1 hour
+    of uptime, the phone restarted after 3 days, the first reading at 2
+    hours of uptime: the write time is the last kept reading's server time.
+    Fails a build that spots a restart by time since boot going down (it
+    converts the stamp, dates the message about 3 days late, and
+    understates its age).
+  - Boot count unreadable: a message written at 1 hour of uptime, the phone
+    restarted, the first reading at 2 hours: the fallback is used. And with
+    an app restart only: the write time is exactly the last kept reading's
+    server time. Fails a build that converts stamps across runs when the
+    boot count cannot be read.
+  - No reading ever kept: a message written while unconfirmed and its boot
+    ending before any reading: shown as not sent, not resent. Fails a
+    build that resends it.
   - A reading purges at once: sign in, a reading, the timer stopped; a
     kept message's hour ends; a second reading arrives and the message is
     gone. Fails a build that purges only on the timer, at sign-in, or at
