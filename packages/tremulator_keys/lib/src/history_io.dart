@@ -249,8 +249,13 @@ class _History implements History {
     // once step 1 has committed; steps 2 to 4 finish after).
     try {
       await _finishPending();
-    } on KeysError {
-      // Still pending; tried again before the next purge.
+    } on HistoryKilled {
+      rethrow;
+    } catch (_) {
+      // Any failure, not only a vault's KeysError: the vault contract
+      // cannot bind Scarab's platform code, and a full disk fails SQLite
+      // too. Still pending; tried again, and its error shown, at the next
+      // purge.
     }
   }
 
@@ -305,7 +310,8 @@ class _History implements History {
           boot INTEGER,
           uptime INTEGER,
           due INTEGER,
-          time INTEGER
+          time INTEGER,
+          floor INTEGER
         )''');
     } on Object {
       db.close();
@@ -461,10 +467,12 @@ class _History implements History {
       // Purged meanwhile: nothing to update.
       return;
     }
+    // The id too: an hour purged and kept in again starts its rows at 1,
+    // and a stale Kept must not overwrite another message.
     _guard(
       () => _hour(kept.hour).execute(
-        'UPDATE message SET record = ? WHERE row = ?',
-        [record, kept.row],
+        'UPDATE message SET record = ? WHERE row = ? AND id = ?',
+        [record, kept.row, kept.id],
       ),
     );
   });
@@ -538,11 +546,12 @@ class _History implements History {
     DateTime? written,
     int? boot,
     Duration? uptime,
+    DateTime? floor,
   }) => _serial(
     () async => _guard(() {
       _box.execute(
-        'INSERT INTO item (conversation, id, record, written, boot, uptime) '
-        'VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO item (conversation, id, record, written, boot, uptime, '
+        'floor) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [
           conversation,
           id,
@@ -550,6 +559,7 @@ class _History implements History {
           written?.microsecondsSinceEpoch,
           boot,
           uptime?.inMicroseconds,
+          floor?.microsecondsSinceEpoch,
         ],
       );
       return _box.lastInsertRowId;
@@ -574,6 +584,7 @@ class _History implements History {
             : Duration(microseconds: r['uptime'] as int),
         due: _at(r['due']),
         time: _at(r['time']),
+        floor: _at(r['floor']),
       ),
   ];
 
@@ -742,7 +753,7 @@ class _History implements History {
       for (final r in rows) {
         newBox.execute(
           'INSERT INTO item (row, conversation, id, record, written, boot, '
-          'uptime, due, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'uptime, due, time, floor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             r['row'],
             r['conversation'],
@@ -753,6 +764,7 @@ class _History implements History {
             r['uptime'],
             r['due'],
             r['time'],
+            r['floor'],
           ],
         );
       }

@@ -1183,7 +1183,7 @@ class GapMailbox extends Mailbox {
   Future<void> Function(List<Envelope> firstPage)? between;
 
   @override
-  Future<({List<Envelope> envelopes, bool more})> collectPage({
+  Future<({List<Envelope> envelopes, bool more, DateTime? date})> collectPage({
     int count = 100,
     String? since,
     int offset = 0,
@@ -1239,7 +1239,7 @@ class SameInstantMailbox extends Mailbox {
       DateTime.parse(instant).microsecondsSinceEpoch;
 
   @override
-  Future<({List<Envelope> envelopes, bool more})> collectPage({
+  Future<({List<Envelope> envelopes, bool more, DateTime? date})> collectPage({
     int count = 100,
     String? since,
     int offset = 0,
@@ -1248,7 +1248,7 @@ class SameInstantMailbox extends Mailbox {
       final b = beforeNextMillisecondRead;
       beforeNextMillisecondRead = null;
       await b?.call();
-      return (envelopes: const <Envelope>[], more: false);
+      return (envelopes: const <Envelope>[], more: false, date: null);
     }
     if (offset > 0 && beforeOffsetRead != null) {
       final b = beforeOffsetRead!;
@@ -1258,7 +1258,7 @@ class SameInstantMailbox extends Mailbox {
     final all = (await super.collectPage(count: 500)).envelopes.toList()
       ..sort((a, b) => _micros(a.stored!).compareTo(_micros(b.stored!)));
     if (all.isEmpty) {
-      return (envelopes: const <Envelope>[], more: false);
+      return (envelopes: const <Envelope>[], more: false, date: null);
     }
     _base ??= _micros(all.first.stored!) ~/ 1000;
     // Each a microsecond after the one written before it, as fhir_db's
@@ -1297,6 +1297,7 @@ class SameInstantMailbox extends Mailbox {
           ? faked.sublist(offset, end)
           : const <Envelope>[],
       more: end < faked.length,
+      date: null,
     );
   }
 }

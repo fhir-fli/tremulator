@@ -49,6 +49,7 @@ class Queued {
     this.uptime,
     this.due,
     this.time,
+    this.floor,
   });
 
   /// Its row number in the outbox.
@@ -80,6 +81,11 @@ class Queued {
 
   /// Set with [due]: the server's stored time, shown for it.
   final DateTime? time;
+
+  /// For a message written while the time was unconfirmed: the server time
+  /// of the last clock reading kept before it, the earliest it can have
+  /// been written; null if none was kept (F01-STEP3-PLAN.md, the outbox).
+  final DateTime? floor;
 }
 
 /// What kind of id a mark holds ([History.mark]).
@@ -126,8 +132,8 @@ abstract class History {
   /// The message with [id] kept in the hour [due] falls in, or null.
   Kept? find(Uint8List id, DateTime due);
 
-  /// Replaces the record of a kept message. Does nothing if its hour has
-  /// been purged.
+  /// Replaces the record of a kept message. Does nothing if it has been
+  /// purged, even if its hour has been kept in again since.
   Future<void> update(Kept kept, Uint8List record);
 
   /// Messages kept for [conversation], newest first: at most [limit], all
@@ -148,6 +154,7 @@ abstract class History {
     DateTime? written,
     int? boot,
     Duration? uptime,
+    DateTime? floor,
   });
 
   /// Everything in the outbox, oldest first.

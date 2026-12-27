@@ -37,6 +37,18 @@ class SlowVault extends FileKeyVault {
   SlowVault(super.folder);
   Duration delay = Duration.zero;
 
+  /// Set: [make] throws this instead of a KeysError, as platform code may.
+  Error? makeThrows;
+
+  @override
+  Future<void> make(String name) async {
+    final e = makeThrows;
+    if (e != null) {
+      throw e;
+    }
+    return super.make(name);
+  }
+
   @override
   Future<Uint8List> seal(String name, Uint8List plain) async {
     if (delay > Duration.zero) {
@@ -544,4 +556,73 @@ void main() {
     expect(await p.vault.names(wrapPrefix(account)), [wrapName(account, 1)]);
     await shown.close();
   });
+
+  group('a rotation stopped by any failure still shows history at open', () {
+    Future<void> stopAtStep1() async {
+      final h = await p.open();
+      await keepText(h, 'ended', at(base, 10));
+      await keepText(h, 'later', at(base + 5, 10));
+      await h.close();
+      final k = await p.open(faults: {'step1'});
+      await expectLater(k.purge(at(base + 1)), throwsA(isA<HistoryKilled>()));
+      await k.close();
+    }
+
+    test('the vault throws something other than a KeysError', () async {
+      await stopAtStep1();
+      p.vault.makeThrows = StateError('platform refused make');
+      final shown = await p.open();
+      expect(texts(shown), ['later']);
+      expect(shown.rotationPending, isTrue);
+      p.vault.makeThrows = null;
+      await shown.purge(at(base + 1));
+      expect(shown.rotationPending, isFalse);
+      await shown.close();
+    });
+
+    test(
+      'SQLite cannot make the new outbox file (a folder in its place)',
+      () async {
+        await stopAtStep1();
+        final blocker = Directory('${p.dbPath}.hours/o1.db')..createSync();
+        final shown = await p.open();
+        expect(texts(shown), ['later']);
+        expect(shown.rotationPending, isTrue);
+        blocker.deleteSync();
+        await shown.purge(at(base + 1));
+        expect(shown.rotationPending, isFalse);
+        expect(shown.wrap, 1);
+        await shown.close();
+      },
+    );
+  });
+
+  test('the outbox still works after step 3 fails', () async {
+    final h = await p.open();
+    await keepText(h, 'ended', at(base, 10));
+    await h.queue(conversation: conv, id: bytes('o1'), record: bytes('x'));
+    p.vault.refused.add('seal ${wrapName(account, 1)}');
+    await expectLater(h.purge(at(base + 1)), throwsA(isA<KeysError>()));
+    await h.queue(conversation: conv, id: bytes('o2'), record: bytes('y'));
+    expect(h.outbox().map((q) => String.fromCharCodes(q.id)), ['o1', 'o2']);
+    p.vault.refused.clear();
+    await h.purge(at(base + 1));
+    expect(h.wrap, 1);
+    expect(h.outbox(), hasLength(2));
+    await h.close();
+  });
+
+  test(
+    'an update from before a purge never lands on a later message',
+    () async {
+      final h = await p.open();
+      await keepText(h, 'old', at(base, 10));
+      final old = h.find(bytes('id-old'), at(base, 10))!;
+      await h.purge(at(base + 1));
+      await keepText(h, 'late', at(base, 20));
+      await h.update(old, bytes('OVERWRITTEN'));
+      expect(texts(h), ['late']);
+      await h.close();
+    },
+  );
 }

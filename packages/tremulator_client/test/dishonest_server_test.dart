@@ -157,7 +157,7 @@ class SwappingMailbox extends Mailbox {
   Envelope? lastCall;
 
   @override
-  Future<({List<Envelope> envelopes, bool more})> collectPage({
+  Future<({List<Envelope> envelopes, bool more, DateTime? date})> collectPage({
     int count = 100,
     String? since,
     int offset = 0,
@@ -173,6 +173,7 @@ class SwappingMailbox extends Mailbox {
           if (e.label != Label.call) e else _call(e),
       ],
       more: page.more,
+      date: page.date,
     );
   }
 

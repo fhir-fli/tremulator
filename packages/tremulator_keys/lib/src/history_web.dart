@@ -77,7 +77,9 @@ class _MemoryHistory implements History {
     if (rows == null) {
       return;
     }
-    final i = rows.indexWhere((k) => k.row == kept.row);
+    final i = rows.indexWhere(
+      (k) => k.row == kept.row && _same(k.id, kept.id),
+    );
     if (i >= 0) {
       final k = rows[i];
       rows[i] = Kept(
@@ -129,6 +131,7 @@ class _MemoryHistory implements History {
     DateTime? written,
     int? boot,
     Duration? uptime,
+    DateTime? floor,
   }) async {
     final row = _next++;
     _box.add(
@@ -140,6 +143,7 @@ class _MemoryHistory implements History {
         written: written,
         boot: boot,
         uptime: uptime,
+        floor: floor,
       ),
     );
     return row;
@@ -166,6 +170,7 @@ class _MemoryHistory implements History {
       written: written,
       due: q.due,
       time: q.time,
+      floor: q.floor,
     ),
   );
 
@@ -185,6 +190,7 @@ class _MemoryHistory implements History {
                 uptime: q.uptime,
                 due: due,
                 time: time,
+                floor: q.floor,
               ),
       );
 
