@@ -148,7 +148,7 @@ void main() {
       await bob.mailbox.pending();
       await bob.purgesSettled;
       expect(bob.history.messages(c.id), isEmpty);
-      expect(bob.history.hours, hasLength(1), reason: 'the mark\'s hour');
+      expect(bob.history.hours, hasLength(1), reason: "the mark's hour");
       // Bob's app restarts (days pass in the real case).
       await bob.close();
       bob = await b.start(limit: const Duration(hours: 1));

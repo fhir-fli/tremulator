@@ -9,6 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 import 'package:tremulator_keys/file_vault.dart';
 import 'package:tremulator_keys/memory_history.dart';
+import 'package:tremulator_keys/src/history_io.dart' show secureDeleteOf;
 import 'package:tremulator_keys/tremulator_keys.dart';
 
 import 'helpers.dart';
@@ -322,11 +323,26 @@ void main() {
     await h.close();
     final again = await p.open();
     expect(again.outbox().single.row, row);
-    await again.sentQueued(row, at(base + 2), at(base + 50));
-    await again.finishSend(row);
+    await again.sentQueued(row, bytes('o1'), at(base + 2), at(base + 50));
+    await again.finishSend(row, bytes('o1'));
     expect(again.outbox(), isEmpty);
     expect(again.find(bytes('o1'), at(base + 50))?.record, bytes('x'));
     await again.close();
+  });
+
+  test('secure_delete is on for every database the history opens', () async {
+    // F01-STEP3-PLAN.md, "Proof": the probe is a test that prints the
+    // value. SQLite3MultipleCiphers 2.8.0 defaults it to 0 (measured
+    // 2026-12-27, lab/tool/bin/sqlite_defaults.dart).
+    final h = await p.open();
+    await keepText(h, 'one', at(base, 30));
+    await h.queue(conversation: conv, id: bytes('q1'), record: bytes('x'));
+    final values = secureDeleteOf(h);
+    // ignore: avoid_print, the measurement is the printed value
+    print('secure_delete per database: $values');
+    expect(values.length, greaterThanOrEqualTo(3));
+    expect(values, everyElement(1));
+    await h.close();
   });
 
   group('erase, the attacker view', () {
@@ -346,8 +362,8 @@ void main() {
       );
       final copyA = Directory('${tmp.path}/copyA')..createSync();
       copyAll(p.dir, copyA);
-      await h.sentQueued(row, at(base), at(base + 1, 10));
-      await h.finishSend(row);
+      await h.sentQueued(row, bytes('msg'), at(base), at(base + 1, 10));
+      await h.finishSend(row, bytes('msg'));
       final copyB = Directory('${tmp.path}/copyB')..createSync();
       copyAll(p.dir, copyB);
       await h.purge(at(base + 2));
@@ -534,7 +550,7 @@ void main() {
         record: bytes(marker),
       );
       // Taken, but the move into history never ran (a crash, a refusal).
-      await h.sentQueued(row, at(base), at(base, 30));
+      await h.sentQueued(row, bytes('t1'), at(base), at(base, 30));
       final copy = Directory('${tmp.path}/copy')..createSync();
       copyAll(p.dir, copy);
       await h.purge(at(base + 2));

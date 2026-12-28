@@ -57,7 +57,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Fourth fresh review 2026-12-27.
              "tickbeforekeep", "handeduntilcollect", "welcomeafteroffer",
              "welcomebeforetaken", "resendfiled", "filethrows",
-             "unsentshowsfiled"]
+             "unsentshowsfiled",
+             # Fifth fresh review 2026-12-27.
+             "closenowait", "messagebeforewelcome", "nounfiled"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -235,7 +237,7 @@ if m=='takenafter': rep('''    await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
     );''')
 if m=='samesecond': rep('        final latest = date.add(const Duration(seconds: 1));','        final latest = date;')
-if m=='nofinishsend': rep('      await _stored(() => history.finishSend(row));\n','')
+if m=='nofinishsend': rep('      await _stored(() => history.finishSend(row, id));\n','')
 if m=='nofirsttime': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, null);')
 if m=='phonefallback': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, a.stored ?? mailbox.phoneClock());')
 if m=='noresenddeliver': rep('''        await _deliverRow(q.row, o);
@@ -362,16 +364,27 @@ if m=='welcomeafteroffer':
     _saveState();
     // Kept until it goes:''')
 if m=='welcomebeforetaken': rep('''    if (w == null || _unoffered.containsKey(k)) {''','''    if (w == null) {''')
-if m=='resendfiled': rep('''      if (q.due != null) {
-        await _fileSent(q.row, q.id, q.time!);
+if m=='resendfiled': rep('''      if (_sentToAll(q)) {
+        await _fileSent(q.row, q.id, q.time ?? _unfiled[id]!);
         continue;
-      }''','''      if (q.due != null) {}''')
+      }''','''      if (_sentToAll(q)) {}''')
 if m=='filethrows': rep('''    } on MailboxError catch (e) {
-      report({
-        'event': 'sent-unfiled',''','''    } on StateError catch (e) {
-      report({
-        'event': 'sent-unfiled',''')
-if m=='unsentshowsfiled': rep('''      if (_sameBytes(q.conversation, conversation) && q.due == null)''','''      if (_sameBytes(q.conversation, conversation))''')
+      // Noted in the client's state too''','''    } on StateError catch (e) {
+      // Noted in the client's state too''')
+if m=='unsentshowsfiled': rep('''      if (_sameBytes(q.conversation, conversation) && !_sentToAll(q))''','''      if (_sameBytes(q.conversation, conversation))''')
+if m=='closenowait': rep('''    for (final s in sends) {
+      await s.then((_) {}, onError: (_) {});
+    }''','''    for (final s in sends) {
+      s.ignore();
+    }''')
+if m=='messagebeforewelcome': rep('''      if (_unwelcomed.containsKey(k)) {
+        await _sendWelcome(k);
+      }
+      if (_unwelcomed.containsKey(k)) {
+        throw MailboxError('the welcome for $k has not gone yet');
+      }''','')
+if m=='nounfiled': rep('''      _unfiled[hex] = time;
+      try {''','''      try {''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

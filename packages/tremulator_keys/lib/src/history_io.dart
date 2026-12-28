@@ -610,22 +610,28 @@ class _History implements History {
   List<Queued> outbox() => _guard(() => _items(_box));
 
   @override
-  Future<void> dateQueued(int row, DateTime written) => _serial(
+  Future<void> dateQueued(int row, Uint8List id, DateTime written) => _serial(
     () async => _guard(
       () => _box.execute(
         'UPDATE item SET written = ?, boot = NULL, uptime = NULL '
-        'WHERE row = ?',
-        [written.microsecondsSinceEpoch, row],
+        'WHERE row = ? AND id = ?',
+        [written.microsecondsSinceEpoch, row, id],
       ),
     ),
   );
 
   @override
-  Future<void> sentQueued(int row, DateTime time, DateTime due) => _serial(
+  Future<void> sentQueued(
+    int row,
+    Uint8List id,
+    DateTime time,
+    DateTime due,
+  ) => _serial(
     () async => _guard(
       () => _box.execute(
-        'UPDATE item SET time = ?, due = ? WHERE row = ? AND due IS NULL',
-        [time.microsecondsSinceEpoch, due.microsecondsSinceEpoch, row],
+        'UPDATE item SET time = ?, due = ? '
+        'WHERE row = ? AND id = ? AND due IS NULL',
+        [time.microsecondsSinceEpoch, due.microsecondsSinceEpoch, row, id],
       ),
     ),
   );
@@ -647,12 +653,24 @@ class _History implements History {
     _guard(() => _box.execute('DELETE FROM item WHERE row = ?', [q.row]));
   }
 
+  static bool _sameId(Uint8List a, Uint8List b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @override
-  Future<void> finishSend(int row) => _serial(() async {
+  Future<void> finishSend(int row, Uint8List id) => _serial(() async {
     final q = _guard(
       () => _items(_box, where: 'WHERE row = $row'),
     ).firstOrNull;
-    if (q != null) {
+    if (q != null && _sameId(q.id, id)) {
       await _move(q);
     }
   });
@@ -869,6 +887,18 @@ class _History implements History {
     _zero(_outboxKey);
     _main.close();
   }
+}
+
+/// For tests only (F01-STEP3-PLAN.md, "Proof": the secure_delete probe):
+/// `PRAGMA secure_delete` on each database [h] has open, the state file
+/// first. 1 when on. secure_delete is set per connection, so it is read
+/// on the history's own connections.
+List<int> secureDeleteOf(History h) {
+  final x = h as _History;
+  return [
+    for (final db in [x._main, ?x._outbox, ...x._open.values])
+      db.select('PRAGMA secure_delete').first.values.first! as int,
+  ];
 }
 
 /// Thrown by a test fault where the app would have been killed.

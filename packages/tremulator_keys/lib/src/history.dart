@@ -170,15 +170,28 @@ abstract class History {
   /// Everything in the outbox, oldest first.
   List<Queued> outbox();
 
-  /// Sets when an outbox message was written, once that is known.
-  Future<void> dateQueued(int row, DateTime written);
+  // Every outbox change names the row and the message id, and does nothing
+  // if that row now holds another message: row numbers are used again once
+  // a row is gone (a rotation starts a new outbox file), and a change
+  // waiting its turn must not land on a newer message (fifth fresh review
+  // 2026-12-27: a waiting filing marked a new message sent unsent).
 
-  /// Records that the server took an outbox message: it becomes due at
-  /// [due], shown at [time]. Then [finishSend] moves it.
-  Future<void> sentQueued(int row, DateTime time, DateTime due);
+  /// Sets when outbox message [id] at [row] was written, once known.
+  Future<void> dateQueued(int row, Uint8List id, DateTime written);
 
-  /// Moves an outbox message the server took ([sentQueued]) into history.
-  Future<void> finishSend(int row);
+  /// Records that the server took outbox message [id] at [row] for every
+  /// recipient: it becomes due at [due], shown at [time]. Then
+  /// [finishSend] moves it.
+  Future<void> sentQueued(
+    int row,
+    Uint8List id,
+    DateTime time,
+    DateTime due,
+  );
+
+  /// Moves outbox message [id] at [row], which the server took
+  /// ([sentQueued]), into history.
+  Future<void> finishSend(int row, Uint8List id);
 
   /// Removes outbox message [id] at [row] without keeping it. Nothing if
   /// that row now holds another message: row numbers can be used again

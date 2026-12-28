@@ -211,13 +211,17 @@ class CrashingHistory implements History {
   @override
   List<Queued> outbox() => inner.outbox();
   @override
-  Future<void> dateQueued(int row, DateTime written) =>
-      inner.dateQueued(row, written);
+  Future<void> dateQueued(int row, Uint8List id, DateTime written) =>
+      inner.dateQueued(row, id, written);
   @override
-  Future<void> sentQueued(int row, DateTime time, DateTime due) =>
-      inner.sentQueued(row, time, due);
+  Future<void> sentQueued(
+    int row,
+    Uint8List id,
+    DateTime time,
+    DateTime due,
+  ) => inner.sentQueued(row, id, time, due);
   @override
-  Future<void> finishSend(int row) => inner.finishSend(row);
+  Future<void> finishSend(int row, Uint8List id) => inner.finishSend(row, id);
   @override
   Future<void> dropQueued(int row, Uint8List id) async {
     await Future<void>.delayed(dropDelay);

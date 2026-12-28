@@ -72,11 +72,15 @@ The D8 addendum: "a purge destroys the encryption keys for the purged
 messages, which makes any leftover copy unreadable, rather than only
 deleting records." Zeroing rows cannot meet it:
 
-- Measured 2026-12-27: the SQLite3MultipleCiphers 2.8.0 that
-  tremulator_keys builds reads `PRAGMA secure_delete` = 0. (SQLCipher, which
-  Signal and the openmls database use, forces it on for every keyed
-  database: sqlcipher src/sqlcipher.c, `sqlite3BtreeSecureDelete(pDb->pBt,
-  1)`.) Even on, a rollback journal is unlinked, not overwritten, and a WAL
+- Measured 2026-12-27: the SQLite3MultipleCiphers 2.8.0 (SQLite 3.54.1)
+  that tremulator_keys builds reads `PRAGMA secure_delete` = 0 on an
+  unkeyed database, in memory or on file, and 1 on a keyed file once the
+  key is set, without any pragma of ours; no SECURE compile option is
+  set. (Corrected the same day: the first measurement used an unkeyed
+  in-memory database and read 0.) SQLCipher, which Signal and the openmls
+  database use, likewise forces it on for every keyed database:
+  sqlcipher src/sqlcipher.c, `sqlite3BtreeSecureDelete(pDb->pBt, 1)`.
+  Even on, a rollback journal is unlinked, not overwritten, and a WAL
   keeps old pages until a checkpoint.
 - NIST SP 800-88 Rev. 2 (September 2025), section 3.1.1: on flash with spare
   cells and wear levelling, overwriting makes it "infeasible for a user to
@@ -193,7 +197,11 @@ message's outbox row.
   for every hour key and the outbox key each time its file is opened
   (history_io.dart). The openmls side zeroes its copy
   (encrypted_db.rs).
-- secure_delete is turned on as a second layer.
+- secure_delete is turned on as a second layer (the keyed databases
+  have it on already; the pragma keeps it on whatever the build).
+  history_test.dart prints the value on each of the history's own
+  connections (1, 1, 1 on 2026-12-27) and fails if any reads 0; seen
+  failing with the pragma set off.
 
 What is left, said plainly:
 
@@ -422,6 +430,15 @@ seconds).
   filing it failed, even past the limit; and that same failure made the
   send report failure, measured, so the message showed unsent and could
   be discarded (now the send succeeds and the message is filed later).
+  A fifth review found four more, each measured in a test: a filing
+  write that waited its turn landed on a newer message that took the same
+  row number, which was then never sent (every outbox change now names
+  the message id as well as the row); a failure of the first filing write
+  left a message Bob had shown unsent (now noted in the client's state);
+  a send in flight at close showed unsent after a restart (close now
+  waits for sends); and a message went ahead of a welcome that had failed
+  (the welcome is now tried first, and the message waits if it cannot
+  go).
 
 ## Proof
 

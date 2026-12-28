@@ -169,51 +169,58 @@ class _MemoryHistory implements History {
   @override
   List<Queued> outbox() => List.of(_box);
 
-  void _replace(int row, Queued Function(Queued q) change) {
-    final i = _box.indexWhere((q) => q.row == row);
+  void _replace(int row, Uint8List id, Queued Function(Queued q) change) {
+    final i = _box.indexWhere((q) => q.row == row && _same(q.id, id));
     if (i >= 0) {
       _box[i] = change(_box[i]);
     }
   }
 
   @override
-  Future<void> dateQueued(int row, DateTime written) async => _replace(
-    row,
-    (q) => Queued(
-      row: q.row,
-      conversation: q.conversation,
-      id: q.id,
-      record: q.record,
-      written: written,
-      due: q.due,
-      time: q.time,
-      floor: q.floor,
-    ),
-  );
-
-  @override
-  Future<void> sentQueued(int row, DateTime time, DateTime due) async =>
+  Future<void> dateQueued(int row, Uint8List id, DateTime written) async =>
       _replace(
         row,
-        (q) => q.due != null
-            ? q
-            : Queued(
-                row: q.row,
-                conversation: q.conversation,
-                id: q.id,
-                record: q.record,
-                written: q.written,
-                boot: q.boot,
-                uptime: q.uptime,
-                due: due,
-                time: time,
-                floor: q.floor,
-              ),
+        id,
+        (q) => Queued(
+          row: q.row,
+          conversation: q.conversation,
+          id: q.id,
+          record: q.record,
+          written: written,
+          due: q.due,
+          time: q.time,
+          floor: q.floor,
+        ),
       );
 
   @override
-  Future<void> finishSend(int row) async {
-    final q = _box.where((q) => q.row == row).firstOrNull;
+  Future<void> sentQueued(
+    int row,
+    Uint8List id,
+    DateTime time,
+    DateTime due,
+  ) async => _replace(
+    row,
+    id,
+    (q) => q.due != null
+        ? q
+        : Queued(
+            row: q.row,
+            conversation: q.conversation,
+            id: q.id,
+            record: q.record,
+            written: q.written,
+            boot: q.boot,
+            uptime: q.uptime,
+            due: due,
+            time: time,
+            floor: q.floor,
+          ),
+  );
+
+  @override
+  Future<void> finishSend(int row, Uint8List id) async {
+    final q = _box.where((q) => q.row == row && _same(q.id, id)).firstOrNull;
     final due = q?.due;
     final time = q?.time;
     if (q == null || due == null || time == null) {
@@ -226,7 +233,7 @@ class _MemoryHistory implements History {
       due: due,
       record: q.record,
     );
-    _box.removeWhere((q) => q.row == row);
+    _box.removeWhere((q) => q.row == row && _same(q.id, id));
   }
 
   @override

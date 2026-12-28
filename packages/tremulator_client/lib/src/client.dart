@@ -392,8 +392,8 @@ class Client {
     if (dates.isNotEmpty) {
       _purges = _purges
           .then((_) async {
-            for (final (row, written) in dates) {
-              await history.dateQueued(row, written);
+            for (final (row, id, written) in dates) {
+              await history.dateQueued(row, id, written);
             }
           })
           .catchError((Object e) {
@@ -620,7 +620,7 @@ class Client {
       await running.then((_) {}, onError: (_) {});
     }
     if (!history.outbox().any(
-      (q) => q.row == row && _sameBytes(q.id, o.messageId) && q.due == null,
+      (q) => q.row == row && _sameBytes(q.id, o.messageId) && !_sentToAll(q),
     )) {
       o._row = null;
       _prepared.remove(id);
@@ -685,6 +685,15 @@ class Client {
           'from-epoch': '$from',
           'epoch': '$epoch',
         });
+      }
+      // The peer can read nothing before the welcome: it goes first, and
+      // if it cannot the message waits (fifth fresh review 2026-12-27:
+      // sent ahead, it was lost).
+      if (_unwelcomed.containsKey(k)) {
+        await _sendWelcome(k);
+      }
+      if (_unwelcomed.containsKey(k)) {
+        throw MailboxError('the welcome for $k has not gone yet');
       }
       sealedIn = c;
     });
@@ -762,19 +771,39 @@ class Client {
   /// its due time is written ([History.sentQueued]) a resend or the next
   /// start files it without sending.
   Future<void> _fileSent(int row, Uint8List id, DateTime time) async {
+    final hex = hexOf(id);
     try {
-      await _stored(() => history.sentQueued(row, time, time.add(limit)));
-      await _stored(() => history.finishSend(row));
-      report({'event': 'sent-kept', 'message-id': hexOf(id)});
+      await _stored(() => history.sentQueued(row, id, time, time.add(limit)));
+      await _stored(() => history.finishSend(row, id));
+      if (_unfiled.remove(hex) != null) {
+        _saveState();
+      }
+      report({'event': 'sent-kept', 'message-id': hex});
       await _applyEarlyTicks(id, time);
     } on MailboxError catch (e) {
-      report({
-        'event': 'sent-unfiled',
-        'message-id': hexOf(id),
-        'error': e.message,
-      });
+      // Noted in the client's state too, for a failure before the due time
+      // reached the row: until filed the message is not shown unsent, not
+      // offered for discard, and not sent again (fifth fresh review
+      // 2026-12-27). Lost only if that save fails as well; the message is
+      // then resent while younger than the limit, and the receiver drops
+      // the copy as a repeat.
+      _unfiled[hex] = time;
+      try {
+        _saveState();
+      } on MailboxError {
+        // As above.
+      }
+      report({'event': 'sent-unfiled', 'message-id': hex, 'error': e.message});
     }
   }
+
+  /// Outbox messages every recipient has whose filing failed, by message
+  /// id (hex), with the time they are shown at ([_fileSent]).
+  final Map<String, DateTime> _unfiled = {};
+
+  /// Whether outbox row [q] is a message every recipient has already.
+  bool _sentToAll(Queued q) =>
+      q.due != null || _unfiled.containsKey(hexOf(q.id));
 
   /// Notes the time the server stored [o]'s first copy: in memory, and in
   /// the client's state so a resend after a restart keeps it (the due time
@@ -831,8 +860,8 @@ class Client {
       }
       // Every recipient has it already (its due time is written only
       // then): filed, not sent again (fourth fresh review 2026-12-27).
-      if (q.due != null) {
-        await _fileSent(q.row, q.id, q.time!);
+      if (_sentToAll(q)) {
+        await _fileSent(q.row, q.id, q.time ?? _unfiled[id]!);
         continue;
       }
       if (!clock.mayResend(q, limit)) {
@@ -876,7 +905,7 @@ class Client {
   /// for every recipient, oldest first.
   List<UnsentMessage> unsent(Uint8List conversation) => [
     for (final q in history.outbox())
-      if (_sameBytes(q.conversation, conversation) && q.due == null)
+      if (_sameBytes(q.conversation, conversation) && !_sentToAll(q))
         UnsentMessage(
           row: q.row,
           conversation: q.conversation,
@@ -898,7 +927,9 @@ class Client {
     if (_delivering.containsKey(id) ||
         _prepared.contains(id) ||
         // Sent to everyone already, waiting to be filed.
-        history.outbox().any((q) => q.row == m.row && q.due != null)) {
+        history.outbox().any(
+          (q) => q.row == m.row && _sameBytes(q.id, m.id) && _sentToAll(q),
+        )) {
       return false;
     }
     final done = Completer<void>();
@@ -1440,6 +1471,17 @@ class Client {
     } on Object catch (e) {
       report({'event': 'resend-failed-at-close', 'error': '$e'});
     }
+    // Sends started before close end first, so one the server takes is
+    // filed before history closes (fifth fresh review 2026-12-27: filed
+    // against a closed history, it showed unsent after a restart).
+    final sends = [
+      ..._delivering.values,
+      for (final s in _sending.values) ...s,
+    ];
+    for (final s in sends) {
+      await s.then((_) {}, onError: (_) {});
+    }
+    await _tickWrites;
     // Ticks still waiting are kept in [history] and go after the next
     // start (lost only with a history kept in memory): counted, so a run
     // can account for them.
@@ -2467,6 +2509,10 @@ class Client {
         for (final MapEntry(:key, :value) in _firstTimes.entries)
           key: value.toIso8601String(),
       },
+      'unfiled': {
+        for (final MapEntry(:key, :value) in _unfiled.entries)
+          key: value.toIso8601String(),
+      },
     };
     // A failure of the phone's own store is a StoreError, like any other
     // (second fresh review 2026-12-27: as a KeysError a tick flush counted
@@ -2544,6 +2590,11 @@ class Client {
     for (final MapEntry(:key, :value) in part('first').entries) {
       if (unsent.contains(key)) {
         _firstTimes[key] = DateTime.parse(value! as String);
+      }
+    }
+    for (final MapEntry(:key, :value) in part('unfiled').entries) {
+      if (unsent.contains(key)) {
+        _unfiled[key] = DateTime.parse(value! as String);
       }
     }
   }

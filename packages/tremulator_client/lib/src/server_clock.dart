@@ -210,10 +210,10 @@ class ServerClock {
   /// was unconfirmed, and the write time a reading now gives them. The
   /// caller records each ([History.dateQueued]) at the first reading, so it
   /// stays known after this boot ends.
-  List<(int, DateTime)> datable(List<Queued> outbox) => [
+  List<(int, Uint8List, DateTime)> datable(List<Queued> outbox) => [
     for (final q in outbox)
       if (q.written == null && q.boot == _currentKey)
-        if (writtenOf(q) case final DateTime w) (q.row, w),
+        if (writtenOf(q) case final DateTime w) (q.row, q.id, w),
   ];
 
   /// Whether the time [q] was written can be known yet: false while it was
