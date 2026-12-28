@@ -7,7 +7,6 @@
 // Found by the twenty-seventh review: 2674acb1 dropped every call setup
 // message past 90 s in the client, a hang-up too, so a phone already
 // ringing kept ringing.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -58,7 +57,12 @@ void main() {
     );
     for (final m in got) {
       expect(m.age, isNotNull);
-      expect(m.age, greaterThanOrEqualTo(const Duration(minutes: 2)));
+      // The Date is whole seconds (RFC 9110 section 5.6.7), so the age
+      // can read up to a second short.
+      expect(
+        m.age,
+        greaterThanOrEqualTo(const Duration(minutes: 1, seconds: 59)),
+      );
       expect(m.age, lessThan(const Duration(minutes: 2, seconds: 10)));
     }
     await alice.close();
@@ -101,7 +105,13 @@ void main() {
     await bob.close();
   });
 
-  test('the age counts the time between the answer and the hand-on', () async {
+  // Matrix client-server API v1.13, Call Event Liveness: the age is "the
+  // event's age field in the sync response plus the time since it
+  // received the event from the homeserver"; the answer's time in transit
+  // is not added. Found by the twenty-eighth review: ages were taken
+  // against ServerClock.latest, which adds the last round trip and a
+  // second, so a slow answer made a fresh offer look old.
+  test('a slow answer does not age the offer', () async {
     final a = device('alice-phone');
     final b = device('bob-phone');
     final alice = await a.start();
@@ -111,14 +121,11 @@ void main() {
     final c = await alice.open('bob-phone');
     await bob.collect();
     await alice.sendCall(c, offer);
-    // The server answers at once; the answer takes 6 s to reach the phone.
-    final release = b.wire.holdNextCollectAnswer();
-    final collecting = bob.collect();
-    await Future<void>.delayed(const Duration(seconds: 6));
-    release();
-    await collecting;
+    // Every answer takes 25 s to come back, by the phone's time since boot.
+    b.wire.answerTakes = const Duration(seconds: 25);
+    await bob.collect();
     expect(got.single.age, isNotNull);
-    expect(got.single.age, greaterThanOrEqualTo(const Duration(seconds: 6)));
+    expect(got.single.age, lessThan(const Duration(seconds: 10)));
     await alice.close();
     await bob.close();
   });

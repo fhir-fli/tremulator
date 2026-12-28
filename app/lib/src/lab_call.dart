@@ -448,8 +448,16 @@ Future<void> _run(
   final peer = o.peer;
   if (peer == null) {
     final ringing = calls.ringing.first;
+    // An offer past its lifetime never rings (Calls.offerLifetime); the run
+    // then ends as failed rather than waiting for a ring that cannot come.
+    final missed = calls.missed.first;
     log({'event': 'waiting-for-call'});
-    call = await ringing;
+    final first = await Future.any<Object>([ringing, missed]);
+    if (first is MissedCall) {
+      log({'event': 'call-missed', 'call': first.id});
+      throw StateError('the call was missed before it rang');
+    }
+    call = first as Call;
     _show(call, remote, sound, notice, log, o.tapVideoAfter);
     await call.answer(media: media);
   } else {

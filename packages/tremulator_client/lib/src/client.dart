@@ -2063,14 +2063,14 @@ class Client {
     final r = await c.receive(e.bytes);
     if (r is ReceivedMessage) {
       if (e.label == Label.call) {
-        // Aged when handed on, not when the server answered: a slow
-        // catch-up between the two counts (Matrix client-server API
-        // v1.13, Call Event Liveness: "the event's age field ... plus the
-        // time since it received the event").
+        // Matrix client-server API v1.13, Call Event Liveness: "the
+        // event's age field in the sync response plus the time since it
+        // received the event from the homeserver". The answer's Date
+        // carried forward by time since boot is exactly that
+        // (ServerClock.confirmed); the answer's time in transit is not
+        // added, so a slow link does not make a fresh offer look old.
         final stored = _storedAt(e);
-        // The latest the server's time can be, so an age is never
-        // understated (ServerClock.latest).
-        final now = clock.latest ?? date;
+        final now = clock.confirmed ?? date;
         _incoming.add(
           Incoming(
             conversation: id,

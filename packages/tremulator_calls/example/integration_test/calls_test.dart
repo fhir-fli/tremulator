@@ -467,13 +467,36 @@ void main() {
         await bobsCall.ended.timeout(const Duration(seconds: 30)),
         'missed',
       );
-      // Within the lifetime of the offer, counted from when it was stored.
-      expect(
-        DateTime.now().difference(rangAt),
-        lessThanOrEqualTo(const Duration(seconds: 7)),
-      );
+      // At the offer's lifetime, counted from when it was stored: it rang
+      // within a couple of seconds of being stored, so between 4 s and 7 s.
+      final rang = DateTime.now().difference(rangAt);
+      expect(rang, greaterThanOrEqualTo(const Duration(seconds: 4)));
+      expect(rang, lessThanOrEqualTo(const Duration(seconds: 7)));
       expect((await missed.timeout(const Duration(seconds: 1))).id, call.id);
       call.connected.ignore();
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
+  // Found by the twenty-eighth review: answer() on a call the ring timer
+  // had ended opened a connection nothing would close.
+  testWidgets(
+    'answering a call that already ended as missed is refused and opens '
+    'nothing',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      final bobCalls = Calls(bob, offerLifetime: const Duration(seconds: 3));
+      final ringing = bobCalls.ringing.first;
+      final call = await aliceCalls.start(conversation);
+      call.connected.ignore();
+      final bobsCall = await ringing.timeout(const Duration(seconds: 30));
+      expect(
+        await bobsCall.ended.timeout(const Duration(seconds: 30)),
+        'missed',
+      );
+      await expectLater(bobsCall.answer(), throwsA(isA<StateError>()));
+      expect(bobsCall.connection, isNull);
       await aliceCalls.close();
       await bobCalls.close();
     },

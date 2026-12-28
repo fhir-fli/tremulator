@@ -158,7 +158,7 @@ class ServerClock {
   /// The latest the server's time can be now, on confirmed time: ages are
   /// measured against this, so an age is never understated
   /// (F01-STEP3-PLAN.md, the outbox).
-  DateTime? get latest => confirmed?.add(_slack);
+  DateTime? get _latest => confirmed?.add(_slack);
 
   /// The time messages are hidden by: [confirmed] if there is one, else the
   /// phone's clock corrected by the last offset, else the phone's clock.
@@ -232,7 +232,7 @@ class ServerClock {
   /// confirmed time, and only while younger than [limit]. One whose write
   /// time can never be known counts as older.
   bool mayResend(Queued q, Duration limit) {
-    final now = latest;
+    final now = _latest;
     if (now == null || !settled(q)) {
       return false;
     }

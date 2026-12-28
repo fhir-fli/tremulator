@@ -535,6 +535,13 @@ class Call {
     if (outgoing || offer == null) {
       throw StateError('only a ringing incoming call can be answered');
     }
+    if (_ended.isCompleted) {
+      // Missed, or hung up by the caller, before the tap: a connection
+      // opened now would never be closed (Matrix client-server API v1.13,
+      // m.call.invite lifetime: "no longer show the call as awaiting an
+      // answer").
+      throw StateError('the call has ended');
+    }
     _ringTimer?.cancel();
     _startSetupClock();
     await _open(media);

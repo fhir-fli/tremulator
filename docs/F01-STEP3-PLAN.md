@@ -729,6 +729,21 @@ seconds).
   and a lost offer ends on the caller's phone at its setup deadline. The
   lab app had not been given a history store since this step began; it
   now opens one.
+  The twenty-eighth review raised five, which I reproduced where they
+  could fail. Ages were taken against ServerClock.latest, which adds the
+  last round trip and a second: an answer taking 25 s made a fresh offer
+  26.3 s old (measured), so an offer 60 to 89 s old would never ring
+  while the caller still waited. Matrix counts "the event's age field in
+  the sync response plus the time since it received the event", with no
+  transit added; ages now use ServerClock.confirmed, the answer's Date
+  carried forward. The test that held an answer 6 s had asserted the
+  wrong rule and is replaced by the slow-answer test. Answering a call
+  the ring timer had already ended opened a connection nothing closed;
+  answer() now refuses an ended call. The unanswered-ring test had no
+  lower bound (a timer firing at once passed); it now needs 4 to 7 s on
+  a 6 s lifetime. The lab callee waited forever on an offer that would
+  never ring; it now ends the run on Calls.missed (not run: the lab needs
+  the Docker network).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
