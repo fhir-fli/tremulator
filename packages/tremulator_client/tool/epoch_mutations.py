@@ -80,7 +80,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Twelfth fresh review 2026-12-28.
              "registeronlyincollect",
              # Thirteenth fresh review 2026-12-28.
-             "registerbeforesave", "statusbyvalue", "noregisterreoffer"]
+             "registerbeforesave", "statusbyvalue", "noregisterreoffer",
+             # Fourteenth fresh review 2026-12-28.
+             "noregisterdrain", "earlytickaftermark"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -479,6 +481,11 @@ if m=='statusbyvalue':
 if m=='noregisterreoffer':
     rep('''      // "register() first" on the next refreshKeys).
       await _register();''','''      // "register() first" on the next refreshKeys).''')
+if m=='noregisterdrain': rep('''    // measured: "register() first" after an offline start).
+    await _register();''','''    // measured: "register() first" after an offline start).''')
+if m=='earlytickaftermark': rep('''        // measured: ticks gave [1], not [1, 2]).
+        if (!changed.any(''','''        // measured: ticks gave [1], not [1, 2]).
+        if (false && !changed.any(''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

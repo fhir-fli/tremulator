@@ -535,6 +535,17 @@ seconds).
   earlier hour leaves no gap. A key store failure while registering is
   reported as registration not finished, not as a failure to encrypt
   (which drops a tick report after five); traced, not reproduced.
+  A fourteenth review found nothing in that change, and two older
+  defects, measured: refreshKeys after an offline start failed with
+  "register() first" when its catch-up had blobs to read (the drain, a
+  call's send and a welcome now register first); and a seen tick saved
+  for a message still in the outbox, whose status mark then failed, was
+  never handed on once the message was filed (it is now handed on as
+  soon as it is saved with the message). Measured cost, not a defect: on
+  a loaded desktop with 480 hours each holding a mark, `marked()` took
+  13.4 ms and `mark()` 50 ms; a no-row status change at index n probes
+  n+1 marks and writes n+2, so a status toggled many times grows as n
+  squared. Not measured on a phone.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

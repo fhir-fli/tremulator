@@ -1298,6 +1298,7 @@ class Client {
     Conversation conversation,
     String text,
   ) async {
+    await _register();
     final blob = await conversation.encrypt(
       Uint8List.fromList(utf8.encode(text)),
     );
@@ -2080,6 +2081,10 @@ class Client {
     // means more than a page share one millisecond: ask for twice as many,
     // and past what the server returns, read that millisecond by position
     // ([_crowded]).
+    // Read as this Device: a catch-up (refreshKeys) can drain before any
+    // collect has registered (fourteenth fresh review 2026-12-28,
+    // measured: "register() first" after an offline start).
+    await _register();
     final waiting = <Envelope>[];
     final seen = <String>{};
     final crowded = <String>[];
@@ -2305,6 +2310,7 @@ class Client {
     if (await c.epoch() == BigInt.zero) {
       return;
     }
+    await _register();
     await mailbox.send(
       to: w.peer,
       label: Label.welcome,
@@ -2625,6 +2631,15 @@ class Client {
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
         (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
         _saveState();
+        // Saved with the message now: handed on even if the mark below
+        // fails, since a retry may find the message filed with this status
+        // already and skip it (fourteenth fresh review 2026-12-28,
+        // measured: ticks gave [1], not [1, 2]).
+        if (!changed.any(
+          (x) => _sameBytes(x.messageId, t.messageId) && x.status == t.status,
+        )) {
+          changed.add(t);
+        }
       }
       // The value first, then the whole chain again with this until: the
       // marks of an earlier report live in an earlier hour and may be
@@ -2638,7 +2653,11 @@ class Client {
       // collect, which must hand the status on (sixth fresh review
       // 2026-12-27).
       _lastTick[tk] = t.status;
-      changed.add(t);
+      if (!changed.any(
+        (x) => _sameBytes(x.messageId, t.messageId) && x.status == t.status,
+      )) {
+        changed.add(t);
+      }
     }
   }
 
