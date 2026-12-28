@@ -528,7 +528,7 @@ void main() {
     });
   });
 
-  test('ticks still waiting at close are counted as lost', () async {
+  test('ticks still waiting at close are counted', () async {
     final log = <Map<String, Object?>>[];
     final wire = Wire();
     final dave = await Client.start(
@@ -546,7 +546,7 @@ void main() {
     expect(dave.ticksWaiting, 1);
     await dave.close();
     expect(
-      log.where((e) => e['event'] == 'ticks-lost-at-close').single['count'],
+      log.where((e) => e['event'] == 'ticks-waiting-at-close').single['count'],
       1,
     );
   });

@@ -226,12 +226,12 @@ class _MemoryHistory implements History {
       due: due,
       record: q.record,
     );
-    await dropQueued(row);
+    _box.removeWhere((q) => q.row == row);
   }
 
   @override
-  Future<void> dropQueued(int row) async =>
-      _box.removeWhere((q) => q.row == row);
+  Future<void> dropQueued(int row, Uint8List id) async =>
+      _box.removeWhere((q) => q.row == row && _same(q.id, id));
 
   @override
   Uint8List? state(String key) => _state[key];

@@ -212,6 +212,28 @@ void main() {
     }
   });
 
+  test('dropping an outbox row whose number now holds another message '
+      'does nothing', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      final a = await h.queue(
+        conversation: conv,
+        id: bytes('a'),
+        record: bytes('a'),
+      );
+      await h.dropQueued(a, bytes('a'));
+      final b = await h.queue(
+        conversation: conv,
+        id: bytes('b'),
+        record: bytes('b'),
+      );
+      await h.dropQueued(b, bytes('a'));
+      expect([for (final q in h.outbox()) utf8.decode(q.record)], ['b']);
+      await h.dropQueued(b, bytes('b'));
+      expect(h.outbox(), isEmpty);
+      await h.close();
+    }
+  });
+
   test('messages due at or before dueAfter are left out', () async {
     for (final h in [await p.open(), memoryHistory()]) {
       await keepText(h, 'due', at(base, 10));

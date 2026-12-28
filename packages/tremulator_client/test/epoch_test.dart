@@ -1151,8 +1151,8 @@ void main() {
     });
 
     test('a rejoin whose commit never reached the server, then a restart: '
-        'the first send finds it missing, rejoins, and re-encrypts a '
-        'message written in the lost state', () async {
+        'the kept commit is offered again, and a message written in that '
+        'state goes', () async {
       final c = await dana.open('bob-phone');
       await bob.collect();
       // As in the test above, but the rejoin's offer fails.
@@ -1164,21 +1164,63 @@ void main() {
       await dana.collect();
       expect(events(danaLog, 'catch-up-failed'), hasLength(1));
       wire.commitPostsBeforeFailing = null;
-      // Written in the rejoined state, which the server does not hold.
-      final o = await dana.prepare(view, 'written before the restart');
+      // Written in the rejoined state, which the server does not hold; the
+      // app stops before sending it, so it waits in the outbox.
+      await dana.prepare(view, 'written before the restart');
+      // The app restarts on the same store; its outbox resends the message,
+      // encrypted again.
       final againLog = <Map<String, Object?>>[];
       final again = await Client.start(
-        history: memoryHistory(),
+        history: dana.history,
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,
       );
       addTearDown(again.mailbox.close);
-      await again.deliver(o);
+      await again.resendOutbox();
+      expect(events(againLog, 'commit-reoffered'), hasLength(1));
+      expect(events(againLog, 'commit-missing'), isEmpty);
+      expect(events(againLog, 'resent'), hasLength(1));
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['written before the restart']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('a rejoin whose commit never reached the server and was not kept '
+        '(the app died before saving it), then a restart: the first send '
+        'finds it missing, rejoins, and encrypts the message again', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      // As in the test above, but the rejoin's offer fails.
+      wire.loseNextPostAnswer = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      final view = dana.keys.conversation(c.id);
+      await view.discard();
+      wire.commitPostsBeforeFailing = 1;
+      await dana.collect();
+      expect(events(danaLog, 'catch-up-failed'), hasLength(1));
+      wire.commitPostsBeforeFailing = null;
+      // Written in the rejoined state, which the server does not hold; the
+      // app stops before sending it, so it waits in the outbox.
+      await dana.prepare(view, 'written before the restart');
+      // The app died before it kept the commit's bytes.
+      dana.history.setState('client-state', null);
+      // The app restarts on the same store; its outbox resends the message,
+      // encrypted again.
+      final againLog = <Map<String, Object?>>[];
+      final again = await Client.start(
+        history: dana.history,
+        keys: dana.keys,
+        mailbox: Mailbox(base: server.base),
+        report: againLog.add,
+      );
+      addTearDown(again.mailbox.close);
+      await again.resendOutbox();
       expect(events(againLog, 'commit-missing'), hasLength(1));
       expect(events(againLog, 'rejoined'), hasLength(1));
-      // The new state has the same epoch number as the lost one.
-      expect(o.resealed, 1);
+      expect(events(againLog, 'resent'), hasLength(1));
       final got = <Incoming>[];
       bob.incoming.listen(got.add);
       await bob.collect();

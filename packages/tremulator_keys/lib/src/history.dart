@@ -180,8 +180,10 @@ abstract class History {
   /// Moves an outbox message the server took ([sentQueued]) into history.
   Future<void> finishSend(int row);
 
-  /// Removes an outbox message without keeping it.
-  Future<void> dropQueued(int row);
+  /// Removes outbox message [id] at [row] without keeping it. Nothing if
+  /// that row now holds another message: row numbers can be used again
+  /// once a row is gone.
+  Future<void> dropQueued(int row, Uint8List id);
 
   /// A value of the client's own state, or null.
   Uint8List? state(String key);

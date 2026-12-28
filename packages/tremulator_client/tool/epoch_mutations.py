@@ -40,7 +40,13 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # F01 step 3: the outbox and statuses kept in sent rows.
              "samesecond", "nofinishsend", "nofirsttime", "phonefallback",
              "noresenddeliver", "noagecheck", "noprepareheld",
-             "nodeliveringskip", "nocollectresend", "norowtick"]
+             "nodeliveringskip", "nocollectresend", "norowtick",
+             # Fresh review 2026-12-27: store failures, the delivered tick
+             # first, state kept across restarts, outbox rows held per send.
+             "nostoreerror", "tickinhandon", "noloadstate", "nosaveticks",
+             "nosaveready", "nosavewelcomes", "nosaveunoffered",
+             "nosaveearly", "nodiscardcheck", "nodeliverwait",
+             "noresendrecheck", "nohandlelock"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -92,7 +98,7 @@ if m=='lookupfirst': rep('''        epoch: await conversation.epoch() + BigInt.o
 if m=='nounofferedcheck': rep('          _unoffered.containsKey(k) ||\n','')
 if m=='noreoffer': rep('    if (unoffered != null) {','    if (false && unoffered != null) {')
 if m=='nomissing': rep('      if (mine == null) {','      if (false && mine == null) {')
-if m=='notag': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (epoch != o.epoch) {')
+if m=='notag': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (epoch != o.epoch) {')
 if m=='nochecked': rep('      if (!_checked.contains(k) ||','      if (')
 if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
@@ -183,9 +189,9 @@ if m=='nodueagain': rep('''        reason = await _dueReason(conversation);
 if m=='noagelimit': rep('''    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
       return 'age';
     }''',"")
-if m=='nosendstaken': rep('''    _unoffered[k] = (change: change, epoch: epoch);
+if m=='nosendstaken': rep('''    _saveState();
     await _sendsTaken(k);
-''','''    _unoffered[k] = (change: change, epoch: epoch);
+''','''    _saveState();
 ''')
 if m=='nocountcatch': rep('''      try {
         await sealedIn.countSent();
@@ -193,35 +199,83 @@ if m=='nocountcatch': rep('''      try {
         await sealedIn.countSent();
       } on StateError catch (e) {''')
 if m=='noupto': rep('      if (upTo != null && epoch >= upTo) {','      if (false) {')
-if m=='nokeeprow': rep('''        final fresh = await history.keep(
-          conversation: c.id,
-          id: mid,
-          time: time,
-          due: due,
-          record: kept.record,
+if m=='nokeeprow': rep('''        final fresh = await _stored(
+          () => history.keep(
+            conversation: c.id,
+            id: mid,
+            time: time,
+            due: due,
+            record: kept.record,
+          ),
         );''','''        const fresh = true;''')
-if m=='notakencheck': rep('        if (history.marked(MarkKind.taken, blob)) {','        if (false) {')
-if m=='nohandedcheck': rep('    if (_handed.contains(key) || history.marked(MarkKind.handed, handed)) {','    if (_handed.contains(key)) {')
+if m=='notakencheck': rep('    if (await _stored(() => history.marked(MarkKind.taken, blob))) {','    if (false) {')
+if m=='nohandedcheck': rep('''    if (_handed.contains(key) ||
+        await _stored(() => history.marked(MarkKind.handed, handed))) {''','''    if (_handed.contains(key)) {''')
 if m=='nofreshcheck': rep('        if (!fresh) {\n          // Kept before','        if (false) {\n          // Kept before')
 if m=='nopastdue': rep('        if (!due.isAfter(date)) {','        if (false) {')
 if m=='noclamp': rep('final time = stored == null || !stored.isBefore(latest) ? date : stored;','final time = stored ?? date;')
 if m=='nohiding': rep('      dueAfter: clock.hiding,\n','')
-if m=='handonfirst': rep('            handOn = await _keep(c, e, seen, date);','            handOn = await _keep(c, e, seen, date);\n            handOn?.call();\n            handOn = null;')
-if m=='takenafter': rep('''        await history.mark(MarkKind.taken, blob, date.add(limit));
-        final r = await c.receive(e.bytes);''','''        final r = await c.receive(e.bytes);
-        await history.mark(MarkKind.taken, blob, date.add(limit));''')
+if m=='handonfirst': rep('        handOn = await _keep(c, e, seen, date);','        handOn = await _keep(c, e, seen, date);\n        handOn?.call();\n        handOn = null;')
+if m=='takenafter': rep('''    await _stored(
+      () => history.mark(MarkKind.taken, blob, date.add(limit)),
+    );
+    final r = await c.receive(e.bytes);''','''    final r = await c.receive(e.bytes);
+    await _stored(
+      () => history.mark(MarkKind.taken, blob, date.add(limit)),
+    );''')
 if m=='samesecond': rep('        final latest = date.add(const Duration(seconds: 1));','        final latest = date;')
 if m=='nofinishsend': rep('    await history.finishSend(row);\n','')
-if m=='nofirsttime': rep('      await _tookFirst(o, a.stored ?? a.date);','      await _tookFirst(o, null);')
-if m=='phonefallback': rep('      await _tookFirst(o, a.stored ?? a.date);','      await _tookFirst(o, a.stored ?? mailbox.phoneClock());')
-if m=='noresenddeliver': rep('''        await deliver(o);
+if m=='nofirsttime': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, null);')
+if m=='phonefallback': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, a.stored ?? mailbox.phoneClock());')
+if m=='noresenddeliver': rep('''        await _deliverRow(q.row, o);
         report({'event': 'resent', 'message-id': hexOf(q.id)});''','''        report({'event': 'resent', 'message-id': hexOf(q.id)});''')
 if m=='noagecheck': rep('      if (q.due == null && !clock.mayResend(q, limit)) {','      if (false) {')
-if m=='noprepareheld': rep('    _delivering.add(o._row!);\n','')
-if m=='nodeliveringskip': rep('      if (_closed || _delivering.contains(q.row)) {','      if (_closed) {')
+if m=='noprepareheld': rep('    _prepared.add(o._row!);\n','')
+if m=='nodeliveringskip': rep('''      if (_closed ||
+          _delivering.containsKey(q.row) ||
+          _prepared.contains(q.row)) {''','''      if (_closed) {''')
 if m=='nocollectresend': rep('      unawaited(resendOutbox());\n','')
 if m=='norowtick': rep("        if (m['out'] == true) {","        if (false) {")
-if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
+if m=='nostoreerror': rep('      throw StoreError(e.message);','      rethrow;')
+if m=='tickinhandon':
+    rep('''        await _stored(
+          () => _queueTicks(c, [
+            (messageId: mid, status: Status.delivered.code),
+          ]),
+        );
+''','')
+    rep('''              inReplyTo: content.inReplyTo,
+            ),
+          );
+        };''','''              inReplyTo: content.inReplyTo,
+            ),
+          );
+          _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);
+        };''')
+if m=='noloadstate': rep('    client._loadState();\n','')
+if m=='nosaveticks': rep('''      'ticks': {
+        for (final MapEntry(:key, :value) in _pendingTicks.entries)''','''      'ticks': {
+        for (final MapEntry(:key, :value) in const <String, List<PerMessageStatus>>{}.entries)''')
+if m=='nosaveready': rep('''        for (final MapEntry(:key, :value) in _readyReports.entries)
+          key: {''','''        for (final MapEntry(:key, :value) in _readyReports.entries)
+          if (false) key: {''')
+if m=='nosavewelcomes': rep('''        for (final MapEntry(:key, :value) in _unwelcomed.entries)
+          key:''','''        for (final MapEntry(:key, :value) in _unwelcomed.entries)
+          if (false) key:''')
+if m=='nosaveunoffered': rep('''        for (final MapEntry(:key, :value) in _unoffered.entries)
+          key: {''','''        for (final MapEntry(:key, :value) in _unoffered.entries)
+          if (false) key: {''')
+if m=='nosaveearly': rep("      'early': _earlyTicks,\n","")
+if m=='nodiscardcheck': rep('''    if (_delivering.containsKey(m.row) || _prepared.contains(m.row)) {
+      return false;
+    }
+''','')
+if m=='nodeliverwait': rep('''      await running.then((_) {}, onError: (_) {});''','''      break;''')
+if m=='noresendrecheck': rep('''      // Discarded meanwhile, or sent by another path.
+      if (!history.outbox().any(''','''      // Discarded meanwhile, or sent by another path.
+      if (false && !history.outbox().any(''')
+if m=='nohandlelock': rep('await _locked(conversationKey(id), () => _handleMessage(e, id));','await _handleMessage(e, id);')
+if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
 

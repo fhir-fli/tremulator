@@ -1,6 +1,7 @@
 // What the client keeps on the phone, and when it deletes it
 // (F01-STEP3-PLAN.md, "What the client gains" and "When a message is due").
 // Phones here keep their keys and history in files, so they can restart.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -51,11 +52,14 @@ class Device {
     identity: await identity,
   );
 
+  /// The phone's key vault, kept across app restarts like the hardware.
+  late final FileKeyVault vault = FileKeyVault('${dir.path}/vault');
+
   Future<History> history() => openHistory(
     dbPath: '${dir.path}/history.db',
     storageKey: storageKey,
     account: name,
-    vault: FileKeyVault('${dir.path}/vault'),
+    vault: vault,
   );
 
   Future<Client> start({
@@ -81,11 +85,14 @@ class Device {
 class Crash implements Exception {}
 
 /// [inner], except that the step [crashAt] names dies: 'keep', 'handed'
-/// (its mark) or 'taken' (its mark).
+/// (its mark) or 'taken' (its mark). With [hold] set, the next taken mark
+/// waits for it, completing [reached] first.
 class CrashingHistory implements History {
   CrashingHistory(this.inner, this.crashAt);
   final History inner;
   final String crashAt;
+  Completer<void>? hold;
+  final Completer<void> reached = Completer();
 
   @override
   int get wrap => inner.wrap;
@@ -117,9 +124,15 @@ class CrashingHistory implements History {
   }
 
   @override
-  Future<void> mark(MarkKind kind, Uint8List id, DateTime until) {
+  Future<void> mark(MarkKind kind, Uint8List id, DateTime until) async {
     if (crashAt == kind.name) {
       throw Crash();
+    }
+    final h = hold;
+    if (kind == MarkKind.taken && h != null) {
+      hold = null;
+      reached.complete();
+      await h.future;
     }
     return inner.mark(kind, id, until);
   }
@@ -174,7 +187,7 @@ class CrashingHistory implements History {
   @override
   Future<void> finishSend(int row) => inner.finishSend(row);
   @override
-  Future<void> dropQueued(int row) => inner.dropQueued(row);
+  Future<void> dropQueued(int row, Uint8List id) => inner.dropQueued(row, id);
   @override
   Uint8List? state(String key) => inner.state(key);
   @override
@@ -405,6 +418,10 @@ void main() {
         expect((first.length, again.length), (want1, want2));
         expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
         expect(await bob.mailbox.pending(), 0);
+        // Its delivered tick reaches Alice.
+        await bob.flushTicks();
+        await alice.collect();
+        expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
         // The keys after it are whole.
         await alice.send(c, 'two');
         await bob.collect();
@@ -440,6 +457,61 @@ void main() {
       expect(got, isEmpty);
       expect(b.log.where((e) => e['event'] == 'duplicate'), hasLength(1));
       expect(bob.history.messages(c.id), hasLength(1));
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a store failure leaves the message on the server, not reported '
+        'undecryptable, and the next collect keeps it', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await alice.send(c, 'stored later');
+      // The phone's vault refuses (locked): a new hour cannot be kept.
+      b.vault.refused.add('seal');
+      await expectLater(bob.collect(), completes);
+      expect(await bob.mailbox.pending(), 1);
+      expect(bob.history.messages(c.id), isEmpty);
+      expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
+      b.vault.refused.clear();
+      await bob.collect();
+      expect([for (final m in bob.messages(c.id)) m.text], ['stored later']);
+      expect(await bob.mailbox.pending(), 0);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a send that catches up while a collect is between keeping a '
+        'message and processing it waits, and the message is read', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      var bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await bob.close();
+      // A message, then a key change behind it on the server.
+      await alice.send(c, 'before the change');
+      await alice.refreshKeys(c);
+      final keys = await b.keys();
+      final gate = Completer<void>();
+      final held = CrashingHistory(await b.history(), 'none')..hold = gate;
+      bob = await b.start(keys: keys, history: held);
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      final collecting = bob.collect();
+      await held.reached.future;
+      // Bob writes meanwhile: his send catches up through the change.
+      final sending = bob.send(bob.keys.conversation(c.id), 'reply');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      gate.complete();
+      await collecting;
+      await sending;
+      expect([for (final m in got) m.text], ['before the change']);
+      expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
       await alice.close();
       await bob.close();
     });
@@ -662,6 +734,107 @@ void main() {
       await bob.close();
     });
 
+    test('a status that comes while the message is still in the outbox '
+        'reaches its row after a restart', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      // The server takes it; the answer is lost.
+      a.wire.loseNextPostAnswer = true;
+      await expectLater(alice.send(c, 'lost answer'), throwsA(anything));
+      await bob.collect();
+      await bob.flushTicks();
+      // Alice reads the tick; her resend fails, so the row stays.
+      a.wire.failOtherPosts = true;
+      await alice.collect();
+      expect([for (final m in alice.unsent(c.id)) m.text], ['lost answer']);
+      await alice.close();
+      a.wire.failOtherPosts = false;
+      alice = await a.start();
+      await alice.resendOutbox();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a message being resent cannot be discarded, and a second send of '
+        'it waits and sends nothing more', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      final o = await alice.prepare(c, 'busy');
+      await expectLater(alice.deliver(o), throwsA(isA<MailboxError>()));
+      a.wire.failOtherPosts = false;
+      final release = a.wire.holdNextOtherPost();
+      final resending = alice.resendOutbox();
+      while (a.wire.otherPostsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(await alice.discard(alice.unsent(c.id).single), isFalse);
+      final again = alice.deliver(o);
+      release();
+      await resending;
+      await again;
+      expect(alice.unsent(c.id), isEmpty);
+      expect(shown(alice, c), ['out:busy']);
+      expect(await bob.mailbox.pending(), 1);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a discarded message is gone and is not resent', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      await expectLater(alice.send(c, 'never'), throwsA(isA<MailboxError>()));
+      a.wire.failOtherPosts = false;
+      expect(await alice.discard(alice.unsent(c.id).single), isTrue);
+      await alice.resendOutbox();
+      expect(alice.unsent(c.id), isEmpty);
+      expect(await bob.mailbox.pending(), 0);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a message discarded while another is resent is not sent', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      for (final t in ['first', 'second']) {
+        await expectLater(alice.send(c, t), throwsA(isA<MailboxError>()));
+      }
+      a.wire.failOtherPosts = false;
+      final release = a.wire.holdNextOtherPost();
+      final resending = alice.resendOutbox();
+      while (a.wire.otherPostsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final second = alice.unsent(c.id).last;
+      expect(second.text, 'second');
+      expect(await alice.discard(second), isTrue);
+      release();
+      await resending;
+      expect(shown(alice, c), ['out:first']);
+      expect(await bob.mailbox.pending(), 1);
+      await alice.close();
+      await bob.close();
+    });
+
     test('a message being sent is left to its sender by the resend', () async {
       final a = device('alice-phone');
       final b = device('bob-phone');
@@ -771,6 +944,122 @@ void main() {
         await bob.close();
       });
     }
+  });
+
+  // F01-STEP3-PLAN.md, "What survives a restart today": each row's state
+  // set, the app restarted, and the outcome in its right-hand column does
+  // not happen.
+  group('state across a restart', () {
+    test('a delivered tick whose report failed goes after a restart', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      var bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await alice.send(c, 'tick me');
+      b.wire.failOtherPosts = true;
+      await bob.collect();
+      await bob.flushTicks();
+      expect(bob.ticksWaiting, 1);
+      await bob.close();
+      b.wire.failOtherPosts = false;
+      bob = await b.start();
+      await bob.flushTicks();
+      expect(bob.ticksWaiting, 0);
+      await alice.collect();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
+      await alice.close();
+      await bob.close();
+    });
+
+    test(
+      'a seen tick queued with the link down goes after a restart',
+      () async {
+        final a = device('alice-phone');
+        final b = device('bob-phone');
+        final alice = await a.start();
+        var bob = await b.start();
+        final c = await alice.open('bob-phone');
+        await bob.collect();
+        final id = await alice.send(c, 'see me');
+        await bob.collect();
+        await bob.flushTicks();
+        await bob.close();
+        // A fresh start knows no device ids: with the link down the report
+        // cannot even be written, so the tick stays queued.
+        bob = await b.start();
+        b.wire.failAll = true;
+        await bob.markSeen(bob.keys.conversation(c.id), [id]);
+        expect(bob.ticksWaiting, 1);
+        await bob.close();
+        b.wire.failAll = false;
+        bob = await b.start();
+        await bob.flushTicks();
+        await alice.collect();
+        expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+        await alice.close();
+        await bob.close();
+      },
+    );
+
+    test('a welcome the server did not take goes after a restart, and the '
+        'new member joins', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      // The commit goes; the welcome does not.
+      a.wire.failOtherPosts = true;
+      final c = await alice.open('bob-phone');
+      await alice.close();
+      a.wire.failOtherPosts = false;
+      alice = await a.start();
+      await alice.collect();
+      expect(a.log.where((e) => e['event'] == 'welcome-sent'), hasLength(1));
+      await bob.collect();
+      await alice.send(alice.keys.conversation(c.id), 'joined?');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['joined?']);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a key change whose offer failed is offered again after a '
+        'restart, not dropped', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      final before = await c.epoch();
+      a.wire.failCommitPosts = true;
+      try {
+        await alice.refreshKeys(c);
+      } on MailboxError {
+        // Kept, to offer again.
+      }
+      await alice.close();
+      a.wire.failCommitPosts = false;
+      alice = await a.start();
+      await alice.collect();
+      expect(
+        a.log.where((e) => e['event'] == 'commit-reoffered'),
+        hasLength(1),
+      );
+      final now = alice.keys.conversation(c.id);
+      expect(await now.epoch(), before + BigInt.one);
+      await alice.send(now, 'after the change');
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the change']);
+      await alice.close();
+      await bob.close();
+    });
   });
 
   test('a memory history works for clients that never restart', () async {

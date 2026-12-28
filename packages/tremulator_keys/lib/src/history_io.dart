@@ -658,9 +658,12 @@ class _History implements History {
   });
 
   @override
-  Future<void> dropQueued(int row) => _serial(
+  Future<void> dropQueued(int row, Uint8List id) => _serial(
     () async => _guard(
-      () => _box.execute('DELETE FROM item WHERE row = ?', [row]),
+      () => _box.execute('DELETE FROM item WHERE row = ? AND id = ?', [
+        row,
+        id,
+      ]),
     ),
   );
 

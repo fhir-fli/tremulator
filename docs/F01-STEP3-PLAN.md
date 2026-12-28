@@ -328,7 +328,11 @@ seconds).
   its own stored time, and a copy resealed in a new epoch gets a new one;
   sender and receivers agree to within the time between those sends.
   `Mailbox.send` returns the stored time for this; if the server's answer
-  has none, the answer's Date is used. Both rules read the
+  has none, the answer's Date is used. It is written to the outbox row
+  only once every recipient has the message, since a row with a due time
+  is one being moved into history (a purge finishes the move); until
+  then it is held in memory, and a restart sends the message again.
+  Revised 2026-12-27 after a fresh review. Both rules read the
   server's clock, so the sender's phone clock plays no part.
 - The limit: 10 days. The group's own number (SPEC.md) comes with groups
   (F19 on); nothing in the code holds it yet. What a changed number does to
@@ -382,6 +386,14 @@ seconds).
   the collect crash tests check that none of this loses a message.
 - The rest of the state in the table is written as it changes and read at
   open.
+- A failure of the phone's own store while a collected blob is handled (a
+  vault refusal, a full disk, a damaged file) leaves the blob on the
+  server for the next collect: not acknowledged, not reported
+  undecryptable. A message is handled under its conversation's lock, from
+  the epoch check to the processing, so a send's catch-up cannot move the
+  epoch between keeping it and using up its key. Both found by a fresh
+  review 2026-12-27; the second was seen failing in a test before the
+  fix.
 
 ## Proof
 
