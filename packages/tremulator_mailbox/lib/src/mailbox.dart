@@ -205,7 +205,7 @@ class Mailbox {
       (h) => _client.get(_uri('Device/$deviceId'), headers: h),
     );
     _check(r, [200]);
-    final d = Device.fromJsonString(r.body);
+    final d = _read(r, Device.fromJsonString);
     for (final i in d.identifier ?? const <Identifier>[]) {
       if (i.system?.valueString == signingKeySystem &&
           i.value?.valueString != null) {
@@ -624,7 +624,7 @@ class Mailbox {
   SendAnswer _answerOf(http.Response r) {
     final id = _idOf(r);
     DateTime? stored;
-    final body = jsonDecode(r.body);
+    final body = _read(r, jsonDecode);
     if (body is Map<String, dynamic>) {
       final meta = body['meta'];
       final last = meta is Map<String, dynamic> ? meta['lastUpdated'] : null;
@@ -644,7 +644,7 @@ class Mailbox {
   ) async {
     final r = await _send((h) => _client.get(_uri(type, params), headers: h));
     _check(r, [200]);
-    return (Bundle.fromJsonString(r.body), dateOf(r));
+    return (_read(r, Bundle.fromJsonString), dateOf(r));
   }
 
   Uri _uri(String path, [Map<String, String>? params]) => base.replace(
@@ -652,8 +652,26 @@ class Mailbox {
     queryParameters: {...?params, '_format': 'json'},
   );
 
+  /// Parses an answer's body, which comes back as a [MailboxError] when it
+  /// is not what a FHIR server sends: a hotel or airport sign-in page
+  /// answers 200 with HTML (seventeenth fresh review 2026-12-28, measured:
+  /// a FormatException escaped an automatic resend and was uncaught).
+  T _read<T>(http.Response r, T Function(String) parse) {
+    try {
+      return parse(r.body);
+    } on MailboxError {
+      rethrow;
+    } catch (e) {
+      final start = r.body.length > 80 ? r.body.substring(0, 80) : r.body;
+      throw MailboxError(
+        '${r.request?.method} ${r.request?.url}: ${r.statusCode} answer is '
+        'not FHIR JSON ($e): $start',
+      );
+    }
+  }
+
   String _idOf(http.Response r) {
-    final body = jsonDecode(r.body);
+    final body = _read(r, jsonDecode);
     final id = body is Map<String, dynamic> ? body['id'] : null;
     if (id is! String) {
       throw MailboxError('server answered ${r.statusCode} without an id');

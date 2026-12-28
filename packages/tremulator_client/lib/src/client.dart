@@ -356,6 +356,22 @@ class Client {
       client._conversations[conversationKey(c.id)] = c;
     }
     client._loadState();
+    // A conversation still at epoch 0 with no held change is an open() the
+    // app died in before its first save: nothing was offered or sent, and
+    // left in place it would be caught up and change its key alone
+    // forever (D22; seventeenth fresh review 2026-12-28, measured: one
+    // collect logged refreshed-keys for it). An open whose change was held
+    // is offered again at its catch-up.
+    for (final MapEntry(:key, value: c)
+        in client._conversations.entries.toList()) {
+      if (!client._unoffered.containsKey(key) &&
+          await c.epoch() == BigInt.zero) {
+        client._conversations.remove(key);
+        client._unwelcomed.remove(key);
+        await c.destroy();
+        client.report({'event': 'unoffered-dropped', 'conversation': key});
+      }
+    }
     await client._writeLoadedEarly();
     // Messages that fell due while the app was closed, if the time is
     // confirmed (a reading from this boot), before anything is shown.
@@ -553,8 +569,18 @@ class Client {
       throw MailboxError('$peerName has no key packages left');
     }
     final conversation = await keys.start();
-    final change = await conversation.add([kp]);
     final k = conversationKey(conversation.id);
+    final Change change;
+    final BigInt epoch;
+    try {
+      change = await conversation.add([kp]);
+      epoch = await conversation.epoch() + BigInt.one;
+    } on Object {
+      // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
+      // failure here left a conversation of one in the key store).
+      await conversation.destroy();
+      rethrow;
+    }
     // Kept with the held change, in the same save: an app that dies
     // between the two would offer the add again after a restart with no
     // welcome to follow, and the peer could never join (fourth fresh
@@ -563,7 +589,6 @@ class Client {
     // With no wait between this and _offer's save, which writes both
     // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
     // could keep the welcome without its held change).
-    final epoch = await conversation.epoch() + BigInt.one;
     _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
     final bool accepted;
     try {
@@ -1553,6 +1578,18 @@ class Client {
         return handled + await _collectNow();
       }
       return handled;
+    } on Object {
+      // A wake-up folded into this collect got 0 back and waits on it: a
+      // collect that throws (an acknowledgement the server refused) goes
+      // again on the retry timer, as one that breaks off does. The caller
+      // still gets the error (seventeenth fresh review 2026-12-28,
+      // measured: the folded message never came).
+      if (_again) {
+        _again = false;
+        _brokeOff = true;
+        _retryCollect();
+      }
+      rethrow;
     } finally {
       _collecting = false;
     }

@@ -87,7 +87,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "noearlyrevert", "deliveredafterread", "gatherbyvalue",
              # Sixteenth fresh review 2026-12-28.
              "nounnotedcheck", "unnotedremovedfirst", "rowbranchregather",
-             "unnotednotkept"]
+             "unnotednotkept",
+             # Seventeenth fresh review 2026-12-28.
+             "nothrownretry", "noorphandrop", "noopenaddguard"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -151,10 +153,10 @@ if m=='noapplyown': rep('        if (await _applyOwn(c, next)) {','        if (f
 if m=='applyownnotag': rep('    return _sameBytes(await c.confirmationTag(), theirs);','    return theirs.isNotEmpty;')
 if m=='nodiscard': rep('          await c.discard();\n','')
 if m=='openwelcomefirst':
-    rep('''    final conversation = await keys.start();
-    final change = await conversation.add([kp]);''','''    final conversation = await keys.start();
-    final change = await conversation.add([kp]);
-    await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''')
+    rep('''      change = await conversation.add([kp]);
+      epoch = await conversation.epoch() + BigInt.one;''','''      change = await conversation.add([kp]);
+      await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);
+      epoch = await conversation.epoch() + BigInt.one;''')
     rep('''    try {
       await _sendWelcome(k);
     } on MailboxError''','''    try {
@@ -519,6 +521,16 @@ if m=='unnotedremovedfirst': rep('''    for (final id in messageIds) {
     }''')
 if m=='rowbranchregather': rep('''          if (gathered.contains(i) || ticks[name] == t.status) {''','''          if (ticks[name] == t.status) {''')
 if m=='unnotednotkept': rep('''      'read': _readUnnoted,''','''      'read': <String, String>{},''')
+if m=='nothrownretry': rep('''      if (_again) {
+        _again = false;
+        _brokeOff = true;
+        _retryCollect();
+      }
+      rethrow;''','''      rethrow;''')
+if m=='noorphandrop': rep('''      if (!client._unoffered.containsKey(key) &&
+          await c.epoch() == BigInt.zero) {''','''      if (false) {''')
+if m=='noopenaddguard': rep('''      // failure here left a conversation of one in the key store).
+      await conversation.destroy();''','''      // failure here left a conversation of one in the key store).''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

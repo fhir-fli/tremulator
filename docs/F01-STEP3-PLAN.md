@@ -565,6 +565,16 @@ seconds).
   from markSeen until its row says so, and any copy (first or repeat)
   queues delivered only if no read is kept, noted or queued; the row
   branch of a retry skips entries already gathered.
+  A seventeenth review found nothing in that change and three older
+  defects, measured: a sign-in page (hotel, airport) answering 200 with
+  HTML threw a FormatException out of an automatic resend, uncaught (the
+  mailbox now reads every answer through one parser that turns an
+  unreadable body into a MailboxError); a wake-up folded into a collect
+  the app started was lost when that collect threw (a thrown collect now
+  retries if a wake-up was folded in); and an app that died inside
+  open() before its first save left a conversation of one that changed
+  its key alone forever (open destroys it on any failure after creating
+  it, and start drops a conversation at epoch 0 with no held change).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
