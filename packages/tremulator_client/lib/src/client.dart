@@ -399,18 +399,21 @@ class Client {
       // fresh review 2026-12-27).
       report({'event': 'clock-unsaved', 'error': e.message});
     }
-    final dates = clock.datable(history.outbox());
-    if (dates.isNotEmpty) {
-      _purges = _purges
-          .then((_) async {
-            for (final (row, id, written) in dates) {
-              await history.dateQueued(row, id, written);
-            }
-          })
-          .catchError((Object e) {
-            report({'event': 'outbox-date-failed', 'error': '$e'});
-          });
-    }
+    // Read in the chain, not here: this runs inside the server request, and
+    // a store that fails a read would make a stored send look failed
+    // (ninth fresh review 2026-12-28).
+    _purges = _purges
+        .then((_) async {
+          if (_closed) {
+            return;
+          }
+          for (final (row, id, written) in clock.datable(history.outbox())) {
+            await history.dateQueued(row, id, written);
+          }
+        })
+        .catchError((Object e) {
+          report({'event': 'outbox-date-failed', 'error': '$e'});
+        });
     unawaited(_purgeIfDue());
   }
 

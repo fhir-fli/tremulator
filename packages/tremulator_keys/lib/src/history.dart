@@ -36,14 +36,18 @@ class Kept {
   final Uint8List record;
 
   /// Where it stands in newest-first order.
-  Place get place => (time: time, hour: hour, row: row);
+  Place get place => (time: time, id: id, hour: hour, row: row);
 }
 
 /// Where a message stands in newest-first order: its shown time, then its
-/// hour, then its row. Times alone tie (many messages of one collect share
-/// its answer's second), so paging by time alone skipped the rest of a
-/// second (eighth fresh review 2026-12-27).
-typedef Place = ({DateTime time, int hour, int row});
+/// message id (bytes compared in order, as SQLite compares blobs), then
+/// its hour and row for the rare same id twice. Times alone tie (many
+/// messages of one collect share its answer's second), so paging by time
+/// alone skipped the rest of a second (eighth fresh review 2026-12-27).
+/// The id, not the row, comes next because it does not change when a
+/// sent message moves from the outbox into history between two pages
+/// (ninth fresh review 2026-12-28).
+typedef Place = ({DateTime time, Uint8List id, int hour, int row});
 
 /// Negative if [a] comes before [b] newest-first, positive if after, zero
 /// for the same place.
@@ -52,8 +56,24 @@ int newestFirst(Place a, Place b) {
   if (t != 0) {
     return t;
   }
+  final i = compareBytes(b.id, a.id);
+  if (i != 0) {
+    return i;
+  }
   final h = b.hour.compareTo(a.hour);
   return h != 0 ? h : b.row.compareTo(a.row);
+}
+
+/// Compares byte strings as SQLite compares blobs: byte by byte, then the
+/// shorter first.
+int compareBytes(Uint8List a, Uint8List b) {
+  final n = a.length < b.length ? a.length : b.length;
+  for (var i = 0; i < n; i++) {
+    if (a[i] != b[i]) {
+      return a[i] - b[i];
+    }
+  }
+  return a.length - b.length;
 }
 
 /// One message waiting to be sent.

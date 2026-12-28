@@ -468,6 +468,12 @@ seconds).
   was not set for the first message kept or filed; and paging by shown
   time skipped messages sharing a second (paging now goes by time, hour
   and row: `Place`, `olderThan`).
+  A ninth review found two more, each measured in a test: a sent message
+  moving from the outbox into history between two pages could change
+  places and be skipped (ties within a second are now ordered by message
+  id, which a move does not change); and the clock-reading handler read
+  the outbox inside the server request, so a store failing reads made a
+  stored send look failed (the read now runs in the purge chain).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

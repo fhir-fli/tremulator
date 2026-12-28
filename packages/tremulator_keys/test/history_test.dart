@@ -286,6 +286,43 @@ void main() {
     }
   });
 
+  test('a sent message keeps its place among messages of the same second '
+      'when it moves from the outbox into history', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      final shown = at(base - 240);
+      for (var i = 0; i < 6; i++) {
+        await h.keep(
+          conversation: conv,
+          id: bytes('k$i'),
+          time: shown,
+          due: at(base, i),
+          record: bytes('k$i'),
+        );
+      }
+      // Shown from the outbox (hour -1, its outbox row) before filing.
+      final waiting = (time: shown, id: bytes('k3x'), hour: -1, row: 7);
+      await h.keep(
+        conversation: conv,
+        id: bytes('k3x'),
+        time: shown,
+        due: at(base, 59),
+        record: bytes('k3x'),
+      );
+      final filed = h.findId(bytes('k3x'))!.place;
+      for (final k in h.messages(conv, limit: 100)) {
+        if (k.record.length == 3 && utf8.decode(k.record) == 'k3x') {
+          continue;
+        }
+        expect(
+          newestFirst(waiting, k.place).sign,
+          newestFirst(filed, k.place).sign,
+          reason: utf8.decode(k.record),
+        );
+      }
+      await h.close();
+    }
+  });
+
   test('a message with the same id in the same hour is kept once', () async {
     final h = await p.open();
     await keepText(h, 'one', at(base, 10));

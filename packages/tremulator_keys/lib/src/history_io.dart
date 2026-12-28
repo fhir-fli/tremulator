@@ -504,8 +504,9 @@ class _History implements History {
     final all = <Kept>[];
     final floor = dueAfter?.microsecondsSinceEpoch ?? -(1 << 62);
     for (final hour in hours) {
-      // After [olderThan] newest-first: an earlier time, or the same time
-      // in an earlier hour, or the same time and hour with a lower row.
+      // After [olderThan] newest-first ([newestFirst]): an earlier time,
+      // or the same time and a lower id, or the same id in an earlier hour
+      // or, in the same hour, a lower row.
       final String older;
       final List<Object> args;
       if (olderThan == null) {
@@ -513,20 +514,25 @@ class _History implements History {
         args = [];
       } else {
         final t = olderThan.time.microsecondsSinceEpoch;
+        final id = olderThan.id;
+        final String sameId;
+        final List<Object> sameArgs;
         if (hour > olderThan.hour) {
-          older = 'time < ?';
-          args = [t];
+          sameId = '0';
+          sameArgs = [];
         } else if (hour < olderThan.hour) {
-          older = 'time <= ?';
-          args = [t];
+          sameId = '1';
+          sameArgs = [];
         } else {
-          older = '(time < ? OR (time = ? AND row < ?))';
-          args = [t, t, olderThan.row];
+          sameId = 'row < ?';
+          sameArgs = [olderThan.row];
         }
+        older = '(time < ? OR (time = ? AND (id < ? OR (id = ? AND $sameId))))';
+        args = [t, t, id, id, ...sameArgs];
       }
       final rows = _hour(hour).select(
         'SELECT * FROM message WHERE conversation = ? AND $older '
-        'AND due > ? ORDER BY time DESC, row DESC LIMIT ?',
+        'AND due > ? ORDER BY time DESC, id DESC, row DESC LIMIT ?',
         [conversation, ...args, floor, limit],
       );
       all.addAll([for (final r in rows) _kept(hour, r)]);
