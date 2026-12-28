@@ -207,6 +207,7 @@ class KeyStore {
   /// Joins the conversation a [welcome] invites this phone into.
   /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
   /// holds.
+  /// Throws [WelcomeForHeld] for a welcome into a conversation it holds.
   Future<Conversation> join(Uint8List welcome) => guarded(() async {
     // Listed before openmls joins, as in [start]: a kill after the join
     // and before the list lost the conversation for good, its key package
@@ -223,6 +224,11 @@ class KeyStore {
         throw WelcomeUnmatched('$e');
       }
       rethrow;
+    }
+    if (await _holds(groupId)) {
+      throw const WelcomeForHeld(
+        'a welcome into a conversation this phone already holds',
+      );
     }
     final listed = _ages.conversations().any((x) => _same(x, groupId));
     if (!listed) {

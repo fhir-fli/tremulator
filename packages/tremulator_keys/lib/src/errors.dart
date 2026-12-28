@@ -22,6 +22,15 @@ class WelcomeUnmatched extends KeysError {
   const WelcomeUnmatched(super.message);
 }
 
+/// A welcome into a conversation this phone already holds. No honest
+/// welcome names one (its creator picks the id, and a phone is added to a
+/// conversation once), and openmls would replace the held one without a
+/// word (twenty-first fresh review 2026-12-28, measured).
+class WelcomeForHeld extends KeysError {
+  /// Wraps [message].
+  const WelcomeForHeld(super.message);
+}
+
 /// Runs [body] and turns whatever the library throws into a [KeysError].
 Future<T> guarded<T>(Future<T> Function() body) async {
   try {

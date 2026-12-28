@@ -1832,6 +1832,17 @@ class Client {
             'error': err.message,
           });
           return;
+        } on WelcomeForHeld catch (err) {
+          // Would have replaced a conversation this phone holds, sending
+          // its replies to whoever made the welcome (twenty-first fresh
+          // review 2026-12-28). Set aside like an unmatched one.
+          report({
+            'event': 'welcome-refused',
+            'id': e.id,
+            'from': e.from,
+            'error': err.message,
+          });
+          return;
         }
         _conversations[conversationKey(c.id)] = c;
         report({

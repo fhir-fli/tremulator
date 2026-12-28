@@ -624,6 +624,13 @@ seconds).
   silently (now refused; only tests pass an id), and open stopped
   entirely on one conversation's unreadable group (now only "no group"
   drops a listed one; any other failure is left for its catch-up).
+  A twenty-first review found join had no such check: a welcome naming
+  a conversation the phone holds replaced it (a group's creator picks
+  its id, and the server sees every id). Measured in the client, the
+  next catch-up found the conversation out of step and rejoined, so
+  Bob's reply still reached Alice; the store alone was left broken. join
+  now refuses it (WelcomeForHeld) and the client sets it aside, reported
+  as welcome-refused.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
