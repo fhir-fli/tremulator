@@ -631,6 +631,22 @@ seconds).
   Bob's reply still reached Alice; the store alone was left broken. join
   now refuses it (WelcomeForHeld) and the client sets it aside, reported
   as welcome-refused.
+  A twenty-second review, the first to run whole flows across restarts
+  against the test server, found two, measured, and one traced. An open
+  whose add the server took, with the answer lost, gave up and cleared
+  its welcome; killed before destroying the conversation, the next
+  catch-up applied the add with no welcome to send, and Alice wrote into
+  a conversation Bob could never join. A failed offer now leaves the
+  conversation, its held change and its welcome as a kill there does,
+  for the catch-up to finish or drop. The welcome refusal of the round
+  before let a forgery that arrived first win: Bob joined it, refused
+  Alice's real welcome, and lost her first message. A joined welcome is
+  now checked, as a catch-up checks a conversation, against the
+  confirmation tag beside the server's commit into its epoch, and a
+  forgery is destroyed (welcome-forged); unchecked for a failed link, it
+  is kept and the catch-up makes the same check. A start refused at
+  sign-in left the mailbox feeding the dead client its readings (now
+  undone, with its timers).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

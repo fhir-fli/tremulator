@@ -357,6 +357,25 @@ class Client {
       before?.call(r);
       client._onReading(r);
     };
+    try {
+      return await client._startUp(stock, keys);
+    } on Object {
+      // A start that fails leaves nothing running: no client exists to
+      // close, and the mailbox's readings drove its clock and purges
+      // (twenty-second fresh review 2026-12-28, measured).
+      mailbox.onReading = before;
+      client
+        .._closed = true
+        .._purgeTimer?.cancel()
+        .._retry?.cancel()
+        .._tickRetry?.cancel()
+        .._relistenTimer?.cancel();
+      rethrow;
+    }
+  }
+
+  Future<Client> _startUp(int stock, KeyStore keys) async {
+    final client = this;
     // Every conversation the store holds: one with no new traffic is still
     // caught up and still changes its key after 7 days (D22).
     for (final c in keys.conversations()) {
@@ -582,20 +601,49 @@ class Client {
     // could keep the welcome without its held change).
     _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
     final bool accepted;
+    var posted = false;
     try {
       accepted = await _offer(
         conversation,
         change,
         epoch: epoch,
         to: [peer],
+        posting: () => posted = true,
       );
-      if (!accepted) {
-        // This phone never offered a commit for this new conversation
-        // before, so the one the server holds is not its own.
-        throw MailboxError('the server already holds a commit for $k');
+    } on Object catch (e) {
+      if (!posted) {
+        // Failed before the add was sent (a store or sign-in failure):
+        // the server holds nothing, so nothing is left to finish. A kill
+        // between the save and the destroy leaves a conversation at epoch
+        // 0 that the server holds no add for, which the first catch-up
+        // drops.
+        _unoffered.remove(k);
+        _unwelcomed.remove(k);
+        try {
+          _saveState();
+        } on MailboxError {
+          // The store failed: the saved state still names the held
+          // change; its conversation is gone, so nothing uses it.
+        }
+        await conversation.destroy();
+        rethrow;
       }
-    } on Object {
-      // Nothing was sent to the peer, so nothing is left to finish.
+      // The server may hold the add (its answer lost). Left as a kill here
+      // leaves it, held change and welcome kept: the next catch-up applies
+      // the add and sends the welcome if the server holds it, and drops the
+      // conversation at epoch 0 if not. Given up here, the add was applied
+      // by that catch-up with no welcome left, and the peer never joined
+      // (twenty-second fresh review 2026-12-28, measured).
+      _conversations[k] = conversation;
+      report({'event': 'open-unfinished', 'conversation': k, 'error': '$e'});
+      rethrow;
+    }
+    if (!accepted) {
+      // This phone never offered a commit for this new conversation
+      // before, so the one the server holds is not its own. Destroyed
+      // before the state forgets it: a kill between the two leaves
+      // entries for a conversation that is gone, which nothing uses.
+      await conversation.destroy();
       _unoffered.remove(k);
       _unwelcomed.remove(k);
       try {
@@ -604,8 +652,7 @@ class Client {
         // The store failed: the saved state still names the held change;
         // its conversation is gone, so nothing uses it.
       }
-      await conversation.destroy();
-      rethrow;
+      throw MailboxError('the server already holds a commit for $k');
     }
     _conversations[k] = conversation;
     // Kept until it goes: a welcome lost on the link goes again at the
@@ -1844,6 +1891,33 @@ class Client {
           });
           return;
         }
+        // A welcome is checked against the commit the server holds for
+        // its epoch, as a catch-up checks a conversation: anyone holding
+        // one of this phone's key packages can make a group under a
+        // conversation's id, seen on the server, and a forgery joined
+        // first made the real welcome a second one, refused, and the
+        // first messages unreadable (twenty-second fresh review
+        // 2026-12-28, measured).
+        final String? forged;
+        try {
+          forged = await _differsFromServer(c);
+        } on Object {
+          // Unchecked (the link failed): kept, since its key package is
+          // spent; every catch-up makes the same check and rejoins from the
+          // server's own if it differs.
+          _conversations[conversationKey(c.id)] = c;
+          rethrow;
+        }
+        if (forged != null) {
+          await c.destroy();
+          report({
+            'event': 'welcome-forged',
+            'id': e.id,
+            'from': e.from,
+            'error': forged,
+          });
+          return;
+        }
         _conversations[conversationKey(c.id)] = c;
         report({
           'event': 'joined',
@@ -2150,6 +2224,30 @@ class Client {
     }
   }
 
+  /// Why [c], just joined, is not the conversation the server holds under
+  /// its id: the confirmation tag beside the server's commit into its
+  /// epoch is another (or unreadable). Null when they agree, or when the
+  /// server holds no such commit: then nothing on the server is replaced.
+  Future<String?> _differsFromServer(Conversation c) async {
+    final epoch = await c.epoch();
+    if (epoch == BigInt.zero) {
+      return null;
+    }
+    final theirs = await mailbox.commitAfter(c.id, epoch - BigInt.one);
+    if (theirs == null || theirs.extra.isEmpty) {
+      return null;
+    }
+    try {
+      final tag = Snapshot(groupInfo: theirs.extra[0]).confirmationTag;
+      if (!_sameBytes(tag, await c.confirmationTag())) {
+        return "confirmation tag differs from the server's commit";
+      }
+    } on KeysError catch (err) {
+      return err.message;
+    }
+    return null;
+  }
+
   /// Rejoins [stale] from the newest snapshot the server holds. [from] is a
   /// commit the server holds and [produces] the epoch it leads to.
   Future<int> _rejoin(
@@ -2202,6 +2300,7 @@ class Client {
     Change change, {
     required BigInt epoch,
     List<String>? to,
+    void Function()? posting,
   }) async {
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
@@ -2212,6 +2311,7 @@ class Client {
     // registering first lost the change and blocked every later one).
     await _register();
     await _sendsTaken(k);
+    posting?.call();
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
       conversation: c.id,

@@ -93,7 +93,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Eighteenth fresh review 2026-12-28.
              "norelisten",
              # Nineteenth fresh review 2026-12-28.
-             "listenatonce", "noresumerelisten", "nodropend"]
+             "listenatonce", "noresumerelisten", "nodropend",
+             # Twenty-second fresh review 2026-12-28.
+             "noforgecheck", "openalwaysdestroys", "startkeepshook"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -550,6 +552,12 @@ if m=='noresumerelisten': rep('''    if (_wantWakeups && _wakeup == null) {
     }''','')
 if m=='nodropend': rep('''        unawaited(mailbox.endWakeups(w));
         _relisten();''','''        _relisten();''')
+if m=='noforgecheck': rep('''          forged = await _differsFromServer(c);''','''          forged = null;''')
+if m=='openalwaysdestroys': rep('''      if (!posted) {
+        // Failed before''','''      if (true) {
+        // Failed before''')
+if m=='startkeepshook': rep('''      mailbox.onReading = before;
+      client''','''      client''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
