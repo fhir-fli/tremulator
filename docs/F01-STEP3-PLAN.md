@@ -750,6 +750,20 @@ seconds).
   "connecting" 2 s later). A connection made after the call ended is now
   closed at once and answer() throws. That review covered only call
   states; the client, keys and mailbox were not re-examined in it.
+  A thirtieth review of the messaging core found two, measured. A sent
+  message's stored time was taken as the server gave it: one "30 days
+  ahead" was shown a month out and kept 40 days, while the receiver held
+  the same fault to the answer's Date. Sent times are now held to the
+  Date the same way. And a member the server had no Device for was
+  skipped: with no recipient left the message was filed as sent and no
+  copy existed anywhere. A message or call setup now fails while any
+  member has no Device, and stays in the outbox shown not sent; it goes
+  once the Device is found (a commit's wake-ups still skip such a member,
+  since the commit is found by conversation). A collected blob with an
+  unreadable stored time cannot reach the client's sort: the mailbox
+  refuses the whole page as malformed FHIR (measured). Not reached in
+  that review: ticks, catch-up and rejoin beyond a skim, open and the
+  welcome, the mls_message parsers.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

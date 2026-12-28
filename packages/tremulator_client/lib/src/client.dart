@@ -950,7 +950,11 @@ class Client {
           'date': '${a.date}',
         });
       }
-      _tookFirst(o, a.stored ?? a.date);
+      final date = a.date;
+      _tookFirst(
+        o,
+        date == null ? a.stored : _notAfter(a.stored, date),
+      );
     }
     final row = o._row;
     if (row == null) {
@@ -1287,7 +1291,7 @@ class Client {
       .._epoch = epoch
       .._tag = tag
       .._blob = blob
-      .._recipients = await _others(conversation)
+      .._recipients = await _others(conversation, all: true)
       .._uploadKey = sha256.convert(blob).toString();
   }
 
@@ -1484,7 +1488,7 @@ class Client {
       }
       blob = await c.encrypt(Uint8List.fromList(utf8.encode(text)));
     });
-    for (final to in await _others(c)) {
+    for (final to in await _others(c, all: true)) {
       await mailbox.send(to: to, label: label, bytes: blob);
     }
   }
@@ -2829,8 +2833,15 @@ class Client {
   /// When the server stored [e], taken as no later than [date], the
   /// collect answer's Date: a missing or unreadable stored time, or one
   /// past the Date, counts as [date].
-  static DateTime _storedBy(Envelope e, DateTime date) {
-    final stored = _storedAt(e);
+  static DateTime _storedBy(Envelope e, DateTime date) =>
+      _notAfter(_storedAt(e), date);
+
+  /// [stored], the server's stored time, held to [date], the Date of the
+  /// same answer: a missing one, or one past the Date, is [date]. Sent and
+  /// received alike, so both phones date one message the same way under
+  /// the same fault (thirtieth fresh review 2026-12-28, measured: a sent
+  /// message stored "30 days ahead" was kept 40 days).
+  static DateTime _notAfter(DateTime? stored, DateTime date) {
     // The Date is cut to whole seconds (RFC 9110 section 5.6.7), so a blob
     // stored in the same second as the answer looks up to a second later
     // than it: only a stored time past the Date's second is a clock fault.
@@ -3511,7 +3522,14 @@ class Client {
     );
   }
 
-  Future<List<String>> _others(Conversation c) async {
+  /// The Device ids of [c]'s other members. With [all], a member the
+  /// server has no Device for is a [MailboxError]: a message or call setup
+  /// sent to the rest would be filed as sent with no copy for that member
+  /// anywhere (F01-STEP3-PLAN.md: a message "stays there, shown as not
+  /// sent, until the server has taken it for every recipient"; thirtieth
+  /// fresh review 2026-12-28, measured). Without it, as for a commit's
+  /// wake-ups, the member is skipped and reported.
+  Future<List<String>> _others(Conversation c, {bool all = false}) async {
     final me = await c.ownIndex();
     final others = <String>[];
     for (final m in await c.members()) {
@@ -3519,6 +3537,9 @@ class Client {
         final d = _deviceIds[m.name] ??= await mailbox.findDevice(m.name);
         if (d == null) {
           report({'event': 'member-not-registered', 'name': m.name});
+          if (all) {
+            throw MailboxError('no Device for member ${m.name}');
+          }
         } else {
           others.add(d);
         }

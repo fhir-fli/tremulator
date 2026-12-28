@@ -110,6 +110,10 @@ void main() {
       await alice.collect();
       expect(alice.history.hours, isNotEmpty);
       // A: every recipient has it; the move into history fails (vault).
+      // Sent on the right clock: a sent message is dated no later than its
+      // answer's Date (thirtieth fresh review), so A must be sent with the
+      // Date right to land in an hour of its own that filing must seal.
+      a.wire.dateShift = Duration.zero;
       a.vault.refused.add('seal');
       await alice.send(c, 'A');
       expect(a.log.where((e) => e['event'] == 'sent-unfiled'), hasLength(1));
