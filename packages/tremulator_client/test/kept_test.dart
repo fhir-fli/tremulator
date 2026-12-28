@@ -100,6 +100,11 @@ class CrashingHistory implements History {
   /// How long [dropQueued] waits first, as a busy store queue would.
   Duration dropDelay = Duration.zero;
 
+  /// With this set, the next [update] waits for it, completing
+  /// [updateReached] first.
+  Completer<void>? updateHold;
+  final Completer<void> updateReached = Completer();
+
   void _step(String name) {
     if (crashAt != name) {
       return;
@@ -162,6 +167,12 @@ class CrashingHistory implements History {
   @override
   Future<void> update(Kept kept, Uint8List record) async {
     _step('update');
+    final h = updateHold;
+    if (h != null) {
+      updateHold = null;
+      updateReached.complete();
+      await h.future;
+    }
     return inner.update(kept, record);
   }
 
@@ -865,6 +876,109 @@ void main() {
       await alice.close();
       alice = await a.start();
       expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
+      await alice.close();
+      await bob.close();
+    });
+
+    /// Alice's message goes, the answer is lost, Bob's delivered status
+    /// comes while it is still in her outbox, and her resend fails: the
+    /// status waits for the row.
+    Future<(Device, Device, Client, Conversation)> earlyStatus() async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.loseNextPostAnswer = true;
+      await expectLater(alice.send(c, 'lost answer'), throwsA(anything));
+      await bob.collect();
+      await bob.flushTicks();
+      a.wire.failOtherPosts = true;
+      await alice.collect();
+      await alice.close();
+      a.wire.failOtherPosts = false;
+      return (a, b, bob, c);
+    }
+
+    test('an early status the store could not write does not overwrite a '
+        'newer one after a restart', () async {
+      final (a, _, bob, c) = await earlyStatus();
+      final failing = CrashingHistory(await a.history(), 'update')
+        ..storeFails = 1;
+      var alice = await a.start(history: failing);
+      await alice.resendOutbox();
+      final id = alice.messages(c.id).single.id;
+      await bob.markSeen(bob.keys.conversation(c.id), [id]);
+      await alice.collect();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+      await alice.close();
+      alice = await a.start();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a row that cannot take an early status does not stop the app '
+        'starting', () async {
+      final (a, _, bob, c) = await earlyStatus();
+      final failing = CrashingHistory(await a.history(), 'update')
+        ..storeFails = 1000;
+      var alice = await a.start(history: failing);
+      await alice.resendOutbox();
+      await alice.close();
+      for (var i = 0; i < 2; i++) {
+        final h = CrashingHistory(await a.history(), 'update')
+          ..storeFails = 1000;
+        alice = await a.start(history: h);
+        expect(alice.messages(c.id).single.text, 'lost answer');
+        await alice.close();
+      }
+      expect(
+        a.log.where((e) => e['event'] == 'early-ticks-unwritten'),
+        hasLength(2),
+      );
+      alice = await a.start();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a status that comes while an early one is being written is not '
+        'lost', () async {
+      final (a, _, bob, c) = await earlyStatus();
+      final gate = Completer<void>();
+      final slow = CrashingHistory(await a.history(), 'none')
+        ..updateHold = gate;
+      final alice = await a.start(history: slow);
+      final resending = alice.resendOutbox();
+      await slow.updateReached.future;
+      final id = alice.messages(c.id).single.id;
+      await bob.markSeen(bob.keys.conversation(c.id), [id]);
+      final collecting = alice.collect();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      gate.complete();
+      await resending;
+      await collecting;
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a discard whose state save fails still reports the message '
+        'removed', () async {
+      final (a, _, bob, c) = await earlyStatus();
+      final h = CrashingHistory(await a.history(), 'none');
+      final alice = await a.start(history: h);
+      a.wire.failOtherPosts = true;
+      await alice.resendOutbox();
+      a.wire.failOtherPosts = false;
+      final m = alice.unsent(c.id).single;
+      h
+        ..crashAt = 'state'
+        ..storeFails = 1;
+      expect(await alice.discard(m), isTrue);
+      expect(alice.unsent(c.id), isEmpty);
       await alice.close();
       await bob.close();
     });

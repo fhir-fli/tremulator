@@ -400,7 +400,13 @@ seconds).
   while a message was in the outbox were forgotten before they reached
   its row; and a discard waiting its turn in the store let a resend send
   the message. Saving the client's state now fails as a store failure
-  too, never as a failure to encrypt.
+  too, never as a failure to encrypt. A third review found three more,
+  each seen failing first: an early status kept after a store failure
+  later overwrote a newer one (seen went back to delivered); two status
+  writes to one row that overlapped lost one (now one at a time, each
+  reading the row as the last left it); and a row that could not take
+  an early status stopped every start (now reported and tried at the
+  next start).
 
 ## Proof
 

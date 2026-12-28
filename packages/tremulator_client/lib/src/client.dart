@@ -863,7 +863,13 @@ class Client {
       final hadFirst = _firstTimes.remove(hex) != null;
       final hadEarly = _earlyTicks.remove(hex) != null;
       if (hadFirst || hadEarly) {
-        _saveState();
+        try {
+          _saveState();
+        } on MailboxError catch (e) {
+          // The message is gone; what is left in the saved state names a
+          // row that no longer exists, and the next start drops it.
+          report({'event': 'state-save-failed', 'error': e.message});
+        }
       }
     } finally {
       _delivering.remove(m.row)?.ignore();
@@ -1062,8 +1068,13 @@ class Client {
             'count': dropped.length + (_pendingTicks.remove(k)?.length ?? 0),
             'error': e.message,
           });
-          _saveState();
           _tickKeyFailures.remove(k);
+          try {
+            _saveState();
+          } on MailboxError catch (e) {
+            // flushTicks never throws; the next save writes it.
+            report({'event': 'state-save-failed', 'error': e.message});
+          }
           allWent = false;
         }
       } on Object catch (e) {
@@ -2227,11 +2238,7 @@ class Client {
           if (ticks[name] == t.status) {
             continue;
           }
-          ticks[name] = t.status;
-          await history.update(
-            row,
-            Uint8List.fromList(utf8.encode(jsonEncode({...m, 'ticks': ticks}))),
-          );
+          await _mergeTicks(t.messageId, (now) => {...now, name: t.status});
           changed.add(t);
           continue;
         }
@@ -2274,19 +2281,41 @@ class Client {
     _saveState();
   }
 
+  /// A status the row holds already came later than an early one, so it
+  /// wins (third fresh review 2026-12-27: written over it, a seen tick
+  /// went back to delivered).
   Future<void> _writeEarly(Kept? row, Map<String, int> early) async {
     if (row == null) {
       return;
     }
-    final m = _recordOf(row.record);
-    final ticks = {...?(m['ticks'] as Map<String, Object?>?), ...early};
-    await _stored(
-      () => history.update(
+    await _stored(() => _mergeTicks(row.id, (now) => {...early, ...now}));
+  }
+
+  /// Changes the ticks of this phone's message [id] in history, one change
+  /// at a time, each reading the row as the one before left it: two
+  /// changes that both read it first would lose one (third fresh review
+  /// 2026-12-27). Nothing if the row is gone.
+  Future<void> _mergeTicks(
+    Uint8List id,
+    Map<String, Object?> Function(Map<String, Object?> now) change,
+  ) {
+    final next = _tickWrites.then((_) async {
+      final row = history.findId(id);
+      if (row == null) {
+        return;
+      }
+      final m = _recordOf(row.record);
+      final ticks = change({...?(m['ticks'] as Map<String, Object?>?)});
+      await history.update(
         row,
         Uint8List.fromList(utf8.encode(jsonEncode({...m, 'ticks': ticks}))),
-      ),
-    );
+      );
+    });
+    _tickWrites = next.then((_) {}, onError: (_) {});
+    return next;
   }
+
+  Future<void> _tickWrites = Future.value();
 
   /// Statuses saved for messages that reached history before they were
   /// written to their row (a crash between the two): written now.
@@ -2296,9 +2325,19 @@ class Client {
       if (unsent.contains(hex)) {
         continue;
       }
-      await _writeEarly(history.findId(bytesOfHex(hex)), _earlyTicks[hex]!);
-      _earlyTicks.remove(hex);
-      _saveState();
+      try {
+        await _writeEarly(history.findId(bytesOfHex(hex)), _earlyTicks[hex]!);
+        _earlyTicks.remove(hex);
+        _saveState();
+      } on MailboxError catch (e) {
+        // The store: kept, and tried at the next start. A start must not
+        // fail over a status (third fresh review 2026-12-27).
+        report({
+          'event': 'early-ticks-unwritten',
+          'message-id': hex,
+          'error': e.message,
+        });
+      }
     }
   }
 

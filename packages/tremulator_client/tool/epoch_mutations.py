@@ -50,7 +50,10 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Second fresh review 2026-12-27.
              "nodrainrelease", "earlyforgotfirst", "noloadedearly",
              "nodiscardhold", "flushclearsfirst", "nostatewrap",
-             "nofirstkept"]
+             "nofirstkept",
+             # Third fresh review 2026-12-27.
+             "earlyoverwrites", "nomergechain", "loadedearlythrows",
+             "discardsavethrows"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -325,6 +328,14 @@ if m=='nostatewrap': rep('''    } on KeysError catch (e) {
 
   /// Reads what''')
 if m=='nofirstkept': rep('''            .._sentAt = q.time ?? _firstTimes[hexOf(q.id)]''','''            .._sentAt = q.time''')
+if m=='earlyoverwrites': rep('(now) => {...early, ...now}','(now) => {...now, ...early}')
+if m=='nomergechain': rep('    final next = _tickWrites.then((_) async {','    final next = Future.value().then((_) async {')
+if m=='loadedearlythrows': rep('''      } on MailboxError catch (e) {
+        // The store: kept, and tried at the next start.''','''      } on StateError catch (e) {
+        // The store: kept, and tried at the next start.''')
+if m=='discardsavethrows': rep('''        } on MailboxError catch (e) {
+          // The message is gone;''','''        } on StateError catch (e) {
+          // The message is gone;''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
