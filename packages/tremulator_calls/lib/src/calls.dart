@@ -603,6 +603,12 @@ class Call {
           'mandatory': {'googSuspendBelowMinBitrate': 'true'},
       },
     );
+    if (_ended.isCompleted) {
+      // Ended (hung up, missed) while the connection was being made: _finish
+      // has run and found none to close, so close it here.
+      await pc.close();
+      throw StateError('the call has ended');
+    }
     _pc = pc;
     pc
       ..onConnectionState = _onState

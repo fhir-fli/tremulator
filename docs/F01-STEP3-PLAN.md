@@ -744,6 +744,12 @@ seconds).
   a 6 s lifetime. The lab callee waited forever on an offer that would
   never ring; it now ends the run on Calls.missed (not run: the lab needs
   the Docker network).
+  A twenty-ninth review found one, measured: a hang-up handled while
+  answer() was making the connection ended the call before the
+  connection existed, so nothing closed it (the connection still read
+  "connecting" 2 s later). A connection made after the call ended is now
+  closed at once and answer() throws. That review covered only call
+  states; the client, keys and mailbox were not re-examined in it.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

@@ -502,6 +502,72 @@ void main() {
     },
   );
 
+  // Found by the twenty-ninth review: a hang-up handled while answer() was
+  // opening the connection ended the call before the connection existed,
+  // so nothing closed it.
+  testWidgets(
+    'a hang-up handled while answer() opens the connection leaves no open '
+    'connection',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      Call? bobsCall;
+      Future<void>? answering;
+      final bobCalls = Calls(
+        bob,
+        report: (e) {
+          bobLog.add(e);
+          // The tap lands just as the caller's hang-up arrives: it runs
+          // before the hang-up is applied.
+          if (e['event'] == 'signal-received' &&
+              e['type'] == 'hangup' &&
+              bobsCall != null) {
+            answering = bobsCall.answer();
+          }
+        },
+      );
+      final ringing = bobCalls.ringing.first;
+      final call = await aliceCalls.start(conversation);
+      call.connected.ignore();
+      bobsCall = await ringing.timeout(const Duration(seconds: 30));
+      bobsCall.connected.ignore();
+      await call.hangUp();
+      expect(
+        await bobsCall.ended.timeout(const Duration(seconds: 30)),
+        'remote-hangup',
+      );
+      expect(answering, isNotNull, reason: 'the tap ran');
+      await expectLater(answering, throwsA(isA<StateError>()));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final pc = bobsCall.connection;
+      expect(pc == null || !await _isOpen(pc), isTrue);
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
+  testWidgets(
+    'a call answered before the hang-up has its connection closed (the '
+    'open-connection probe reads closed when closed)',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      final bobCalls = Calls(bob);
+      final ringing = bobCalls.ringing.first;
+      final call = await aliceCalls.start(conversation);
+      call.connected.ignore();
+      final bobsCall = await ringing.timeout(const Duration(seconds: 30));
+      bobsCall.connected.ignore();
+      await bobsCall.answer();
+      await call.hangUp();
+      await bobsCall.ended.timeout(const Duration(seconds: 30));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final pc = bobsCall.connection;
+      expect(pc, isNotNull);
+      expect(await _isOpen(pc!), isFalse);
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
   testWidgets(
     'a hang-up the phone reads two minutes late still stops the ringing',
     (_) async {
@@ -1475,6 +1541,18 @@ Future<Client> _phone(
     mailbox: Mailbox(base: base, client: link),
     report: log.add,
   );
+}
+
+/// Whether the plugin still holds [pc] open: getStats on a closed
+/// connection fails (the plugin no longer has a connection by its id).
+Future<bool> _isOpen(RTCPeerConnection pc) async {
+  try {
+    await pc.getStats();
+    final s = await pc.getConnectionState();
+    return s != RTCPeerConnectionState.RTCPeerConnectionStateClosed;
+  } on Object {
+    return false;
+  }
 }
 
 /// Changes the last hex digit of the first fingerprint line's first byte.
