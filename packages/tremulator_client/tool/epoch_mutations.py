@@ -74,7 +74,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nodatingonreading", "datingskipsonclose",
              # Eleventh fresh review 2026-12-28.
              "nobrokeoffretry", "nostatusmark", "flushnoagain",
-             "startneedsserver"]
+             "startneedsserver",
+             # Proof tests 2026-12-28.
+             "sealbeforequeue", "nowake"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -440,6 +442,13 @@ if m=='flushnoagain': rep('''      if (!ok || ticksWaiting == 0 || _closed || _r
 if m=='startneedsserver': rep('''    } on MailboxError catch (e) {
       client.report({'event': 'register-deferred', 'error': e.message});
     }''','''    }''')
+if m=='sealbeforequeue': rep('''      textType,
+      Uint8List.fromList(utf8.encode(text)),
+      seal: false,
+    );''','''      textType,
+      Uint8List.fromList(utf8.encode(text)),
+    );''')
+if m=='nowake': rep('''  Future<void> wake() => _purgeIfDue();''','''  Future<void> wake() async {}''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

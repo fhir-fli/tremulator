@@ -798,6 +798,9 @@ class _History implements History {
     gone.forEach(_zero);
     _stopAt('step1');
     await _finishPending();
+    // After step 4 (F01-STEP3-PLAN.md, "Proof": kill after each of steps 1
+    // to 4).
+    _stopAt('step4');
   });
 
   void _deleteFile(String path) {

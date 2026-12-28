@@ -510,7 +510,7 @@ void main() {
       return p.open();
     }
 
-    for (final step in ['step1', 'step2', 'step3']) {
+    for (final step in ['step1', 'step2', 'step3', 'step4']) {
       test('killed after $step: reopening finishes it', () async {
         final h = await setUpAndKill({step});
         await check(h);

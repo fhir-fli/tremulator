@@ -501,6 +501,20 @@ seconds).
   answers slow at client level; "no extra purges"; an 8-hour sleep;
   two-message outbox stamping with the phone clock 12 days off; rotation
   killed after step 4.
+  Those tests are now written (proof_test.dart; history_test "killed
+  after step4", with a kill point added after step 4), each seen failing
+  on the build it names: missing stored time read as 1970, a purge at
+  every reading, a reading limit of 10 s, and wake() doing nothing. Two
+  more defects came out of writing them, measured: a message written
+  offline after a restart was lost before it reached the outbox, because
+  sealing looked the recipients up first (the row is now queued before
+  sealing, and a seal that cannot reach the server leaves it for the
+  resend); and nothing purged after a long sleep, since no reading or
+  timer comes at wake, so the client gains `wake()`, which the app calls
+  when it comes back to the foreground. Left untested: "every reading
+  counts" and "never early" at client level (the clock tests cover
+  them), and the purge timer's behaviour across a real deep sleep, which
+  needs the phone.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

@@ -146,9 +146,24 @@ class Wire extends http.BaseClient {
   /// would send them (it is optional in FHIR).
   bool stripStored = false;
 
+  /// Collected blobs (the entries of a search answer) lose
+  /// `meta.lastUpdated` too.
+  bool stripCollected = false;
+
+  /// How long each answer takes on the phone's clock since boot: passed to
+  /// [passTime] before the answer is handed back, so the client measures
+  /// that round trip.
+  Duration answerTakes = Duration.zero;
+
+  /// Moves the phone's clock since boot on (the Device sets it).
+  void Function(Duration)? passTime;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final r = await _stripped(request, await _send(request));
+    if (answerTakes > Duration.zero) {
+      passTime?.call(answerTakes);
+    }
     final date = r.headers['date'];
     if (dateShift == Duration.zero || date == null) {
       return r;
@@ -170,7 +185,9 @@ class Wire extends http.BaseClient {
     http.BaseRequest request,
     http.StreamedResponse r,
   ) async {
-    if (!stripStored || request.method != 'POST') {
+    final post = stripStored && request.method == 'POST';
+    final read = stripCollected && request.method == 'GET';
+    if (!post && !read) {
       return r;
     }
     final body = await r.stream.bytesToString();
@@ -179,6 +196,14 @@ class Wire extends http.BaseClient {
       final json = jsonDecode(body);
       if (json is Map<String, dynamic>) {
         (json['meta'] as Map<String, dynamic>?)?.remove('lastUpdated');
+        for (final e in (json['entry'] as List<dynamic>?) ?? const []) {
+          final resource = (e as Map<String, dynamic>)['resource'];
+          if (resource is Map<String, dynamic>) {
+            (resource['meta'] as Map<String, dynamic>?)?.remove(
+              'lastUpdated',
+            );
+          }
+        }
         out = jsonEncode(json);
       }
     }

@@ -504,6 +504,14 @@ class Client {
   Future<void> get purgesSettled => _purges;
   Timer? _purgeTimer;
 
+  /// The app calls this when it comes back to the foreground or the phone
+  /// wakes: purges, on confirmed time, what fell due while asleep
+  /// (F01-STEP3-PLAN.md, "Proof": an 8-hour sleep). The hour's timer may
+  /// not have fired: Linux's CLOCK_MONOTONIC does not count time suspended
+  /// (clock_gettime(2)); which clock Dart's timers run on is not checked
+  /// here, so the app calls this on wake either way.
+  Future<void> wake() => _purgeIfDue();
+
   /// Whether a purge waits on the timer for the earliest hour kept.
   bool get purgeScheduled => _purgeTimer != null;
 
@@ -600,10 +608,16 @@ class Client {
   /// boot, the time since boot): it stays there, shown as not sent, until
   /// the server has taken it for every recipient.
   Future<Outgoing> prepare(Conversation conversation, String text) async {
+    // Kept before anything that needs the server: sealing looks the
+    // recipients' Devices up, and a phone started offline knows none yet,
+    // so the message was lost before it reached the outbox (measured
+    // 2026-12-28, proof_test: two messages written offline after a
+    // restart, outbox 0).
     final o = await _prepare(
       conversation,
       textType,
       Uint8List.fromList(utf8.encode(text)),
+      seal: false,
     );
     final s = clock.stamp();
     o._row = await history.queue(
@@ -615,6 +629,9 @@ class Client {
       uptime: s.uptime,
       floor: s.floor,
     );
+    // Not sealed: left in the outbox for [resendOutbox], which seals it
+    // again once the server answers.
+    await _seal(o, conversation);
     // Its sender's until [deliver] ends: not resent by [resendOutbox]
     // meanwhile.
     _prepared.add(hexOf(o.messageId));
@@ -1049,8 +1066,9 @@ class Client {
   Future<Outgoing> _prepare(
     Conversation conversation,
     String contentType,
-    Uint8List body,
-  ) async {
+    Uint8List body, {
+    bool seal = true,
+  }) async {
     final room = roomUri(conversation.id);
     final sender = senderUri(keys.identity.name);
     final content = Content.create(
@@ -1071,7 +1089,9 @@ class Client {
       messageId: id,
       plain: plain,
     ).._chat = contentType != statusType;
-    await _seal(o, conversation);
+    if (seal) {
+      await _seal(o, conversation);
+    }
     return o;
   }
 

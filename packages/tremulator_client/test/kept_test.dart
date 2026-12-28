@@ -27,7 +27,7 @@ class Device {
   final Uri base;
   final Uint8List storageKey = randomKey();
   late final Future<Identity> identity = Identity.create(name);
-  final Wire wire = Wire();
+  late final Wire wire = Wire()..passTime = pass;
   final List<Map<String, Object?>> log = [];
   final Stopwatch _w = Stopwatch()..start();
   Duration _moved = const Duration(minutes: 30);
