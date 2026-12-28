@@ -79,6 +79,21 @@ Uint8List groupIdOf(Uint8List groupInfo) {
   return r.vector();
 }
 
+/// The epoch inside [groupInfo], an MLSMessage of kind mls_group_info:
+/// GroupContext's `uint64 epoch`, after `group_id<V>` (section 8.1).
+BigInt epochOf(Uint8List groupInfo) {
+  final r = _Reader(groupInfo)
+    ..header(_groupInfo)
+    ..fixed(2) // version
+    ..fixed(2) // cipher_suite
+    ..vector(); // group_id
+  var e = BigInt.zero;
+  for (final b in r.fixed(8)) {
+    e = (e << 8) | BigInt.from(b);
+  }
+  return e;
+}
+
 /// The signature key of the member who signed [groupInfo], an MLSMessage
 /// of kind mls_group_info, read from its ratchet_tree extension (type
 /// 0x0002, section 12.4.3.3): the leaf at GroupInfo's `uint32 signer`,

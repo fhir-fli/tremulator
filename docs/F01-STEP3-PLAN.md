@@ -665,6 +665,20 @@ seconds).
   a second conversation with the same peer; it now finishes the first.
   Not covered: a rejoin from a member Bob never saw (added while he was
   out of step) is refused too; F01 has two people.
+  A twenty-fourth review found three, measured. A member's own old
+  snapshot, posted again by anyone beside a junk commit in a later
+  epoch, passed the signer check; every member rejoined into an epoch
+  the server could not take, and messages stopped for good. The
+  snapshot's epoch must now be the one its commit leads to. A commit
+  posted with no snapshot threw a RangeError that stopped every send
+  and collect; it is now refused like any unusable snapshot. An open
+  retried after a background collect had finished the first made a
+  second conversation; unfinished opens are now remembered, in the
+  saved state, until the app has the conversation. The signer reader
+  was checked against openmls 0.9.2's own (same wire order; openmls
+  verifies the GroupInfo signature with the same leaf, rejects two
+  ratchet_tree extensions, and checks every leaf's own signature).
+  Not measured: an unfinished open whose peer's Device was deleted.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

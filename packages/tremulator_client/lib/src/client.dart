@@ -581,15 +581,31 @@ class Client {
     // not doubled: a second open made a second conversation, both caught
     // up and rekeyed for good (twenty-third fresh review 2026-12-28,
     // measured).
-    for (final MapEntry(:key, :value) in _unwelcomed.entries.toList()) {
-      final held = _conversations[key];
-      if (value.peer != peer || held == null || !_unoffered.containsKey(key)) {
+    // Kept until the app has it, so one a background collect finished
+    // meanwhile is found too (twenty-fourth fresh review 2026-12-28,
+    // measured: only one whose commit was still unsent was).
+    for (final MapEntry(:key, :value) in _opening.entries.toList()) {
+      if (value != peer) {
         continue;
       }
-      await _catchUp(held);
+      final held = _conversations[key];
+      if (held != null) {
+        await _catchUp(held);
+      }
       if (_conversations[key] != null && !_unoffered.containsKey(key)) {
+        _opening.remove(key);
+        _saveState();
         report({'event': 'opened', 'conversation': key, 'peer': peer});
-        return held;
+        return held!;
+      }
+      if (_conversations[key] == null) {
+        // Dropped by its catch-up: the server never took the add.
+        _opening.remove(key);
+        _saveState();
+      } else {
+        // Still unsent: the link is down; another conversation would be
+        // no likelier to reach the server.
+        throw MailboxError('the conversation with $peerName is not open yet');
       }
     }
     final kp = await mailbox.takeKeyPackage(peer);
@@ -653,6 +669,12 @@ class Client {
       // by that catch-up with no welcome left, and the peer never joined
       // (twenty-second fresh review 2026-12-28, measured).
       _conversations[k] = conversation;
+      _opening[k] = peer;
+      try {
+        _saveState();
+      } on MailboxError {
+        // Kept in memory; the state names the held change and welcome.
+      }
       report({'event': 'open-unfinished', 'conversation': k, 'error': '$e'});
       rethrow;
     }
@@ -2302,10 +2324,22 @@ class Client {
     // Refused, the conversation stays as it is: still readable by its
     // members at its epoch, though whoever posted the commit stops its key
     // changes.
-    final snapshot = Snapshot(groupInfo: newest.extra[0]);
     final trusted = [for (final m in await stale.members()) m.publicKey];
+    final Snapshot snapshot;
     try {
-      keys.checkSnapshot(snapshot, id: stale.id, trusted: trusted);
+      if (newest.extra.isEmpty) {
+        // A commit posted with no snapshot beside it threw a RangeError
+        // here, which stopped every send and collect (twenty-fourth fresh
+        // review 2026-12-28, measured).
+        throw const KeysError('no snapshot beside the commit');
+      }
+      snapshot = Snapshot(groupInfo: newest.extra[0]);
+      keys.checkSnapshot(
+        snapshot,
+        id: stale.id,
+        trusted: trusted,
+        epoch: epoch,
+      );
     } on KeysError catch (err) {
       report({
         'event': 'rejoin-refused',
@@ -2622,6 +2656,11 @@ class Client {
 
   /// Welcomes not yet taken by the server, per conversation (hex).
   final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
+
+  /// Opens that threw after their add may have reached the server, by
+  /// conversation key, with the peer: the next [open] to that peer returns
+  /// the conversation rather than starting another.
+  final Map<String, String> _opening = {};
 
   /// Sends the welcome waiting for conversation [k], once the server has
   /// taken the commit that adds its peer and this phone has applied it
@@ -3158,6 +3197,7 @@ class Client {
         for (final MapEntry(:key, :value) in _unwelcomed.entries)
           key: {'peer': value.peer, 'welcome': hexOf(value.welcome)},
       },
+      'opening': _opening,
       'unoffered': {
         for (final MapEntry(:key, :value) in _unoffered.entries)
           key: {
@@ -3239,6 +3279,9 @@ class Client {
             .._needsSeal = true;
       _readyReports[key] = (entries: entries(r['entries']), outgoing: o);
       _tickConversations[key] = conversationOf(key);
+    }
+    for (final MapEntry(:key, :value) in part('opening').entries) {
+      _opening[key] = value! as String;
     }
     for (final MapEntry(:key, :value) in part('welcomes').entries) {
       final w = value! as Map<String, Object?>;

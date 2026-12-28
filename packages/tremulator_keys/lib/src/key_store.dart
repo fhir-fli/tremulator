@@ -314,13 +314,25 @@ class KeyStore {
   /// twenty-third: one anybody posted moved the conversation into their
   /// group). Writes nothing: called before the stale state is destroyed,
   /// a refusal leaves it as it was.
+  ///
+  /// With [epoch], the snapshot must also be of that epoch: the one the
+  /// commit beside it leads to. A member's old snapshot, posted again
+  /// beside a later commit, passed, and every member rejoined into an
+  /// epoch the server could not take (twenty-fourth fresh review
+  /// 2026-12-28, measured: messages stopped for good).
   void checkSnapshot(
     Snapshot snapshot, {
     required Uint8List id,
     required List<Uint8List> trusted,
+    BigInt? epoch,
   }) {
     if (!_same(groupIdOf(snapshot.groupInfo), id)) {
       throw const KeysError('the snapshot is of another conversation');
+    }
+    if (epoch != null && epochOf(snapshot.groupInfo) != epoch) {
+      throw const RejoinRefused(
+        'the snapshot is of another epoch than its commit',
+      );
     }
     final signer = signerKeyOf(snapshot.groupInfo);
     if (!trusted.any((t) => _same(t, signer))) {
