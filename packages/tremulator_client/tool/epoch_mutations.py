@@ -95,7 +95,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Nineteenth fresh review 2026-12-28.
              "listenatonce", "noresumerelisten", "nodropend",
              # Twenty-second fresh review 2026-12-28.
-             "noforgecheck", "openalwaysdestroys", "startkeepshook"]
+             "noforgecheck", "openalwaysdestroys", "startkeepshook",
+             # Twenty-third fresh review 2026-12-28.
+             "nosnapshotcheck", "anywelcomeepoch", "opendoubles"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -558,6 +560,11 @@ if m=='openalwaysdestroys': rep('''      if (!posted) {
         // Failed before''')
 if m=='startkeepshook': rep('''      mailbox.onReading = before;
       client''','''      client''')
+if m=='nosnapshotcheck': rep('''      keys.checkSnapshot(snapshot, id: stale.id, trusted: trusted);''','''      if (trusted.isEmpty) {
+        throw const KeysError('never');
+      }''')
+if m=='anywelcomeepoch': rep('''    if (epoch > BigInt.one) {''','''    if (false) {''')
+if m=='opendoubles': rep('''      if (value.peer != peer || held == null || !_unoffered.containsKey(key)) {''','''      if (held == null || value.peer.isNotEmpty) {''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

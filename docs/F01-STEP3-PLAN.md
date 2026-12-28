@@ -647,6 +647,24 @@ seconds).
   is kept and the catch-up makes the same check. A start refused at
   sign-in left the mailbox feeding the dead client its readings (now
   undone, with its timers).
+  A twenty-third review found three, measured. The worst was older:
+  anyone who can post to the server (the server, or any clinician, who
+  under fhirant's clinician scopes may search and create Communications)
+  could post a commit of their own group under a conversation's id; the
+  members could not read it, took it for being out of step, and rejoined
+  from its snapshot, into the poster's group, where the poster read the
+  next message (THREAT-MODEL A1, A6; D7). A rejoin is now only from a
+  snapshot signed by a member the stale state held, read from the
+  GroupInfo's ratchet_tree before anything is written (RFC 9420 sections
+  4.1.1, 7.1, 7.2, 12.4.3); refused, the conversation stays as it was,
+  readable at its epoch, and whoever posted the commit can stop its key
+  changes but not read it. The welcome check passed a forgery into an
+  epoch the server held no commit for; every honest welcome is into
+  epoch 1 (nothing adds members later yet), so one past it is refused
+  (revisit with adding members). A retried open after a lost answer made
+  a second conversation with the same peer; it now finishes the first.
+  Not covered: a rejoin from a member Bob never saw (added while he was
+  out of step) is refused too; F01 has two people.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

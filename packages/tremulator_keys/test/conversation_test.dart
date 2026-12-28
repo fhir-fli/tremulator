@@ -156,9 +156,14 @@ void main() {
     final change = await a.refreshKeys();
     await a.confirm();
 
+    final trusted = [for (final m in await b.members()) m.publicKey];
     await b.destroy();
     expect(b.epoch, throwsA(isA<KeysError>()));
-    final rejoined = await bob.rejoin(change.snapshot, id: b.id);
+    final rejoined = await bob.rejoin(
+      change.snapshot,
+      id: b.id,
+      trusted: trusted,
+    );
     final b2 = rejoined.conversation;
     expect(b2.id, a.id);
 

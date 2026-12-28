@@ -566,13 +566,31 @@ class Client {
   /// it applies it and sends the welcome (RFC 9420 section 14: the welcome
   /// "MUST NOT be delivered to a new joiner until it's clear that the
   /// Commit has been accepted"). Returns the conversation. If the offer
-  /// fails, the conversation is dropped and the error thrown. If only the
+  /// fails before it is sent, the conversation is dropped and the error
+  /// thrown; if it may have reached the server, the conversation is kept
+  /// for its catch-up (`open-unfinished`), and the next open to the same
+  /// peer finishes that one instead of starting another. If only the
   /// welcome fails, the conversation stands and the welcome goes again at
   /// its next catch-up (`welcome-failed`, then `welcome-sent`).
   Future<Conversation> open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
       throw MailboxError('no device named $peerName');
+    }
+    // An open to this peer left unfinished (its answer lost) is finished,
+    // not doubled: a second open made a second conversation, both caught
+    // up and rekeyed for good (twenty-third fresh review 2026-12-28,
+    // measured).
+    for (final MapEntry(:key, :value) in _unwelcomed.entries.toList()) {
+      final held = _conversations[key];
+      if (value.peer != peer || held == null || !_unoffered.containsKey(key)) {
+        continue;
+      }
+      await _catchUp(held);
+      if (_conversations[key] != null && !_unoffered.containsKey(key)) {
+        report({'event': 'opened', 'conversation': key, 'peer': peer});
+        return held;
+      }
     }
     final kp = await mailbox.takeKeyPackage(peer);
     if (kp == null) {
@@ -2233,6 +2251,15 @@ class Client {
     if (epoch == BigInt.zero) {
       return null;
     }
+    if (epoch > BigInt.one) {
+      // Nothing here adds anyone after a conversation starts yet (F01 is
+      // two people): every honest welcome is into epoch 1, where the
+      // server holds the opener's commit, taken before anyone could learn
+      // the id. Past it a forger can make epochs the server holds nothing
+      // for, which this check cannot tell from the real one (twenty-third
+      // fresh review 2026-12-28, measured). Revisit with adding members.
+      return 'a welcome past epoch 1';
+    }
     final theirs = await mailbox.commitAfter(c.id, epoch - BigInt.one);
     if (theirs == null || theirs.extra.isEmpty) {
       return null;
@@ -2268,10 +2295,30 @@ class Client {
       newest = next;
       epoch += BigInt.one;
     }
+    // Only a snapshot signed by someone already in the conversation is
+    // rejoined from, checked before the stale state goes (twenty-third
+    // fresh review 2026-12-28, measured: one anyone posted moved the
+    // conversation into their group, where they read the next message).
+    // Refused, the conversation stays as it is: still readable by its
+    // members at its epoch, though whoever posted the commit stops its key
+    // changes.
+    final snapshot = Snapshot(groupInfo: newest.extra[0]);
+    final trusted = [for (final m in await stale.members()) m.publicKey];
+    try {
+      keys.checkSnapshot(snapshot, id: stale.id, trusted: trusted);
+    } on KeysError catch (err) {
+      report({
+        'event': 'rejoin-refused',
+        'conversation': conversationKey(stale.id),
+        'error': err.message,
+      });
+      return 0;
+    }
     await stale.destroy();
     final rejoined = await keys.rejoin(
-      Snapshot(groupInfo: newest.extra[0]),
+      snapshot,
       id: stale.id,
+      trusted: trusted,
     );
     final c = rejoined.conversation;
     _conversations[conversationKey(c.id)] = c;

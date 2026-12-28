@@ -404,13 +404,18 @@ void main() {
       await settle(carol);
       wire.failPosts = false;
       final cc = carol.keys.conversation(c.id);
+      final trusted = [for (final m in await cc.members()) m.publicKey];
       await cc.destroy();
       for (var i = 0; i < 4; i++) {
         expect(await carol.flushTicks(), isFalse);
       }
       // Carol rejoins from Alice's snapshot and offers her commit, as the
       // client's own rejoin does.
-      final rejoined = await carol.keys.rejoin(await c.snapshot(), id: c.id);
+      final rejoined = await carol.keys.rejoin(
+        await c.snapshot(),
+        id: c.id,
+        trusted: trusted,
+      );
       final rc = rejoined.conversation;
       expect(
         await carol.mailbox.sendCommit(
@@ -451,12 +456,17 @@ void main() {
       await carol.collect();
       await settle(carol);
       final cc = carol.keys.conversation(c.id);
+      final trusted = [for (final m in await cc.members()) m.publicKey];
       await cc.destroy();
       for (var i = 0; i < 4; i++) {
         expect(await carol.flushTicks(), isFalse);
       }
       // Back in the conversation: now the link is what fails.
-      await carol.keys.rejoin(await c.snapshot(), id: c.id);
+      await carol.keys.rejoin(
+        await c.snapshot(),
+        id: c.id,
+        trusted: trusted,
+      );
       expect(await carol.flushTicks(), isFalse);
       expect(
         carolLog.last,

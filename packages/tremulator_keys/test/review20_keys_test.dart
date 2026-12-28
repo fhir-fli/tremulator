@@ -17,10 +17,11 @@ void main() {
     final (aliceB, bobB) = await pair(alice, bob);
     final epochBefore = await bobB.epoch();
     final snapB = await aliceB.snapshot();
+    final trusted = [for (final m in await bobA.members()) m.publicKey];
     await bobA.destroy();
     Object? error;
     try {
-      await bob.rejoin(snapB, id: bobA.id);
+      await bob.rejoin(snapB, id: bobA.id, trusted: trusted);
     } on Object catch (e) {
       error = e;
     }

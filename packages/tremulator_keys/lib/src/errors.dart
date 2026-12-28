@@ -31,6 +31,16 @@ class WelcomeForHeld extends KeysError {
   const WelcomeForHeld(super.message);
 }
 
+/// A rejoin from a snapshot no member this phone knew signed: anyone who
+/// can post to the server can put one beside a commit under the
+/// conversation's id, and rejoining from it moved the conversation into
+/// their group, where they read what came next (twenty-third fresh review
+/// 2026-12-28, measured; THREAT-MODEL A1, A6; D7).
+class RejoinRefused extends KeysError {
+  /// Wraps [message].
+  const RejoinRefused(super.message);
+}
+
 /// Runs [body] and turns whatever the library throws into a [KeysError].
 Future<T> guarded<T>(Future<T> Function() body) async {
   try {

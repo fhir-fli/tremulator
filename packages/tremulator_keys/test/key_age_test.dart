@@ -97,8 +97,9 @@ void main() {
     await b.countSent();
     clock = clock.add(const Duration(days: 4));
     final snapshot = await a.snapshot();
+    final trusted = [for (final m in await b.members()) m.publicKey];
     await b.destroy();
-    final rejoined = await bob.rejoin(snapshot, id: b.id);
+    final rejoined = await bob.rejoin(snapshot, id: b.id, trusted: trusted);
     clock = clock.add(const Duration(hours: 1));
     final age = await rejoined.conversation.keyAge();
     expect(age.since, DateTime.utc(2026, 12, 19, 9));

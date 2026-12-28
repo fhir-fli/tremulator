@@ -9,6 +9,11 @@ import 'package:tremulator_keys/src/errors.dart';
 /// package hands out starts with one.
 const _mls10 = 1;
 const _groupInfo = 4;
+
+/// ExtensionType ratchet_tree (section 17.3) and NodeType (section 12.4.3.3).
+const _ratchetTree = 2;
+const _leaf = 1;
+const _parent = 2;
 const _keyPackage = 5;
 
 /// [keyPackage] (a bare KeyPackage, as the library makes it) as an
@@ -72,6 +77,87 @@ Uint8List groupIdOf(Uint8List groupInfo) {
     ..fixed(2) // version
     ..fixed(2); // cipher_suite
   return r.vector();
+}
+
+/// The signature key of the member who signed [groupInfo], an MLSMessage
+/// of kind mls_group_info, read from its ratchet_tree extension (type
+/// 0x0002, section 12.4.3.3): the leaf at GroupInfo's `uint32 signer`,
+/// node 2 * signer (section 4.1.1). Read before a rejoin, so one signed by
+/// nobody the phone knew is refused before anything is written. RFC 9420
+/// sections read 2026-12-28 (rfc9420.txt): 7.1 ParentNode, 7.2 LeafNode,
+/// Capabilities, Lifetime, Extension; 5.3 Credential; 2.1.1 `optional<T>`.
+/// Throws [KeysError] for one with no tree, or no leaf there.
+Uint8List signerKeyOf(Uint8List groupInfo) {
+  final r = _Reader(groupInfo)
+    ..header(_groupInfo)
+    ..fixed(2) // version
+    ..fixed(2) // cipher_suite
+    ..vector() // group_id
+    ..fixed(8) // epoch
+    ..vector() // tree_hash
+    ..vector() // confirmed_transcript_hash
+    ..vector(); // GroupContext.extensions
+  Uint8List? tree;
+  final ext = _Reader(r.vector()); // GroupInfo.extensions
+  while (!ext.done) {
+    final type = ext.uint16();
+    final data = ext.vector();
+    if (type == _ratchetTree) {
+      tree = data;
+    }
+  }
+  r.vector(); // confirmation_tag
+  final s = r.fixed(4);
+  final signer = (s[0] << 24) | (s[1] << 16) | (s[2] << 8) | s[3];
+  r
+    ..vector() // signature
+    ..end();
+  if (tree == null) {
+    throw const KeysError('a GroupInfo with no ratchet_tree');
+  }
+  final t = _Reader(_Reader(tree).vector()); // optional<Node> ratchet_tree<V>
+  for (var node = 0; !t.done; node++) {
+    if (t.fixed(1)[0] == 0) {
+      continue; // blank
+    }
+    final kind = t.fixed(1)[0];
+    if (kind == _leaf) {
+      t.vector(); // encryption_key
+      final key = t.vector(); // signature_key
+      if (node == 2 * signer) {
+        return key;
+      }
+      t
+        ..fixed(2) // credential_type
+        ..vector() // basic identity (the only type this package makes)
+        ..vector() // capabilities.versions
+        ..vector() // capabilities.cipher_suites
+        ..vector() // capabilities.extensions
+        ..vector() // capabilities.proposals
+        ..vector(); // capabilities.credentials
+      switch (t.fixed(1)[0]) {
+        case 1: // key_package
+          t.fixed(16); // lifetime
+        case 2: // update
+          break;
+        case 3: // commit
+          t.vector(); // parent_hash
+        default:
+          throw const KeysError('malformed MLS message: leaf_node_source');
+      }
+      t
+        ..vector() // extensions
+        ..vector(); // signature
+    } else if (kind == _parent) {
+      t
+        ..vector() // encryption_key
+        ..vector() // parent_hash
+        ..vector(); // unmerged_leaves
+    } else {
+      throw const KeysError('malformed MLS message: node_type');
+    }
+  }
+  throw const KeysError('the GroupInfo signer has no leaf in its tree');
 }
 
 /// The MAC value in [serialized], an `opaque MAC<V>` as the library hands
@@ -179,6 +265,10 @@ class _Reader {
     final x = fixed(2);
     return (x[0] << 8) | x[1];
   }
+
+  int uint16() => _uint16();
+
+  bool get done => at == b.length;
 
   void _need(int n) {
     if (at + n > b.length) {

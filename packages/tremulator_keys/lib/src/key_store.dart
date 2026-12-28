@@ -275,35 +275,60 @@ class KeyStore {
   /// newest [Snapshot] another member published (RFC 9420 section 12.4.3.2,
   /// external commit). Destroy the stale local state first with
   /// [Conversation.destroy].
-  Future<Rejoined> rejoin(Snapshot snapshot, {required Uint8List id}) =>
-      guarded(() async {
-        // A snapshot of another conversation is refused before openmls
-        // writes: checked after, the join had already replaced that
-        // conversation's state, and removing it lost both (twentieth fresh
-        // review 2026-12-28, measured).
-        if (!_same(groupIdOf(snapshot.groupInfo), id)) {
-          throw const KeysError('the snapshot is of another conversation');
-        }
-        // Listed before openmls writes, as in [start] (nineteenth fresh
-        // review 2026-12-28).
-        _ages.noteConversation(id);
-        final ExternalJoinResult r;
-        try {
-          r = await _engine.joinGroupExternalCommit(
-            config: _config(),
-            groupInfoBytes: snapshot.groupInfo,
-            signerBytes: identity.secret,
-            credentialIdentity: identity.credentialIdentity,
-            signerPublicKey: identity.publicKey,
-          );
-        } on Object {
-          _ages.forget(id);
-          rethrow;
-        }
-        final c = conversation(id);
-        await c.keyAge();
-        return Rejoined(conversation: c, commit: r.commit);
-      });
+  ///
+  /// [trusted] holds the signature keys of the members the stale state
+  /// held: the snapshot must be signed by one of them (RFC 9420 section
+  /// 12.4.3: the signer is the leaf at index `signer`), or [RejoinRefused]
+  /// is thrown before anything is written.
+  Future<Rejoined> rejoin(
+    Snapshot snapshot, {
+    required Uint8List id,
+    required List<Uint8List> trusted,
+  }) => guarded(() async {
+    checkSnapshot(snapshot, id: id, trusted: trusted);
+    // Listed before openmls writes, as in [start] (nineteenth fresh
+    // review 2026-12-28).
+    _ages.noteConversation(id);
+    final ExternalJoinResult r;
+    try {
+      r = await _engine.joinGroupExternalCommit(
+        config: _config(),
+        groupInfoBytes: snapshot.groupInfo,
+        signerBytes: identity.secret,
+        credentialIdentity: identity.credentialIdentity,
+        signerPublicKey: identity.publicKey,
+      );
+    } on Object {
+      _ages.forget(id);
+      rethrow;
+    }
+    final c = conversation(id);
+    await c.keyAge();
+    return Rejoined(conversation: c, commit: r.commit);
+  });
+
+  /// Throws unless [snapshot] can be rejoined from in place of conversation
+  /// [id], whose members' signature keys are [trusted]: it is of [id]
+  /// (twentieth fresh review 2026-12-28: a snapshot of another one
+  /// replaced that one) and signed by one of them ([RejoinRefused];
+  /// twenty-third: one anybody posted moved the conversation into their
+  /// group). Writes nothing: called before the stale state is destroyed,
+  /// a refusal leaves it as it was.
+  void checkSnapshot(
+    Snapshot snapshot, {
+    required Uint8List id,
+    required List<Uint8List> trusted,
+  }) {
+    if (!_same(groupIdOf(snapshot.groupInfo), id)) {
+      throw const KeysError('the snapshot is of another conversation');
+    }
+    final signer = signerKeyOf(snapshot.groupInfo);
+    if (!trusted.any((t) => _same(t, signer))) {
+      throw const RejoinRefused(
+        'the snapshot is signed by no member this phone knew',
+      );
+    }
+  }
 
   /// Every conversation this phone has started, joined or rejoined and not
   /// destroyed, oldest id first.
