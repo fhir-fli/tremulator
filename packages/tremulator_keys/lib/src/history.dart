@@ -135,6 +135,10 @@ enum MarkKind {
 
   /// A server blob already handled.
   taken,
+
+  /// A status for a message with no row here, already handed on: the
+  /// conversation, member, message id and status.
+  status,
 }
 
 /// Messages and the client's state, kept on the phone so that only
@@ -243,7 +247,21 @@ abstract class History {
   Uint8List? state(String key);
 
   /// Sets ([value] not null) or clears a value of the client's own state.
+  /// Kept under the storage key, which outlives every purge: nothing that
+  /// tells when a message was sent or who answered it goes here (use
+  /// [setOutboxState]).
   void setState(String key, Uint8List? value);
+
+  /// A value of the client's state about outbox messages, or null.
+  Uint8List? outboxState(String key);
+
+  /// Sets or clears a value of the client's state about outbox messages
+  /// (their times, statuses that came early): kept in the outbox file,
+  /// under the outbox key, which each purge's rotation replaces, so a
+  /// leftover copy of it is unreadable after the next purge, as the
+  /// outbox rows are (F01-STEP3-PLAN.md, "Deleting"; eleventh fresh review
+  /// 2026-12-28).
+  void setOutboxState(String key, Uint8List? value);
 
   /// Deletes every hour that has ended by [now] and replaces the wrapping
   /// key. Does nothing if none has ended. [now] must be confirmed time

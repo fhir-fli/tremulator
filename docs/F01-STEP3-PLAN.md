@@ -481,6 +481,26 @@ seconds).
   the place order against SQLite with ids of mixed lengths and high
   bytes, cursors in hours above, at and below, and found it consistent
   (review10_place_test.dart).
+  An eleventh review read the plan against the code as a whole and found
+  five more, each measured in a test: a collect that broke off on a store
+  failure was not tried again, so a listening phone left the message on
+  the server until the next wake-up (it now retries as a failed collect
+  does); every sent message's time, and who answered early, sat in the
+  client's state under the storage key, which outlives every purge (that
+  state now lives in the outbox file, whose key each purge replaces:
+  `History.setOutboxState`); `_lastTick` lived in memory only, against the
+  table above (it is now a mark, kept twice the limit past the report);
+  a seen tick queued just after a flush finished was left behind while
+  markSeen answered true (the flush goes again); and the client could
+  not start without the server, so none of the offline sign-in rules
+  could happen (start now registers at the first collect when the server
+  is out of reach; a refused sign-in still throws). Plan promises the
+  review found with no client-level test yet: a received blob with no
+  stored time; the phone clock moved 15 days either way then a first
+  collect; hidden messages shown again after a 15-second answer; all
+  answers slow at client level; "no extra purges"; an 8-hour sleep;
+  two-message outbox stamping with the phone clock 12 days off; rotation
+  killed after step 4.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

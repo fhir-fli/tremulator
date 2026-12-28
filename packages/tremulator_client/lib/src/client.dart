@@ -360,16 +360,20 @@ class Client {
     // Messages that fell due while the app was closed, if the time is
     // confirmed (a reading from this boot), before anything is shown.
     await client._purgeIfDue();
-    final deviceId = await mailbox.register(
-      deviceName: keys.identity.name,
-      publicKey: keys.identity.publicKey,
-    );
-    client.report({'event': 'registered', 'device': deviceId});
-    final packages = [
-      for (var i = 0; i < stock; i++) await keys.makeKeyPackage(),
-    ];
-    await mailbox.publishKeyPackages(packages);
-    client.report({'event': 'key-packages-published', 'count': stock});
+    // Starts without the server: history is read on the phone, so a phone
+    // with no link still shows its messages, hidden only by the plan's
+    // unconfirmed-time rule; the first collect registers (eleventh fresh
+    // review 2026-12-28: start threw offline, so none of the plan's
+    // offline sign-in behaviour could happen). A refused sign-in still
+    // throws, as before.
+    client._stock = stock;
+    try {
+      await client._register();
+    } on MailboxSignInError {
+      rethrow;
+    } on MailboxError catch (e) {
+      client.report({'event': 'register-deferred', 'error': e.message});
+    }
     // What a run before this one left unsent, and its ticks.
     unawaited(client.resendOutbox());
     if (client.ticksWaiting > 0) {
@@ -380,6 +384,29 @@ class Client {
 
   /// This phone's Device id on the server.
   String get device => mailbox.device;
+
+  /// Whether the Device is registered and its key packages published.
+  bool get registered => _registered;
+  bool _registered = false;
+  int _stock = 0;
+
+  /// Registers the Device and tops the key package stock up, once.
+  Future<void> _register() async {
+    if (_registered) {
+      return;
+    }
+    final deviceId = await mailbox.register(
+      deviceName: keys.identity.name,
+      publicKey: keys.identity.publicKey,
+    );
+    report({'event': 'registered', 'device': deviceId});
+    final packages = [
+      for (var i = 0; i < _stock; i++) await keys.makeKeyPackage(),
+    ];
+    await mailbox.publishKeyPackages(packages);
+    report({'event': 'key-packages-published', 'count': _stock});
+    _registered = true;
+  }
 
   /// One server answer's clock reading: kept, outbox stamps from this boot
   /// dated by it, then a purge if an hour has ended (F01-STEP3-PLAN.md: a
@@ -1082,9 +1109,21 @@ class Client {
       // would only be refused again.
       return false;
     }
-    return _flushing ??= _flushNow().whenComplete(() {
-      _flushing = null;
-    });
+    while (true) {
+      final f = _flushing ??= _flushNow().whenComplete(() {
+        _flushing = null;
+      });
+      final ok = await f;
+      // A flush shared after it had finished but before it was cleared
+      // never saw ticks queued since: go again for them (eleventh fresh
+      // review 2026-12-28: markSeen answered true with its tick unsent).
+      if (!ok || ticksWaiting == 0 || _closed || _refused) {
+        return ok && ticksWaiting == 0;
+      }
+      if (identical(_flushing, f)) {
+        _flushing = null;
+      }
+    }
   }
 
   /// Ticks not yet taken by the server: queued, or in a report that failed.
@@ -1359,7 +1398,10 @@ class Client {
   }
 
   Future<int> _collectNow() async {
+    _brokeOff = false;
     try {
+      // A start without the server left this undone.
+      await _register();
       var handled = 0;
       // Every page first, then in write order: a millisecond split across
       // pages arrives by random id, and handling one page alone made the
@@ -1375,6 +1417,7 @@ class Client {
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
         if (got == null) {
+          _brokeOff = true;
           return handled;
         }
         handled += got;
@@ -1487,21 +1530,36 @@ class Client {
     }
     unawaited(
       collect().then<void>(
-        (_) {},
+        (_) {
+          // A collect that broke off part way (a blob left on the server by
+          // a store or server failure) goes again, as a failed one does:
+          // the next wake-up may never come on a quiet conversation
+          // (eleventh fresh review 2026-12-28).
+          if (_brokeOff) {
+            _retryCollect();
+          }
+        },
         onError: (Object e) {
           if (_stopIfRefused(e)) {
             return;
           }
           report({'event': 'collect-failed', 'error': '$e'});
-          if (!_closed && !_refused) {
-            _retry ??= Timer(collectRetry, () {
-              _retry = null;
-              _collectOrRetry();
-            });
-          }
+          _retryCollect();
         },
       ),
     );
+  }
+
+  /// Whether the last collect left a blob on the server after a failure.
+  bool _brokeOff = false;
+
+  void _retryCollect() {
+    if (!_closed && !_refused) {
+      _retry ??= Timer(collectRetry, () {
+        _retry = null;
+        _collectOrRetry();
+      });
+    }
   }
 
   /// Closes everything, after any collect still running. A collect that
@@ -2327,7 +2385,7 @@ class Client {
         // a report leaves the ones already written for the retry to hand on
         // (seventh fresh review 2026-12-27).
         final changed = _ticksToHandOn[key] ??= [];
-        await _stored(() => _recordTicks(c, who, entries, changed));
+        await _stored(() => _recordTicks(c, who, entries, changed, date));
         // In memory only once the mark is written: a failed write leaves
         // the blob for the next collect, which must not take it for a
         // repeat (sixth fresh review 2026-12-27).
@@ -2468,6 +2526,7 @@ class Client {
     String name,
     List<PerMessageStatus> entries,
     List<PerMessageStatus> changed,
+    DateTime date,
   ) async {
     final k = conversationKey(c.id);
     for (final t in entries) {
@@ -2485,13 +2544,19 @@ class Client {
         }
       }
       final tk = '$k:$name:${hexOf(t.messageId)}';
-      if (_lastTick[tk] == t.status) {
+      // Kept across a restart as a mark, as the plan's table says
+      // ("Deleting": a further limit past the message's due time, which
+      // is at most a limit after this report came; eleventh fresh review
+      // 2026-12-28: it lived in memory only, so a restart repeated it).
+      final mark = Uint8List.fromList(utf8.encode('$tk:${t.status}'));
+      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {
         continue;
       }
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
         (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
         _saveState();
       }
+      await history.mark(MarkKind.status, mark, date.add(limit + limit));
       // Only once saved: a failed save leaves the report for the next
       // collect, which must hand the status on (sixth fresh review
       // 2026-12-27).
@@ -2627,6 +2692,12 @@ class Client {
             'groupInfo': hexOf(value.change.snapshot.groupInfo),
           },
       },
+    };
+    // About outbox messages: their times and who answered them early. In
+    // the outbox file, whose key each purge replaces, not under the
+    // storage key, which outlives every purge (eleventh fresh review
+    // 2026-12-28: a leftover copy showed when each message was sent).
+    final outboxState = {
       'early': _earlyTicks,
       'first': {
         for (final MapEntry(:key, :value) in _firstTimes.entries)
@@ -2641,10 +2712,15 @@ class Client {
     // (second fresh review 2026-12-27: as a KeysError a tick flush counted
     // it as this phone unable to encrypt, and dropped the ticks).
     try {
-      history.setState(
-        _stateKey,
-        Uint8List.fromList(utf8.encode(jsonEncode(state))),
-      );
+      history
+        ..setOutboxState(
+          _stateKey,
+          Uint8List.fromList(utf8.encode(jsonEncode(outboxState))),
+        )
+        ..setState(
+          _stateKey,
+          Uint8List.fromList(utf8.encode(jsonEncode(state))),
+        );
     } on KeysError catch (e) {
       throw StoreError(e.message);
     }
@@ -2653,10 +2729,16 @@ class Client {
   /// Reads what [_saveState] kept, at start.
   void _loadState() {
     final saved = history.state(_stateKey);
-    if (saved == null) {
+    final savedOutbox = history.outboxState(_stateKey);
+    if (saved == null && savedOutbox == null) {
       return;
     }
-    final s = jsonDecode(utf8.decode(saved)) as Map<String, Object?>;
+    final s = {
+      if (saved != null)
+        ...jsonDecode(utf8.decode(saved)) as Map<String, Object?>,
+      if (savedOutbox != null)
+        ...jsonDecode(utf8.decode(savedOutbox)) as Map<String, Object?>,
+    };
     Map<String, Object?> part(String name) =>
         (s[name] as Map<String, Object?>?) ?? const {};
     List<PerMessageStatus> entries(Object? l) => [

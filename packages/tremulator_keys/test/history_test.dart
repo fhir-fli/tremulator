@@ -401,6 +401,23 @@ void main() {
     await again.close();
   });
 
+  test('outbox state survives a purge (the outbox key changes) and a '
+      'reopen', () async {
+    final h = await p.open();
+    h.setOutboxState('s', bytes('when'));
+    final before = h.wrap;
+    await keepText(h, 'ended', at(base, 10));
+    await h.purge(at(base + 1));
+    expect(h.wrap, isNot(before));
+    expect(h.outboxState('s'), bytes('when'));
+    await h.close();
+    final again = await p.open();
+    expect(again.outboxState('s'), bytes('when'));
+    again.setOutboxState('s', null);
+    expect(again.outboxState('s'), isNull);
+    await again.close();
+  });
+
   test('secure_delete is on for every database the history opens', () async {
     // F01-STEP3-PLAN.md, "Proof": the probe is a test that prints the
     // value. SQLite3MultipleCiphers 2.8.0 defaults it to 0 (measured

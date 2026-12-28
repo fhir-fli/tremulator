@@ -300,7 +300,8 @@ class _History implements History {
   Database _openOutbox(int n, Uint8List key) {
     final db = _openEncrypted(_outboxPath(n), _hex(key), raw: true);
     try {
-      db.execute('''
+      db
+        ..execute('''
         CREATE TABLE IF NOT EXISTS item (
           row INTEGER PRIMARY KEY,
           conversation BLOB NOT NULL,
@@ -312,7 +313,11 @@ class _History implements History {
           due INTEGER,
           time INTEGER,
           floor INTEGER
-        )''');
+        )''')
+        ..execute(
+          'CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, '
+          'value BLOB)',
+        );
     } on Object {
       db.close();
       rethrow;
@@ -730,6 +735,28 @@ class _History implements History {
   });
 
   @override
+  Uint8List? outboxState(String key) => _guard(() {
+    _checkOpen();
+    final r = _box.select('SELECT value FROM state WHERE key = ?', [
+      key,
+    ]).firstOrNull;
+    return r == null ? null : Uint8List.fromList(r['value'] as List<int>);
+  });
+
+  @override
+  void setOutboxState(String key, Uint8List? value) => _guard(() {
+    _checkOpen();
+    if (value == null) {
+      _box.execute('DELETE FROM state WHERE key = ?', [key]);
+    } else {
+      _box.execute('INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)', [
+        key,
+        value,
+      ]);
+    }
+  });
+
+  @override
   Future<void> purge(DateTime now) => _serial(() async {
     _checkOpen();
     // A rotation an earlier purge or open could not finish goes first.
@@ -828,6 +855,12 @@ class _History implements History {
             r['floor'],
           ],
         );
+      }
+      for (final r in oldBox.select('SELECT key, value FROM state')) {
+        newBox.execute('INSERT INTO state (key, value) VALUES (?, ?)', [
+          r['key'],
+          r['value'],
+        ]);
       }
       newBox.execute('COMMIT');
       final sealed = await _vault.seal(

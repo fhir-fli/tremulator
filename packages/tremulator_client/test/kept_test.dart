@@ -248,6 +248,16 @@ class CrashingHistory implements History {
   }
 
   @override
+  Uint8List? outboxState(String key) => inner.outboxState(key);
+  @override
+  void setOutboxState(String key, Uint8List? value) {
+    if (key == 'client-state') {
+      _step('state');
+    }
+    inner.setOutboxState(key, value);
+  }
+
+  @override
   Future<void> purge(DateTime now) => inner.purge(now);
   @override
   Future<void> close() => inner.close();
@@ -347,15 +357,12 @@ void main() {
       // confirms the time. Every request fails, so only sign-in can purge.
       a.pass(const Duration(hours: 2));
       a.wire.failAll = true;
-      final keys = await a.keys();
-      final history = await a.history();
-      await expectLater(
-        a.start(keys: keys, history: history),
-        throwsA(isA<MailboxError>()),
-      );
-      expect(history.hours, isEmpty);
-      await keys.close();
-      await history.close();
+      // The phone starts without the server (the plan: sign-in works
+      // offline), and the purge has run.
+      final offline = await a.start();
+      expect(offline.registered, isFalse);
+      expect(offline.history.hours, isEmpty);
+      await offline.close();
     });
 
     test('after a phone restart nothing is purged until a reading', () async {
@@ -371,15 +378,12 @@ void main() {
       await alice.close();
       a.restart();
       a.wire.failAll = true;
-      final keys = await a.keys();
-      final history = await a.history();
-      await expectLater(
-        a.start(keys: keys, history: history),
-        throwsA(isA<MailboxError>()),
-      );
-      expect(history.hours, hasLength(1));
-      await keys.close();
-      await history.close();
+      // Started offline: the message is kept, and hidden (unconfirmed
+      // time), not deleted.
+      final offline = await a.start();
+      expect(offline.history.hours, hasLength(1));
+      expect(offline.messages(conv), isEmpty);
+      await offline.close();
       a.wire.failAll = false;
       alice = await a.start();
       await _settled(alice);

@@ -248,6 +248,20 @@ class _MemoryHistory implements History {
     }
   }
 
+  final Map<String, Uint8List> _outboxState = {};
+
+  @override
+  Uint8List? outboxState(String key) => _outboxState[key];
+
+  @override
+  void setOutboxState(String key, Uint8List? value) {
+    if (value == null) {
+      _outboxState.remove(key);
+    } else {
+      _outboxState[key] = value;
+    }
+  }
+
   @override
   Future<void> purge(DateTime now) async {
     for (final h in hours) {
