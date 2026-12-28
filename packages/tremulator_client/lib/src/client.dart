@@ -2271,11 +2271,11 @@ class Client {
           return null;
         }
         final who = name;
-        final changed = [
-          ...?_ticksToHandOn[key],
-          ...await _stored(() => _recordTicks(c, who, entries)),
-        ];
-        _ticksToHandOn[key] = changed;
+        // Gathered as each is recorded, so a store failure part way through
+        // a report leaves the ones already written for the retry to hand on
+        // (seventh fresh review 2026-12-27).
+        final changed = _ticksToHandOn[key] ??= [];
+        await _stored(() => _recordTicks(c, who, entries, changed));
         // In memory only once the mark is written: a failed write leaves
         // the blob for the next collect, which must not take it for a
         // repeat (sixth fresh review 2026-12-27).
@@ -2407,13 +2407,13 @@ class Client {
   /// moving out of the outbox) is checked against [_lastTick] in memory,
   /// and one still moving gets its status once it lands
   /// ([_applyEarlyTicks]).
-  Future<List<PerMessageStatus>> _recordTicks(
+  Future<void> _recordTicks(
     Conversation c,
     String name,
     List<PerMessageStatus> entries,
+    List<PerMessageStatus> changed,
   ) async {
     final k = conversationKey(c.id);
-    final changed = <PerMessageStatus>[];
     for (final t in entries) {
       final row = history.findId(t.messageId);
       if (row != null && _sameBytes(row.conversation, c.id)) {
@@ -2442,7 +2442,6 @@ class Client {
       _lastTick[tk] = t.status;
       changed.add(t);
     }
-    return changed;
   }
 
   /// Statuses for this phone's messages still in the outbox when they
@@ -2513,8 +2512,13 @@ class Client {
       if (unsent.contains(hex)) {
         continue;
       }
+      // Another write (a filing beside a purge) may have taken it already.
+      final early = _earlyTicks[hex];
+      if (early == null) {
+        continue;
+      }
       try {
-        await _writeEarly(history.findId(bytesOfHex(hex)), _earlyTicks[hex]!);
+        await _writeEarly(history.findId(bytesOfHex(hex)), early);
         _earlyTicks.remove(hex);
         _saveState();
       } on MailboxError catch (e) {
@@ -2701,7 +2705,11 @@ class Client {
     final hiding = clock.hiding;
     final waiting = [
       for (final q in history.outbox())
-        if (_sameBytes(q.conversation, conversation) && _sentToAll(q))
+        // Not one already in history: a move cut short between the hour
+        // file and the outbox leaves both (seventh fresh review 2026-12-27).
+        if (_sameBytes(q.conversation, conversation) &&
+            _sentToAll(q) &&
+            history.findId(q.id) == null)
           if (q.time ?? _unfiled[hexOf(q.id)] case final DateTime t)
             if ((before == null || t.isBefore(before)) &&
                 t.add(this.limit).isAfter(hiding))

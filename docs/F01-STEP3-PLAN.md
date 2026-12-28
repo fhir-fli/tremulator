@@ -451,6 +451,12 @@ seconds).
   NoMatchingKeyPackage, pinned by a key store test). The welcome is now
   saved with no wait before the held add, and statuses waiting for rows
   a purge files are written after the purge.
+  A seventh review found two more, each measured in a test: in a report
+  carrying several statuses, a store failure part way through lost the
+  ones already recorded (they are now gathered as each is written); and a
+  move into history cut short by a crash left the message in both places,
+  so messages() showed it twice (an outbox row already in history is now
+  left out).
 
 ## Proof
 

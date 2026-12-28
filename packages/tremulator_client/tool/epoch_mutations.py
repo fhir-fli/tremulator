@@ -62,7 +62,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "closenowait", "messagebeforewelcome", "nounfiled",
              # Sixth fresh review 2026-12-27.
              "noretryhandon", "lasttickbeforesave", "unfiledhidden",
-             "unmatchedwelcome"]
+             "unmatchedwelcome",
+             # Seventh fresh review 2026-12-27.
+             "partialticks", "moveduplicate"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -397,6 +399,13 @@ if m=='lasttickbeforesave': rep('''      if (_lastTick[tk] == t.status) {
       _lastTick[tk] = t.status;''')
 if m=='unfiledhidden': rep('''    if (waiting.isEmpty) {''','''    if (waiting.isEmpty || true) {''')
 if m=='unmatchedwelcome': rep('''        } on WelcomeUnmatched catch (err) {''','''        } on StateError catch (err) {''')
+if m=='partialticks': rep('''        final changed = _ticksToHandOn[key] ??= [];
+        await _stored(() => _recordTicks(c, who, entries, changed));''','''        final changed = _ticksToHandOn[key] ??= [];
+        final part = <PerMessageStatus>[];
+        await _stored(() => _recordTicks(c, who, entries, part));
+        changed.addAll(part);''')
+if m=='moveduplicate': rep('''            _sentToAll(q) &&
+            history.findId(q.id) == null)''','''            _sentToAll(q))''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
