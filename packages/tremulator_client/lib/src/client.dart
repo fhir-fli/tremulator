@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:tremulator_client/src/chat_message.dart';
 import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/src/server_clock.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
@@ -222,9 +223,10 @@ class Client {
   Stream<Tick> get ticks => _ticks.stream;
   final StreamController<Tick> _ticks = StreamController.broadcast();
 
-  /// Ids (hex) of chat messages already handed on, so a second copy of one
-  /// (text24a: a resend after a lost answer) is dropped. In memory: a
-  /// restarted client forgets them (the app's own store is Gate 3's).
+  /// Ids (hex) of chat messages and tick reports already handed on, so a
+  /// second copy of one (text24a: a resend after a lost answer) is dropped.
+  /// Each is also marked handed in [history], which a restarted client
+  /// reads (see [_keep]).
   final Set<String> _handed = {};
 
   /// The status last handed on per conversation, sender and message, so a
@@ -1122,6 +1124,11 @@ class Client {
       case Label.message:
       case Label.call:
         final id = peekConversationId(e.bytes);
+        final blob = Uint8List.fromList(utf8.encode(e.id));
+        if (history.marked(MarkKind.taken, blob)) {
+          await _finishTaken(id, e);
+          return;
+        }
         var c = _conversations[conversationKey(id)];
         if (c == null) {
           // Known to the store (this phone was in it before a restart), or
@@ -1141,6 +1148,20 @@ class Client {
         if (at > await c.epoch()) {
           await _catchUp(c, upTo: at);
         }
+        // Saved before the key is used up, in steps that are safe to
+        // repeat, so a crash at any point loses nothing and hands nothing
+        // on twice (F01-STEP3-PLAN.md, "A crash loses no message"): the
+        // row and its handed mark, then the blob's taken mark, then
+        // processing; the caller acknowledges last.
+        final date = _dateOf[e] ?? clock.hiding;
+        void Function()? handOn;
+        if (e.label == Label.message) {
+          final seen = await c.inspect(e.bytes);
+          if (seen != null) {
+            handOn = await _keep(c, e, seen, date);
+          }
+        }
+        await history.mark(MarkKind.taken, blob, date.add(limit));
         final r = await c.receive(e.bytes);
         if (r is ReceivedMessage) {
           if (e.label == Label.call) {
@@ -1153,7 +1174,7 @@ class Client {
               ),
             );
           } else {
-            await _content(c, e, r);
+            handOn?.call();
           }
         }
       case Label.keyPackage:
@@ -1445,6 +1466,7 @@ class Client {
     while (true) {
       final page = await mailbox.collectPage(count: count, since: since);
       final got = page.envelopes;
+      _dated(page);
       final fresh = [
         for (final e in got)
           if (seen.add(e.id)) e,
@@ -1546,6 +1568,7 @@ class Client {
         since: at,
         offset: offset,
       );
+      _dated(page);
       for (final e in page.envelopes) {
         final stored = e.stored;
         if (stored == null || _millisecond(stored) != ms) {
@@ -1557,6 +1580,16 @@ class Client {
         return pass;
       }
       offset += page.envelopes.length;
+    }
+  }
+
+  /// The Date of the collect answer each envelope came in, the server's
+  /// time when it was read (F01-STEP3-PLAN.md, "When a message is due").
+  final Expando<DateTime> _dateOf = Expando('collect date');
+
+  void _dated(({List<Envelope> envelopes, bool more, DateTime? date}) page) {
+    for (final e in page.envelopes) {
+      _dateOf[e] = page.date;
     }
   }
 
@@ -1615,8 +1648,9 @@ class Client {
     }
   }
 
-  /// Ids of collected blobs handed to [_handle], by the collect or a drain,
-  /// so neither hands one on twice.
+  /// Ids of collected blobs handed to [_handle] in this run, by the collect
+  /// or a drain, so neither hands one on twice. A blob about to be
+  /// processed is also marked taken in [history], for after a restart.
   final Set<String> _taken = {};
 
   /// Welcomes not yet taken by the server, per conversation (hex).
@@ -1657,10 +1691,36 @@ class Client {
     return _sameBytes(await c.confirmationTag(), theirs);
   }
 
-  /// A decrypted chat blob: MIMI content, its id worked out from the sender
-  /// the encryption names (section 3.3), then either a message (handed on,
-  /// once, and ticked delivered) or a status report (handed on as ticks).
-  Future<void> _content(Conversation c, Envelope e, ReceivedMessage r) async {
+  /// A blob this phone marked taken before a restart (see [_handle]): what
+  /// it held is kept already. Its key is used up if it is not yet, and the
+  /// caller acknowledges it. A refusal means it was processed before the
+  /// restart, or the conversation has moved on or gone: not undecryptable.
+  Future<void> _finishTaken(Uint8List id, Envelope e) async {
+    try {
+      final c = _conversations[conversationKey(id)] ?? keys.conversation(id);
+      await c.receive(e.bytes);
+    } on KeysError {
+      // Used up already.
+    }
+    report({'event': 'taken-before', 'id': e.id});
+  }
+
+  /// A chat blob, inspected (its key not yet used up): MIMI content, its id
+  /// worked out from the sender the encryption names (section 3.3). A
+  /// message is kept in history; a status report is marked handed. Returns
+  /// what to hand on once it has been processed, or null if nothing is:
+  /// a repeat, a message already past due, content refused.
+  ///
+  /// A message is due the limit after the server stored it, the stored time
+  /// taken as no later than [date], the collect answer's Date; one already
+  /// due at [date] is processed but neither kept, shown nor ticked
+  /// (F01-STEP3-PLAN.md, "When a message is due").
+  Future<void Function()?> _keep(
+    Conversation c,
+    Envelope e,
+    ReceivedMessage r,
+    DateTime date,
+  ) async {
     final k = conversationKey(c.id);
     String? name;
     for (final m in await c.members()) {
@@ -1670,14 +1730,14 @@ class Client {
     }
     if (name == null) {
       report({'event': 'no-sender', 'id': e.id, 'conversation': k});
-      return;
+      return null;
     }
     final Content content;
     try {
       content = Content.decode(r.bytes);
     } on FormatException catch (err) {
       report({'event': 'bad-content', 'id': e.id, 'error': err.message});
-      return;
+      return null;
     }
     final sender = senderUri(name);
     final room = roomUri(c.id);
@@ -1686,7 +1746,7 @@ class Client {
     if ((content.senderUri != null && content.senderUri != sender) ||
         (content.roomUri != null && content.roomUri != room)) {
       report({'event': 'bad-content', 'id': e.id, 'error': 'uri mismatch'});
-      return;
+      return null;
     }
     final mid = messageId(
       sender: sender,
@@ -1695,10 +1755,12 @@ class Client {
       salt: content.salt,
     );
     final key = '$k:${hexOf(mid)}';
-    if (!_handed.add(key)) {
+    final handed = Uint8List.fromList([...c.id, ...mid]);
+    if (_handed.contains(key) || history.marked(MarkKind.handed, handed)) {
       report({'event': 'duplicate', 'message-id': hexOf(mid), 'from': name});
-      return;
+      return null;
     }
+    final until = date.add(limit);
     switch (content.contentType) {
       case statusType:
         final List<PerMessageStatus> entries;
@@ -1706,30 +1768,11 @@ class Client {
           entries = decodeStatus(content.content);
         } on FormatException catch (err) {
           report({'event': 'bad-content', 'id': e.id, 'error': err.message});
-          return;
+          return null;
         }
-        for (final t in entries) {
-          // A repeat of the status last handed on for this sender and
-          // message is not handed on: the same tick can come in two
-          // different reports (markSeen called twice for one message; a
-          // rewritten report is dropped earlier, by its id). A change is,
-          // back as well as forward: status-02 section 3 has a message go
-          // "delivered, then read, then unread", each update in a
-          // "subsequent notification".
-          final tk = '$k:$name:${hexOf(t.messageId)}';
-          if (_lastTick[tk] == t.status) {
-            continue;
-          }
-          _lastTick[tk] = t.status;
-          _ticks.add(
-            Tick(
-              conversation: c.id,
-              senderName: name,
-              messageId: t.messageId,
-              status: t.status,
-            ),
-          );
-        }
+        _handed.add(key);
+        await history.mark(MarkKind.handed, handed, until);
+        return () => _handOnTicks(c, name!, entries);
       case textType:
       case markdownType:
         final String text;
@@ -1737,29 +1780,125 @@ class Client {
           text = utf8.decode(content.content);
         } on FormatException catch (err) {
           report({'event': 'bad-content', 'id': e.id, 'error': err.message});
-          return;
+          return null;
         }
-        _incoming.add(
-          Incoming(
-            conversation: c.id,
-            from: e.from,
-            text: text,
-            messageId: mid,
-            senderName: name,
-            contentType: content.contentType,
-            replaces: content.replaces,
-            inReplyTo: content.inReplyTo,
-          ),
+        final stored = e.stored == null
+            ? null
+            : DateTime.tryParse(e.stored!)?.toUtc();
+        final time = stored == null || stored.isAfter(date) ? date : stored;
+        final due = time.add(limit);
+        if (!due.isAfter(date)) {
+          report({
+            'event': 'past-due',
+            'message-id': hexOf(mid),
+            'from': name,
+          });
+          return null;
+        }
+        final kept = ChatMessage(
+          conversation: c.id,
+          id: mid,
+          time: time,
+          due: due,
+          outgoing: false,
+          senderName: name,
+          contentType: content.contentType,
+          text: text,
+          from: e.from,
+          replaces: content.replaces,
+          inReplyTo: content.inReplyTo,
         );
-        _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);
+        final fresh = await history.keep(
+          conversation: c.id,
+          id: mid,
+          time: time,
+          due: due,
+          record: kept.record,
+        );
+        _handed.add(key);
+        await history.mark(MarkKind.handed, handed, until);
+        if (!fresh) {
+          // Kept before a crash that came ahead of its handed mark.
+          report({
+            'event': 'duplicate',
+            'message-id': hexOf(mid),
+            'from': name,
+          });
+          return null;
+        }
+        return () {
+          _incoming.add(
+            Incoming(
+              conversation: c.id,
+              from: e.from,
+              text: text,
+              messageId: mid,
+              senderName: name,
+              contentType: content.contentType,
+              replaces: content.replaces,
+              inReplyTo: content.inReplyTo,
+            ),
+          );
+          _queueTicks(c, [(messageId: mid, status: Status.delivered.code)]);
+        };
       default:
         report({
           'event': 'unsupported-content',
           'type': content.contentType,
           'message-id': hexOf(mid),
         });
+        return null;
     }
   }
+
+  void _handOnTicks(
+    Conversation c,
+    String name,
+    List<PerMessageStatus> entries,
+  ) {
+    final k = conversationKey(c.id);
+    for (final t in entries) {
+      // A repeat of the status last handed on for this sender and
+      // message is not handed on: the same tick can come in two
+      // different reports (markSeen called twice for one message; a
+      // rewritten report is dropped earlier, by its id). A change is,
+      // back as well as forward: status-02 section 3 has a message go
+      // "delivered, then read, then unread", each update in a
+      // "subsequent notification".
+      final tk = '$k:$name:${hexOf(t.messageId)}';
+      if (_lastTick[tk] == t.status) {
+        continue;
+      }
+      _lastTick[tk] = t.status;
+      _ticks.add(
+        Tick(
+          conversation: c.id,
+          senderName: name,
+          messageId: t.messageId,
+          status: t.status,
+        ),
+      );
+    }
+  }
+
+  /// Messages kept for [conversation], newest first: at most [limit], all
+  /// shown before [before] if given. Those due by now on the server's
+  /// clock are left out, and on unconfirmed time those that look due
+  /// (F01-STEP3-PLAN.md, "Confirmed and unconfirmed time"): hidden, not
+  /// deleted, until a purge on confirmed time.
+  List<ChatMessage> messages(
+    Uint8List conversation, {
+    DateTime? before,
+    int limit = 50,
+  }) => [
+    for (final k in history.messages(
+      conversation,
+      before: before,
+      dueAfter: clock.hiding,
+      limit: limit,
+    ))
+      ChatMessage.fromKept(k),
+  ];
 
   Future<List<String>> _others(Conversation c) async {
     final me = await c.ownIndex();

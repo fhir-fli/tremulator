@@ -32,7 +32,11 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # D22 key changes, and the catch-up that stops at a message's
              # own epoch (found by them).
              "nokeycount", "nocountonce", "nochatonly", "nosendcheck",
-             "nocollectcheck", "nodueagain", "noagelimit", "nosendstaken", "nocountcatch", "noupto"]
+             "nocollectcheck", "nodueagain", "noagelimit", "nosendstaken", "nocountcatch", "noupto",
+             # F01 step 3: received messages kept before their key is used
+             # up (F01-STEP3-PLAN.md, "A crash loses no message").
+             "nokeeprow", "notakencheck", "nohandedcheck", "nofreshcheck",
+             "nopastdue", "noclamp", "nohiding", "handonfirst", "takenafter"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -185,6 +189,23 @@ if m=='nocountcatch': rep('''      try {
         await sealedIn.countSent();
       } on StateError catch (e) {''')
 if m=='noupto': rep('      if (upTo != null && epoch >= upTo) {','      if (false) {')
+if m=='nokeeprow': rep('''        final fresh = await history.keep(
+          conversation: c.id,
+          id: mid,
+          time: time,
+          due: due,
+          record: kept.record,
+        );''','''        const fresh = true;''')
+if m=='notakencheck': rep('        if (history.marked(MarkKind.taken, blob)) {','        if (false) {')
+if m=='nohandedcheck': rep('    if (_handed.contains(key) || history.marked(MarkKind.handed, handed)) {','    if (_handed.contains(key)) {')
+if m=='nofreshcheck': rep('        if (!fresh) {\n          // Kept before','        if (false) {\n          // Kept before')
+if m=='nopastdue': rep('        if (!due.isAfter(date)) {','        if (false) {')
+if m=='noclamp': rep('final time = stored == null || stored.isAfter(date) ? date : stored;','final time = stored ?? date;')
+if m=='nohiding': rep('      dueAfter: clock.hiding,\n','')
+if m=='handonfirst': rep('            handOn = await _keep(c, e, seen, date);','            handOn = await _keep(c, e, seen, date);\n            handOn?.call();\n            handOn = null;')
+if m=='takenafter': rep('''        await history.mark(MarkKind.taken, blob, date.add(limit));
+        final r = await c.receive(e.bytes);''','''        final r = await c.receive(e.bytes);
+        await history.mark(MarkKind.taken, blob, date.add(limit));''')
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

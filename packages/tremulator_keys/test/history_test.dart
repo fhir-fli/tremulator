@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 import 'package:tremulator_keys/file_vault.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 
 import 'helpers.dart';
@@ -196,6 +197,23 @@ void main() {
     final again = await p.open();
     expect(texts(again), ['second', 'first']);
     await again.close();
+  });
+
+  test('messages due at or before dueAfter are left out', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      await keepText(h, 'due', at(base, 10));
+      await keepText(h, 'edge', at(base, 20));
+      await keepText(h, 'later', at(base + 3, 10));
+      expect(
+        [
+          for (final k in h.messages(conv, dueAfter: at(base, 20)))
+            utf8.decode(k.record),
+        ],
+        ['later'],
+      );
+      expect(h.messages(conv, dueAfter: at(base, 19)), hasLength(2));
+      await h.close();
+    }
   });
 
   test('a message with the same id in the same hour is kept once', () async {

@@ -272,6 +272,17 @@ List<PerMessageStatus> decodeStatus(Uint8List bytes) {
 /// Lower-case hex, for logs and map keys.
 String hexOf(List<int> bytes) => _hex(bytes);
 
+/// The bytes [hex] (as [hexOf] writes them) spells.
+Uint8List bytesOfHex(String hex) {
+  if (hex.length.isOdd) {
+    throw FormatException('odd-length hex', hex);
+  }
+  return Uint8List.fromList([
+    for (var i = 0; i < hex.length; i += 2)
+      int.parse(hex.substring(i, i + 2), radix: 16),
+  ]);
+}
+
 String _hex(List<int> b) =>
     b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
 

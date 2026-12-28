@@ -481,16 +481,18 @@ class _History implements History {
   List<Kept> messages(
     Uint8List conversation, {
     DateTime? before,
+    DateTime? dueAfter,
     int limit = 50,
   }) => _guard(() {
     _checkOpen();
     final all = <Kept>[];
     final cut = before?.microsecondsSinceEpoch ?? (1 << 62);
+    final floor = dueAfter?.microsecondsSinceEpoch ?? -(1 << 62);
     for (final hour in hours) {
       final rows = _hour(hour).select(
         'SELECT * FROM message WHERE conversation = ? AND time < ? '
-        'ORDER BY time DESC, row DESC LIMIT ?',
-        [conversation, cut, limit],
+        'AND due > ? ORDER BY time DESC, row DESC LIMIT ?',
+        [conversation, cut, floor, limit],
       );
       all.addAll([for (final r in rows) _kept(hour, r)]);
     }

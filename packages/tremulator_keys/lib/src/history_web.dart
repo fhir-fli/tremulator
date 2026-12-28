@@ -102,6 +102,7 @@ class _MemoryHistory implements History {
   List<Kept> messages(
     Uint8List conversation, {
     DateTime? before,
+    DateTime? dueAfter,
     int limit = 50,
   }) {
     final all =
@@ -109,7 +110,8 @@ class _MemoryHistory implements History {
           for (final rows in _rows.values)
             for (final k in rows)
               if (_same(k.conversation, conversation) &&
-                  (before == null || k.time.isBefore(before)))
+                  (before == null || k.time.isBefore(before)) &&
+                  (dueAfter == null || k.due.isAfter(dueAfter)))
                 k,
         ]..sort((a, b) {
           final t = b.time.compareTo(a.time);

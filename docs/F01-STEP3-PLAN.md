@@ -225,8 +225,8 @@ What is left, said plainly:
   unless `enableIMEPersonalizedLearning` is false (text_field.dart). Step 4
   sets it false on the message box.
 - A leftover copy shows, for a further limit after a purge, that a message
-  with a given id was seen: the repeat entries are keyed hashes under hour
-  keys still live. It does not show the text, sender or time.
+  with a given id was seen: the repeat entries are plain ids kept in a
+  later hour, whose key is still live. It does not show the text, sender or time.
 - iOS is not covered yet. Scarab's iOS vault is not built or run on an
   iPhone (scarab main.dart); the same analysis is done for it when it is.
 - A server clock wrong by days: messages it stamps carry its wrong time,
@@ -340,7 +340,10 @@ seconds).
 - KeyStore lists its conversations, and the client reloads
   `_conversations` at open.
 - `messages(conversation, {before, limit})` reads history, newest first:
-  id, sender, time, text, and delivered/seen.
+  id, sender, time, text, and delivered/seen. It leaves out rows due by the
+  time messages are hidden by (confirmed time, or the corrected phone clock
+  before the first reading), so a row waiting for its hour's purge is not
+  shown.
 - An outbox: `send` writes the sealed message as not sent first, moves it to
   history when the server takes it, and resends unsent ones after a restart
   (within the limit, above).
@@ -348,16 +351,24 @@ seconds).
   without being consumed: its key stays in storage and the same bytes can
   be processed (or inspected) again" (rust/src/api/engine.rs); it drops its
   session unsaved, merging no commit and storing no proposal. A collected
-  message is inspected; one transaction then writes everything handling it
-  produces: its sealed row, its `_taken` entry, its `_handed` and
-  `_lastTick` entries, its delivered tick in the tick queue, and, for a tick
-  report, the update to the rows it ticks. Then it is processed, which uses
-  up its key; then the server copy is acknowledged. `_taken` entries hold
-  server blob ids, kept as keyed hashes under the hour key a limit after
-  collection. The blob itself is not kept on the phone:
-  until the acknowledge, the server still has it. On open, a server copy
-  whose row is already kept is processed and acknowledged without being
-  shown again. If that processing is refused (the app died after
+  message is inspected, then handled in ordered steps, each safe to repeat
+  after a crash: (1) its row is kept (a second keep of the same id in the
+  same hour is refused); (2) it is marked handed; (3) the blob is marked
+  taken; (4) it is processed, which uses up its key, and only then handed
+  on; (5) the server copy is acknowledged. Revised 2026-12-27: an earlier
+  revision said one transaction wrote all of it, but each hour is its own
+  encrypted file, and the row, the marks and the outbox can sit in
+  different files, which no single SQLite transaction spans. A crash after
+  (1) finds the row on the next try and hands nothing on twice; after (2)
+  the handed mark drops it; after (3) the taken mark sends the copy
+  straight to (4) and (5) without showing it again. The delivered tick, the
+  `_lastTick` entry and, for a tick report, the update to the rows it
+  ticks are kept with the outbox work (the rows a tick names are the
+  phone's own sent messages, which reach history through the outbox).
+  Marks hold the plain server blob id (taken) or conversation and message
+  id (handed), kept the limit after collection, in the hour that falls in
+  (plain ids, as "Where messages go" says). The blob itself is not kept on the phone: until the acknowledge, the
+  server still has it. If that processing is refused (the app died after
   processing, or the epoch has moved), the row stays, the copy is
   acknowledged, and it is not reported as undecryptable. openmls processes
   a later message while an earlier inspected one waits, up to 5 generations

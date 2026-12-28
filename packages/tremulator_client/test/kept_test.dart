@@ -69,6 +69,112 @@ class Device {
   );
 }
 
+/// The app dying at a chosen step of keeping a message.
+class Crash implements Exception {}
+
+/// [inner], except that the step [crashAt] names dies: 'keep', 'handed'
+/// (its mark) or 'taken' (its mark).
+class CrashingHistory implements History {
+  CrashingHistory(this.inner, this.crashAt);
+  final History inner;
+  final String crashAt;
+
+  @override
+  int get wrap => inner.wrap;
+  @override
+  List<int> get hours => inner.hours;
+  @override
+  bool get rotationPending => inner.rotationPending;
+  @override
+  int? get earliest => inner.earliest;
+
+  @override
+  Future<bool> keep({
+    required Uint8List conversation,
+    required Uint8List id,
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  }) {
+    if (crashAt == 'keep') {
+      throw Crash();
+    }
+    return inner.keep(
+      conversation: conversation,
+      id: id,
+      time: time,
+      due: due,
+      record: record,
+    );
+  }
+
+  @override
+  Future<void> mark(MarkKind kind, Uint8List id, DateTime until) {
+    if (crashAt == kind.name) {
+      throw Crash();
+    }
+    return inner.mark(kind, id, until);
+  }
+
+  @override
+  Kept? find(Uint8List id, DateTime due) => inner.find(id, due);
+  @override
+  Future<void> update(Kept kept, Uint8List record) =>
+      inner.update(kept, record);
+  @override
+  List<Kept> messages(
+    Uint8List conversation, {
+    DateTime? before,
+    DateTime? dueAfter,
+    int limit = 50,
+  }) => inner.messages(
+    conversation,
+    before: before,
+    dueAfter: dueAfter,
+    limit: limit,
+  );
+  @override
+  bool marked(MarkKind kind, Uint8List id) => inner.marked(kind, id);
+  @override
+  Future<int> queue({
+    required Uint8List conversation,
+    required Uint8List id,
+    required Uint8List record,
+    DateTime? written,
+    int? boot,
+    Duration? uptime,
+    DateTime? floor,
+  }) => inner.queue(
+    conversation: conversation,
+    id: id,
+    record: record,
+    written: written,
+    boot: boot,
+    uptime: uptime,
+    floor: floor,
+  );
+  @override
+  List<Queued> outbox() => inner.outbox();
+  @override
+  Future<void> dateQueued(int row, DateTime written) =>
+      inner.dateQueued(row, written);
+  @override
+  Future<void> sentQueued(int row, DateTime time, DateTime due) =>
+      inner.sentQueued(row, time, due);
+  @override
+  Future<void> finishSend(int row) => inner.finishSend(row);
+  @override
+  Future<void> dropQueued(int row) => inner.dropQueued(row);
+  @override
+  Uint8List? state(String key) => inner.state(key);
+  @override
+  void setState(String key, Uint8List? value) => inner.setState(key, value);
+  @override
+  Future<void> purge(DateTime now) => inner.purge(now);
+  @override
+  Future<void> close() => inner.close();
+}
+
 void main() {
   late TestServer server;
   late Directory tmp;
@@ -200,6 +306,214 @@ void main() {
       alice = await a.start();
       await _settled(alice);
       expect(alice.history.hours, isEmpty);
+      await alice.close();
+    });
+  });
+
+  group('received messages', () {
+    test("a received message is kept at the server's stored time and is "
+        'still there after a restart', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      var bob = await b.start(limit: const Duration(days: 3));
+      final c = await alice.open('bob-phone');
+      final id = await alice.send(c, 'hello');
+      final before = DateTime.now().toUtc();
+      await bob.collect();
+      final after = DateTime.now().toUtc();
+      void check(List<ChatMessage> got) {
+        expect(got, hasLength(1));
+        final m = got.single;
+        expect(m.text, 'hello');
+        expect(m.senderName, 'alice-phone');
+        expect(m.id, id);
+        expect(m.outgoing, isFalse);
+        expect(m.contentType, 'text/plain;charset=utf-8');
+        // Stored by the server before Bob's collect read it.
+        expect(m.time.isAfter(after), isFalse);
+        expect(
+          m.time.isAfter(before.subtract(const Duration(minutes: 1))),
+          isTrue,
+        );
+        expect(m.due, m.time.add(const Duration(days: 3)));
+      }
+
+      check(bob.messages(c.id));
+      await bob.close();
+      bob = await b.start(limit: const Duration(days: 3));
+      check(bob.messages(c.id));
+      expect(await bob.mailbox.pending(), 0);
+      await alice.close();
+      await bob.close();
+    });
+
+    // Where the app dies, and what each run hands on: (first, after).
+    const steps = {
+      'keep': (0, 1),
+      'handed': (0, 0),
+      'taken': (0, 0),
+      'ack': (1, 0),
+    };
+    for (final MapEntry(key: step, value: (want1, want2)) in steps.entries) {
+      test('the app dying at $step loses no message, hands none on twice '
+          'and reports none undecryptable', () async {
+        final a = device('alice-phone');
+        final b = device('bob-phone');
+        final alice = await a.start();
+        var bob = await b.start();
+        final c = await alice.open('bob-phone');
+        await bob.collect();
+        await bob.close();
+        await alice.send(c, 'one');
+        final keys = await b.keys();
+        final inner = await b.history();
+        b.wire.failDeletes = step == 'ack';
+        final dying = await b.start(
+          keys: keys,
+          history: step == 'ack' ? inner : CrashingHistory(inner, step),
+        );
+        final first = <Incoming>[];
+        dying.incoming.listen(first.add);
+        await expectLater(
+          dying.collect(),
+          throwsA(step == 'ack' ? isA<MailboxError>() : isA<Crash>()),
+        );
+        // Nothing more runs; the timers are stopped and the files let go.
+        try {
+          await dying.close();
+        } on Crash {
+          await keys.close();
+          await inner.close();
+        }
+        b.wire.failDeletes = false;
+        bob = await b.start();
+        final again = <Incoming>[];
+        bob.incoming.listen(again.add);
+        await bob.collect();
+        expect([for (final m in bob.messages(c.id)) m.text], ['one']);
+        expect((first.length, again.length), (want1, want2));
+        expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
+        expect(await bob.mailbox.pending(), 0);
+        // The keys after it are whole.
+        await alice.send(c, 'two');
+        await bob.collect();
+        expect([for (final m in bob.messages(c.id)) m.text], ['two', 'one']);
+        await alice.close();
+        await bob.close();
+      });
+    }
+
+    test('a second copy after a restart is dropped by its id, even when '
+        'it falls in another hour', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      var bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      final o = await alice.prepare(c, 'twice');
+      await alice.deliver(o);
+      await bob.collect();
+      await bob.close();
+      bob = await b.start();
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      // Alice resends after a refresh (a lost answer): the same content,
+      // encrypted again. Read with the Date 2 hours back, it is due in
+      // another hour, so only the id can drop it.
+      await alice.refreshKeys(c);
+      await alice.deliver(o);
+      expect(o.resealed, 1);
+      b.wire.dateShift = const Duration(hours: -2);
+      await bob.collect();
+      expect(got, isEmpty);
+      expect(b.log.where((e) => e['event'] == 'duplicate'), hasLength(1));
+      expect(bob.history.messages(c.id), hasLength(1));
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a message already due when collected is used up, and neither '
+        'kept, shown nor ticked', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start(limit: const Duration(hours: 1));
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await alice.send(c, 'old');
+      // Bob reads it two hours after the server stored it.
+      b.wire.dateShift = const Duration(hours: 2);
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect(got, isEmpty);
+      expect(bob.history.messages(c.id), isEmpty);
+      expect(bob.ticksWaiting, 0);
+      expect(b.log.where((e) => e['event'] == 'past-due'), hasLength(1));
+      expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
+      expect(await bob.mailbox.pending(), 0);
+      // Its key is used up in order: the next one reads.
+      b.wire.dateShift = Duration.zero;
+      await alice.send(c, 'new');
+      await bob.collect();
+      expect([for (final m in got) m.text], ['new']);
+      await alice.close();
+      await bob.close();
+    });
+
+    test("a stored time after the collect answer's Date is taken as that "
+        'Date', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await alice.send(c, 'ahead');
+      // The server's Date an hour behind the time it stored.
+      b.wire.dateShift = const Duration(hours: -1);
+      final read = DateTime.now().toUtc();
+      await bob.collect();
+      final m = bob.history.messages(c.id).single;
+      final date = read.subtract(const Duration(hours: 1));
+      expect(m.time.difference(date).inSeconds.abs(), lessThan(5));
+      expect(m.due, m.time.add(const Duration(days: 10)));
+      await alice.close();
+      await bob.close();
+    });
+
+    test("messages() leaves out what is due on the server's clock before "
+        'the purge deletes it', () async {
+      final a = device('alice-phone');
+      final alice = await a.start();
+      final now = alice.clock.confirmed!;
+      final conv = Uint8List.fromList([7, 7, 7]);
+      Future<void> keepText(String text, DateTime due) {
+        final id = Uint8List.fromList(List.filled(32, text.length));
+        return alice.history.keep(
+          conversation: conv,
+          id: id,
+          time: due.subtract(const Duration(days: 10)),
+          due: due,
+          record: ChatMessage(
+            conversation: conv,
+            id: id,
+            time: due,
+            due: due,
+            outgoing: false,
+            senderName: 'bob-phone',
+            contentType: 'text/plain;charset=utf-8',
+            text: text,
+          ).record,
+        );
+      }
+
+      await keepText('gone', now.subtract(const Duration(minutes: 1)));
+      await keepText('here', now.add(const Duration(hours: 1)));
+      expect(alice.history.messages(conv), hasLength(2));
+      expect([for (final m in alice.messages(conv)) m.text], ['here']);
       await alice.close();
     });
   });

@@ -50,6 +50,9 @@ class Wire extends http.BaseClient {
   /// Every request fails, reads too: the link is gone.
   bool failAll = false;
 
+  /// Acknowledgements (DELETEs) fail as a dead link's would.
+  bool failDeletes = false;
+
   /// Device lookups fail as a dead link's would; the rest goes.
   bool failDeviceReads = false;
 
@@ -150,6 +153,7 @@ class Wire extends http.BaseClient {
 
   Future<http.StreamedResponse> _send(http.BaseRequest request) async {
     if (failAll ||
+        (failDeletes && request.method == 'DELETE') ||
         (failDeviceReads &&
             request.method == 'GET' &&
             request.url.path.endsWith('/Device'))) {

@@ -1,0 +1,106 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:tremulator_client/src/content.dart';
+import 'package:tremulator_keys/tremulator_keys.dart';
+
+/// A chat message kept on the phone, as [Client.messages] gives it.
+class ChatMessage {
+  /// A kept message.
+  const ChatMessage({
+    required this.conversation,
+    required this.id,
+    required this.time,
+    required this.due,
+    required this.outgoing,
+    required this.senderName,
+    required this.contentType,
+    required this.text,
+    this.from,
+    this.replaces,
+    this.inReplyTo,
+    this.ticks = const {},
+  });
+
+  /// Reads a row of history written by [record].
+  factory ChatMessage.fromKept(Kept k) {
+    final m = jsonDecode(utf8.decode(k.record)) as Map<String, Object?>;
+    Uint8List? bytes(String key) {
+      final v = m[key] as String?;
+      return v == null ? null : bytesOfHex(v);
+    }
+
+    return ChatMessage(
+      conversation: k.conversation,
+      id: k.id,
+      time: k.time,
+      due: k.due,
+      outgoing: m['out'] == true,
+      senderName: m['name']! as String,
+      contentType: m['type']! as String,
+      text: m['text']! as String,
+      from: m['from'] as String?,
+      replaces: bytes('replaces'),
+      inReplyTo: bytes('inReplyTo'),
+      ticks: {
+        for (final e
+            in ((m['ticks'] as Map<String, Object?>?) ?? const {}).entries)
+          e.key: e.value! as int,
+      },
+    );
+  }
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Its MIMI message id (draft-ietf-mimi-content-10 section 3.3).
+  final Uint8List id;
+
+  /// The time shown for it: the server's stored time.
+  final DateTime time;
+
+  /// When it is deleted.
+  final DateTime due;
+
+  /// Sent from this phone.
+  final bool outgoing;
+
+  /// The sender, from their MLS credential.
+  final String senderName;
+
+  /// Its MIMI content type.
+  final String contentType;
+
+  /// The text.
+  final String text;
+
+  /// The sender's Device id, if the envelope said.
+  final String? from;
+
+  /// The message this one replaces (an edit), if any.
+  final Uint8List? replaces;
+
+  /// The message this one answers, if any.
+  final Uint8List? inReplyTo;
+
+  /// The latest status each other member reported for it, by name: 1
+  /// delivered, 2 read ([Status]).
+  final Map<String, int> ticks;
+
+  /// What is kept in history's record for it: everything not in the row
+  /// itself (conversation, id, time and due are columns).
+  Uint8List get record => Uint8List.fromList(
+    utf8.encode(
+      jsonEncode({
+        if (outgoing) 'out': true,
+        'name': senderName,
+        'type': contentType,
+        'text': text,
+        'from': ?from,
+        if (replaces != null) 'replaces': hexOf(replaces!),
+        if (inReplyTo != null) 'inReplyTo': hexOf(inReplyTo!),
+        if (ticks.isNotEmpty) 'ticks': ticks,
+      }),
+    ),
+  );
+}

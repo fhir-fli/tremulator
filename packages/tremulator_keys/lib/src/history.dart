@@ -137,8 +137,14 @@ abstract class History {
   Future<void> update(Kept kept, Uint8List record);
 
   /// Messages kept for [conversation], newest first: at most [limit], all
-  /// shown before [before] if given.
-  List<Kept> messages(Uint8List conversation, {DateTime? before, int limit});
+  /// shown before [before] if given, and all due after [dueAfter] if given
+  /// (the client hides what is due on unconfirmed time).
+  List<Kept> messages(
+    Uint8List conversation, {
+    DateTime? before,
+    DateTime? dueAfter,
+    int limit,
+  });
 
   /// Notes that [id] of [kind] was seen, kept until [until].
   Future<void> mark(MarkKind kind, Uint8List id, DateTime until);
