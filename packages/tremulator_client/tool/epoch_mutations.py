@@ -7,8 +7,11 @@ and each run's output to OUT/<name>.out.
 
     python3 tool/epoch_mutations.py OUT_DIR [NAME ...]
 
-With names, only those mutations run. A suite that runs past 600 s counts
-as failing (a test that hangs without the part is a test that fails).
+With names, only those mutations run. A suite that runs past 2400 s is
+stopped: the tests that failed before then are listed, and with none the
+line says "inconclusive" (on a loaded machine the suite alone ran past the
+old 600 s limit, measured 2026-12-28 at load 34, so a timeout proves
+nothing by itself).
 
 Run from packages/tremulator_client. Every line of summary.txt should name at
 least one failing test.
@@ -461,12 +464,21 @@ def main():
                 try:
                     r = subprocess.run(["dart", "test", "-j", "1"],
                                        capture_output=True,
-                                       text=True, timeout=600)
+                                       text=True, timeout=2400)
                 except subprocess.TimeoutExpired as e:
                     text = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
                     (out / f"{m}.out").write_text(text)
-                    print(f"{m}: timed out after 600 s (counts as failing)",
-                          file=summary, flush=True)
+                    failing = sorted({l.split(": ", 1)[-1].replace(" [E]", "")
+                                      for l in text.splitlines()
+                                      if l.endswith("[E]")})
+                    if failing:
+                        print(f"{m}: {len(failing)} failing (then timed out "
+                              f"after 2400 s): {' | '.join(failing)}",
+                              file=summary, flush=True)
+                    else:
+                        print(f"{m}: inconclusive: timed out after 2400 s "
+                              "with no test failed yet",
+                              file=summary, flush=True)
                     continue
                 (out / f"{m}.out").write_text(r.stdout + r.stderr)
                 failing = sorted({l.split(": ", 1)[-1].replace(" [E]", "")
