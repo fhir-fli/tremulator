@@ -100,10 +100,11 @@ class KeyStore {
         try {
           await created.groupEpoch(groupIdBytes: id);
         } on Object catch (e) {
-          if ('$e'.contains('No group found')) {
+          // Any other failure is that conversation's alone, and stays for
+          // its catch-up to report: one unreadable group must not stop the
+          // store opening (twentieth fresh review 2026-12-28).
+          if (_noGroup(e)) {
             ages.forget(id);
-          } else {
-            rethrow;
           }
         }
       }
@@ -158,6 +159,12 @@ class KeyStore {
     // nothing lists (nineteenth fresh review 2026-12-28). 16 random bytes,
     // as openmls makes one when given none.
     final groupId = id ?? _randomId();
+    // openmls replaces a group already held under the id without a word
+    // (twentieth fresh review 2026-12-28, measured).
+    if (_ages.conversations().any((x) => _same(x, groupId)) ||
+        await _holds(groupId)) {
+      throw const KeysError('a conversation with that id is already held');
+    }
     _ages.noteConversation(groupId);
     try {
       await _engine.createGroupWithBuilder(
@@ -176,6 +183,21 @@ class KeyStore {
     await c.keyAge();
     return c;
   });
+
+  Future<bool> _holds(Uint8List groupId) async {
+    try {
+      await _engine.groupEpoch(groupIdBytes: groupId);
+      return true;
+    } on Object catch (e) {
+      if (_noGroup(e)) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  /// openmls's text for a group it does not hold.
+  static bool _noGroup(Object e) => '$e'.contains('No group found');
 
   static Uint8List _randomId() {
     final r = Random.secure();
@@ -249,8 +271,15 @@ class KeyStore {
   /// [Conversation.destroy].
   Future<Rejoined> rejoin(Snapshot snapshot, {required Uint8List id}) =>
       guarded(() async {
-        // Listed before openmls writes, as in [start] (nineteenth fresh review
-        // 2026-12-28). [id] is the conversation's, which the snapshot is of.
+        // A snapshot of another conversation is refused before openmls
+        // writes: checked after, the join had already replaced that
+        // conversation's state, and removing it lost both (twentieth fresh
+        // review 2026-12-28, measured).
+        if (!_same(groupIdOf(snapshot.groupInfo), id)) {
+          throw const KeysError('the snapshot is of another conversation');
+        }
+        // Listed before openmls writes, as in [start] (nineteenth fresh
+        // review 2026-12-28).
         _ages.noteConversation(id);
         final ExternalJoinResult r;
         try {
@@ -264,12 +293,6 @@ class KeyStore {
         } on Object {
           _ages.forget(id);
           rethrow;
-        }
-        if (!_same(r.groupId, id)) {
-          // A snapshot of another conversation: not this one's rejoin.
-          await _engine.deleteGroup(groupIdBytes: r.groupId);
-          _ages.forget(id);
-          throw const KeysError('the snapshot is of another conversation');
         }
         final c = conversation(id);
         await c.keyAge();

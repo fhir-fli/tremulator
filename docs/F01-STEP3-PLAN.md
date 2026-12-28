@@ -614,6 +614,16 @@ seconds).
   retry, and resume listens again). Not measured: with HTTP working and
   the websocket blocked, a Subscription is made and removed every retry
   interval, and fhir_db keeps each deleted one in its history.
+  A twentieth review found a regression in that fix, measured: rejoin
+  checked the snapshot's conversation only after openmls had joined it,
+  so a snapshot of another conversation this phone holds (put in a
+  commit by a member or the server) replaced that one, and the cleanup
+  then deleted it. The snapshot's group id is now read from the GroupInfo
+  (RFC 9420 sections 8.1, 12.4.3) and refused before openmls writes.
+  Also: start with the id of a conversation already held replaced it
+  silently (now refused; only tests pass an id), and open stopped
+  entirely on one conversation's unreadable group (now only "no group"
+  drops a listed one; any other failure is left for its catch-up).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

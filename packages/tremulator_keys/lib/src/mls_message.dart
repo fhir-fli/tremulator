@@ -62,6 +62,18 @@ Uint8List confirmationTagOf(Uint8List groupInfo) {
   return tag;
 }
 
+/// The group id inside [groupInfo], an MLSMessage of kind mls_group_info:
+/// GroupContext's `group_id<V>`, the third field (section 8.1, laid out at
+/// [confirmationTagOf]). Read before a rejoin, so a snapshot of another
+/// conversation is refused before openmls writes anything.
+Uint8List groupIdOf(Uint8List groupInfo) {
+  final r = _Reader(groupInfo)
+    ..header(_groupInfo)
+    ..fixed(2) // version
+    ..fixed(2); // cipher_suite
+  return r.vector();
+}
+
 /// The MAC value in [serialized], an `opaque MAC<V>` as the library hands
 /// a confirmation tag out (its length first), so it compares with
 /// [confirmationTagOf].
