@@ -112,22 +112,18 @@ class _MemoryHistory implements History {
   @override
   List<Kept> messages(
     Uint8List conversation, {
-    DateTime? before,
+    Place? olderThan,
     DateTime? dueAfter,
     int limit = 50,
   }) {
-    final all =
-        [
-          for (final rows in _rows.values)
-            for (final k in rows)
-              if (_same(k.conversation, conversation) &&
-                  (before == null || k.time.isBefore(before)) &&
-                  (dueAfter == null || k.due.isAfter(dueAfter)))
-                k,
-        ]..sort((a, b) {
-          final t = b.time.compareTo(a.time);
-          return t != 0 ? t : b.row.compareTo(a.row);
-        });
+    final all = [
+      for (final rows in _rows.values)
+        for (final k in rows)
+          if (_same(k.conversation, conversation) &&
+              (olderThan == null || newestFirst(k.place, olderThan) > 0) &&
+              (dueAfter == null || k.due.isAfter(dueAfter)))
+            k,
+    ]..sort((a, b) => newestFirst(a.place, b.place));
     return all.take(limit).toList();
   }
 

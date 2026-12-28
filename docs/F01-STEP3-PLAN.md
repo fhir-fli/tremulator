@@ -457,6 +457,21 @@ seconds).
   move into history cut short by a crash left the message in both places,
   so messages() showed it twice (an outbox row already in history is now
   left out).
+  An eighth review found five more, each measured in a test: a collect
+  that reached a message while a send was catching up claimed it outside
+  the conversation's lock, so the catch-up moved past it and it was read
+  one key too late (messages are now claimed under the lock); the same
+  gap let a collect acknowledge a message a catch-up was still keeping,
+  so a store failure then lost it; a store failure saving the server
+  clock, which runs inside a server request, made a send the server had
+  taken look failed (now reported and held in memory); the purge timer
+  was not set for the first message kept or filed; and paging by shown
+  time skipped messages sharing a second (paging now goes by time, hour
+  and row: `Place`, `olderThan`).
+  Open, older than this step: a rejoin destroys the stale conversation
+  before the key store rejoins, so a failure between the two leaves a
+  conversation the history knows and the key store does not, never
+  caught up again. A work item for the rejoin step, not built here.
 
 ## Proof
 

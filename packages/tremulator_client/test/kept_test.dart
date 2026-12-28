@@ -121,6 +121,9 @@ class CrashingHistory implements History {
   Completer<void>? hold;
   final Completer<void> reached = Completer();
 
+  /// With this set, the held taken mark then fails as the store would.
+  bool failAfterHold = false;
+
   @override
   int get wrap => inner.wrap;
   @override
@@ -156,6 +159,9 @@ class CrashingHistory implements History {
       hold = null;
       reached.complete();
       await h.future;
+      if (failAfterHold) {
+        throw const KeysError('the store refused');
+      }
     }
     return inner.mark(kind, id, until);
   }
@@ -179,12 +185,12 @@ class CrashingHistory implements History {
   @override
   List<Kept> messages(
     Uint8List conversation, {
-    DateTime? before,
+    Place? olderThan,
     DateTime? dueAfter,
     int limit = 50,
   }) => inner.messages(
     conversation,
-    before: before,
+    olderThan: olderThan,
     dueAfter: dueAfter,
     limit: limit,
   );
@@ -235,6 +241,8 @@ class CrashingHistory implements History {
     // The client's own state only (the clock keeps its readings here too).
     if (key == 'client-state') {
       _step('state');
+    } else if (key == 'server-clock') {
+      _step('clock');
     }
     inner.setState(key, value);
   }

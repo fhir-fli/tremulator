@@ -385,8 +385,19 @@ class Client {
   /// dated by it, then a purge if an hour has ended (F01-STEP3-PLAN.md: a
   /// purge is checked at sign-in, at every reading, and on the timer).
   void _onReading(ClockReading r) {
-    if (_closed || !clock.take(r)) {
+    if (_closed) {
       return;
+    }
+    try {
+      if (!clock.take(r)) {
+        return;
+      }
+    } on KeysError catch (e) {
+      // Taken, but not saved: held in memory, and saved with the next
+      // reading. It runs inside the server request, so a throw here made
+      // an answer the server had stored look like a failed send (eighth
+      // fresh review 2026-12-27).
+      report({'event': 'clock-unsaved', 'error': e.message});
     }
     final dates = clock.datable(history.outbox());
     if (dates.isNotEmpty) {
@@ -462,6 +473,9 @@ class Client {
   /// Completes once every purge and outbox dating started so far is done.
   Future<void> get purgesSettled => _purges;
   Timer? _purgeTimer;
+
+  /// Whether a purge waits on the timer for the earliest hour kept.
+  bool get purgeScheduled => _purgeTimer != null;
 
   /// Starts a conversation with the phone named [peerName]: takes one of its
   /// key packages, adds it, offers the commit, and once the server has taken
@@ -785,6 +799,7 @@ class Client {
     try {
       await _stored(() => history.sentQueued(row, id, time, time.add(limit)));
       await _stored(() => history.finishSend(row, id));
+      _setPurgeTimer();
       if (_unfiled.remove(hex) != null) {
         _saveState();
       }
@@ -1347,35 +1362,19 @@ class Client {
       // pages arrives by random id, and handling one page alone made the
       // next page's early messages too old (seventh review: 20 of 120).
       for (final e in await _readWaiting()) {
-        // Handled already by a catch-up's drain (see [_drain]): only the
-        // acknowledgement is left.
-        if (!_taken.add(e.id)) {
-          await mailbox.acknowledge(e.id);
-          continue;
-        }
-        try {
-          await _handle(e);
-          handled++;
-        } on KeysError catch (err) {
-          report({
-            'event': 'undecryptable',
-            'id': e.id,
-            'label': e.label.code,
-            'error': err.message,
-          });
-        } on MailboxError catch (err) {
-          // The server went away mid-blob: leave it there for next time.
-          _taken.remove(e.id);
-          report({
-            'event': 'collect-interrupted',
-            'id': e.id,
-            'error': err.message,
-          });
-          // Ticks for what was handed on before the break still go.
-          unawaited(flushTicks());
+        // A message is claimed under its conversation's lock, the lock a
+        // catch-up's drain holds: claimed outside it, a drain running
+        // meanwhile skipped the blob and moved the epoch past it, and a
+        // claim the drain made was acknowledged while the drain was still
+        // keeping it (eighth fresh review 2026-12-27).
+        final k = _lockKeyOf(e);
+        final got = k == null
+            ? await _collectOne(e)
+            : await _locked(k, () => _collectOne(e, locked: true));
+        if (got == null) {
           return handled;
         }
-        await mailbox.acknowledge(e.id);
+        handled += got;
       }
       for (final c in _conversations.values.toList()) {
         try {
@@ -1415,6 +1414,56 @@ class Client {
     } finally {
       _collecting = false;
     }
+  }
+
+  /// The conversation lock a collected blob is claimed under: a message's
+  /// or call's conversation, or null for what no drain handles.
+  String? _lockKeyOf(Envelope e) {
+    if (e.label != Label.message && e.label != Label.call) {
+      return null;
+    }
+    try {
+      return conversationKey(peekConversationId(e.bytes));
+    } on KeysError {
+      return null;
+    }
+  }
+
+  /// Claims, handles and acknowledges one collected blob: 1 if handled, 0
+  /// if it was handled already or is unreadable, null if the server or the
+  /// store broke off (the blob stays on the server for the next collect).
+  Future<int?> _collectOne(Envelope e, {bool locked = false}) async {
+    // Handled already by a catch-up's drain (see [_drain]), which ran to
+    // its end under the same lock: only the acknowledgement is left.
+    if (!_taken.add(e.id)) {
+      await mailbox.acknowledge(e.id);
+      return 0;
+    }
+    var handled = 0;
+    try {
+      await _handle(e, locked: locked);
+      handled = 1;
+    } on KeysError catch (err) {
+      report({
+        'event': 'undecryptable',
+        'id': e.id,
+        'label': e.label.code,
+        'error': err.message,
+      });
+    } on MailboxError catch (err) {
+      // The server went away mid-blob: leave it there for next time.
+      _taken.remove(e.id);
+      report({
+        'event': 'collect-interrupted',
+        'id': e.id,
+        'error': err.message,
+      });
+      // Ticks for what was handed on before the break still go.
+      unawaited(flushTicks());
+      return null;
+    }
+    await mailbox.acknowledge(e.id);
+    return handled;
   }
 
   /// Holds the wake-up connection open and collects on every ping, and
@@ -2339,6 +2388,10 @@ class Client {
         final handOn = fresh || _keptToHandOn.contains(key);
         if (fresh) {
           _keptToHandOn.add(key);
+          // A row may be the earliest now: the timer follows it, so an
+          // idle client deletes it on time (eighth fresh review
+          // 2026-12-27: set only on a reading, which came before it).
+          _setPurgeTimer();
         }
         // The delivered tick once the message is kept, never before: a
         // store that refused the row must not report it delivered (fourth
@@ -2684,18 +2737,19 @@ class Client {
   }
 
   /// Messages kept for [conversation], newest first: at most [limit], all
-  /// shown before [before] if given. Those due by now on the server's
+  /// after [olderThan] if given (the [ChatMessage.place] of the last
+  /// message a page showed). Those due by now on the server's
   /// clock are left out, and on unconfirmed time those that look due
   /// (F01-STEP3-PLAN.md, "Confirmed and unconfirmed time"): hidden, not
   /// deleted, until a purge on confirmed time.
   List<ChatMessage> messages(
     Uint8List conversation, {
-    DateTime? before,
+    Place? olderThan,
     int limit = 50,
   }) {
     final kept = history.messages(
       conversation,
-      before: before,
+      olderThan: olderThan,
       dueAfter: clock.hiding,
       limit: limit,
     );
@@ -2711,25 +2765,29 @@ class Client {
             _sentToAll(q) &&
             history.findId(q.id) == null)
           if (q.time ?? _unfiled[hexOf(q.id)] case final DateTime t)
-            if ((before == null || t.isBefore(before)) &&
-                t.add(this.limit).isAfter(hiding))
-              _keptOf(q, t),
+            if (_keptOf(q, t) case final k
+                when (olderThan == null ||
+                        newestFirst(k.place, olderThan) > 0) &&
+                    t.add(this.limit).isAfter(hiding))
+              k,
     ];
     if (waiting.isEmpty) {
       return [for (final k in kept) ChatMessage.fromKept(k)];
     }
-    final all = [...kept, ...waiting]..sort((a, b) => b.time.compareTo(a.time));
+    final all = [...kept, ...waiting]
+      ..sort((a, b) => newestFirst(a.place, b.place));
     return [for (final k in all.take(limit)) ChatMessage.fromKept(k)];
   }
 
   /// Outbox row [q], sent to everyone and shown at [time], as a history
-  /// row, with the statuses that came while it waited.
+  /// row, with the statuses that came while it waited: hour -1, so it comes
+  /// after kept rows of the same time, ordered among its own by outbox row.
   Kept _keptOf(Queued q, DateTime time) {
     final m = _recordOf(q.record);
     final early = _earlyTicks[hexOf(q.id)];
     return Kept(
       hour: -1,
-      row: -1,
+      row: q.row,
       conversation: q.conversation,
       id: q.id,
       time: time,

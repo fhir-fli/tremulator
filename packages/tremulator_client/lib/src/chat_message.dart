@@ -20,6 +20,7 @@ class ChatMessage {
     this.replaces,
     this.inReplyTo,
     this.ticks = const {},
+    this.place,
   });
 
   /// Reads a row of history written by [record].
@@ -31,6 +32,7 @@ class ChatMessage {
     }
 
     return ChatMessage(
+      place: k.place,
       conversation: k.conversation,
       id: k.id,
       time: k.time,
@@ -86,6 +88,11 @@ class ChatMessage {
   /// The latest status each other member reported for it, by name: 1
   /// delivered, 2 read ([Status]).
   final Map<String, int> ticks;
+
+  /// Where it stands in [Client.messages]' newest-first order: pass it as
+  /// `olderThan` for the next page. Null for a message not read from
+  /// history.
+  final Place? place;
 
   /// What is kept in history's record for it: everything not in the row
   /// itself (conversation, id, time and due are columns).

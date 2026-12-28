@@ -496,26 +496,42 @@ class _History implements History {
   @override
   List<Kept> messages(
     Uint8List conversation, {
-    DateTime? before,
+    Place? olderThan,
     DateTime? dueAfter,
     int limit = 50,
   }) => _guard(() {
     _checkOpen();
     final all = <Kept>[];
-    final cut = before?.microsecondsSinceEpoch ?? (1 << 62);
     final floor = dueAfter?.microsecondsSinceEpoch ?? -(1 << 62);
     for (final hour in hours) {
+      // After [olderThan] newest-first: an earlier time, or the same time
+      // in an earlier hour, or the same time and hour with a lower row.
+      final String older;
+      final List<Object> args;
+      if (olderThan == null) {
+        older = '1';
+        args = [];
+      } else {
+        final t = olderThan.time.microsecondsSinceEpoch;
+        if (hour > olderThan.hour) {
+          older = 'time < ?';
+          args = [t];
+        } else if (hour < olderThan.hour) {
+          older = 'time <= ?';
+          args = [t];
+        } else {
+          older = '(time < ? OR (time = ? AND row < ?))';
+          args = [t, t, olderThan.row];
+        }
+      }
       final rows = _hour(hour).select(
-        'SELECT * FROM message WHERE conversation = ? AND time < ? '
+        'SELECT * FROM message WHERE conversation = ? AND $older '
         'AND due > ? ORDER BY time DESC, row DESC LIMIT ?',
-        [conversation, cut, floor, limit],
+        [conversation, ...args, floor, limit],
       );
       all.addAll([for (final r in rows) _kept(hour, r)]);
     }
-    all.sort((a, b) {
-      final t = b.time.compareTo(a.time);
-      return t != 0 ? t : b.row.compareTo(a.row);
-    });
+    all.sort((a, b) => newestFirst(a.place, b.place));
     return all.take(limit).toList();
   });
 

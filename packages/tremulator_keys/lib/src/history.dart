@@ -34,6 +34,26 @@ class Kept {
 
   /// Everything else about it, as the client encodes it.
   final Uint8List record;
+
+  /// Where it stands in newest-first order.
+  Place get place => (time: time, hour: hour, row: row);
+}
+
+/// Where a message stands in newest-first order: its shown time, then its
+/// hour, then its row. Times alone tie (many messages of one collect share
+/// its answer's second), so paging by time alone skipped the rest of a
+/// second (eighth fresh review 2026-12-27).
+typedef Place = ({DateTime time, int hour, int row});
+
+/// Negative if [a] comes before [b] newest-first, positive if after, zero
+/// for the same place.
+int newestFirst(Place a, Place b) {
+  final t = b.time.compareTo(a.time);
+  if (t != 0) {
+    return t;
+  }
+  final h = b.hour.compareTo(a.hour);
+  return h != 0 ? h : b.row.compareTo(a.row);
 }
 
 /// One message waiting to be sent.
@@ -140,12 +160,13 @@ abstract class History {
   /// purged, even if its hour has been kept in again since.
   Future<void> update(Kept kept, Uint8List record);
 
-  /// Messages kept for [conversation], newest first: at most [limit], all
-  /// shown before [before] if given, and all due after [dueAfter] if given
+  /// Messages kept for [conversation], newest first ([newestFirst]): at
+  /// most [limit], all after [olderThan] in that order if given (the place
+  /// of the last one a page showed), and all due after [dueAfter] if given
   /// (the client hides what is due on unconfirmed time).
   List<Kept> messages(
     Uint8List conversation, {
-    DateTime? before,
+    Place? olderThan,
     DateTime? dueAfter,
     int limit,
   });

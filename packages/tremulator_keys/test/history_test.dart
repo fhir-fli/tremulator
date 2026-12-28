@@ -252,6 +252,40 @@ void main() {
     }
   });
 
+  test('paging by place reads every message once, even many sharing one '
+      'second across two hours', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      final shown = at(base - 240);
+      // 60 messages with one shown time (one collect's answer), due in two
+      // hours, kept in an interleaved order.
+      for (var i = 0; i < 60; i++) {
+        await h.keep(
+          conversation: conv,
+          id: bytes('same-$i'),
+          time: shown,
+          due: at(base + i % 2, i),
+          record: bytes('m$i'),
+        );
+      }
+      final read = <String>[];
+      Place? olderThan;
+      for (var pages = 0; pages < 10; pages++) {
+        final page = h.messages(conv, olderThan: olderThan, limit: 7);
+        if (page.isEmpty) {
+          break;
+        }
+        read.addAll([for (final k in page) utf8.decode(k.record)]);
+        olderThan = page.last.place;
+      }
+      expect(read, hasLength(60));
+      expect(read.toSet(), hasLength(60));
+      expect(read, [
+        for (final k in h.messages(conv, limit: 100)) utf8.decode(k.record),
+      ]);
+      await h.close();
+    }
+  });
+
   test('a message with the same id in the same hour is kept once', () async {
     final h = await p.open();
     await keepText(h, 'one', at(base, 10));
