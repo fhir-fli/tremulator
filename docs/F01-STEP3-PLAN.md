@@ -515,6 +515,15 @@ seconds).
   counts" and "never early" at client level (the clock tests cover
   them), and the purge timer's behaviour across a real deep sleep, which
   needs the phone.
+  A twelfth review found three more, each measured in a test: after a
+  start without the server only a collect registered the phone, and
+  listen, send, a tick and open each failed with "register() first" once
+  the link was back (each now registers first, sharing one attempt); a
+  collect the app itself started that broke off was not retried (the
+  retry is now set wherever a collect breaks off); and a write to the
+  outbox state during a purge's seal read back as the old value after
+  the purge (the state is now copied after the seal, with no wait before
+  the switch).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
