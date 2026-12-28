@@ -64,7 +64,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "noretryhandon", "lasttickbeforesave", "unfiledhidden",
              "unmatchedwelcome",
              # Seventh fresh review 2026-12-27.
-             "partialticks", "moveduplicate"]
+             "partialticks", "moveduplicate",
+             # Eighth fresh review 2026-12-28.
+             "collectnolock", "clockthrows", "notimeronkeep"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -149,11 +151,12 @@ if m=='nowelcomeretry': rep('''    if (_unwelcomed.containsKey(k)) {
       await _sendWelcome(k);
     }
 ''','')
-if m=='notakenskip': rep('''        if (!_taken.add(e.id)) {
-          await mailbox.acknowledge(e.id);
-          continue;
-        }''','''        _taken.add(e.id);''')
-if m=='notakenremove': rep('          _taken.remove(e.id);\n','')
+if m=='notakenskip': rep('''    if (!_taken.add(e.id)) {
+      await mailbox.acknowledge(e.id);
+      return 0;
+    }''','''    _taken.add(e.id);''')
+if m=='notakenremove': rep('''      // The server went away mid-blob: leave it there for next time.
+      _taken.remove(e.id);\n''','''      // The server went away mid-blob: leave it there for next time.\n''')
 if m=='nodrainpages': rep('''      if (!page.more) {
         break;
       }
@@ -178,8 +181,9 @@ if m=='nocrowded': rep('''    for (final at in crowded) {
     }''','')
 if m=='nowriteorder': rep('    return _inWriteOrder(waiting);','    return waiting;')
 if m=='nocollectorder': rep('''      for (final e in await _readWaiting()) {
-        // Handled already''','''      for (final e in _inWriteOrder(await mailbox.collect())) {
-        // Handled already''')
+        // A message is claimed''','''      for (final e in _inWriteOrder(await mailbox.collect())) {
+        // A message is claimed''')
+if m=='collectnolock': rep('''            : await _locked(k, () => _collectOne(e, locked: true));''','''            : await _collectOne(e);''')
 if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();
@@ -406,6 +410,11 @@ if m=='partialticks': rep('''        final changed = _ticksToHandOn[key] ??= [];
         changed.addAll(part);''')
 if m=='moveduplicate': rep('''            _sentToAll(q) &&
             history.findId(q.id) == null)''','''            _sentToAll(q))''')
+if m=='clockthrows': rep('''    } on KeysError catch (e) {
+      // Taken, but not saved''','''    } on StateError catch (e) {
+      // Taken, but not saved''')
+if m=='notimeronkeep': rep('''          // 2026-12-27: set only on a reading, which came before it).
+          _setPurgeTimer();''','''          // 2026-12-27: set only on a reading, which came before it).''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
