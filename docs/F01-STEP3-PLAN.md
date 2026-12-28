@@ -781,6 +781,20 @@ seconds).
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
   caught up again. A work item for the rejoin step, not built here.
+  Thirty-second fresh review (2026-12-28, against d8ba900f, the first run on
+  Fable 5.2; the whole messaging core read, every test file run): it
+  reproduced nothing. Followed up here, one of its three suspicions was
+  real: two opens to the same peer at once each made a conversation (the
+  twenty-third review's rule covered only an open that had already failed).
+  `open` now runs one at a time for a peer, and a second call gets the
+  first's answer (review32_test.dart O1, measured: two ids before, one
+  after). The other two: `verifySnapshot` costs about 9 ms a call and holds
+  no memory (measured: 2,000 calls, 188 MB at the start and 194 MB at the
+  end); "attempt to write a readonly database", seen once by the reviewer
+  on a loaded machine, was not reproduced. An early tick for a message
+  still in the outbox is taken from a report in any conversation: read
+  again, no harm found (only a phone that holds the message can name it),
+  left as it is.
 
 ## Proof
 

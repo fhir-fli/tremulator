@@ -583,7 +583,25 @@ class Client {
   /// peer finishes that one instead of starting another. If only the
   /// welcome fails, the conversation stands and the welcome goes again at
   /// its next catch-up (`welcome-failed`, then `welcome-sent`).
-  Future<Conversation> open(String peerName) async {
+  Future<Conversation> open(String peerName) {
+    // One at a time for a peer: a second call while the first runs gets
+    // the first's answer. Both found no unfinished open and each made its
+    // own conversation (thirty-second fresh review 2026-12-28, measured:
+    // two opens at once returned two conversation ids).
+    return _opens[peerName] ??=
+        _open(
+          peerName,
+        ).whenComplete(() {
+          // A block: whenComplete waits for a future its callback returns, and
+          // remove returns this very future.
+          _opens.remove(peerName);
+        });
+  }
+
+  /// The opens running now, by the peer's name.
+  final Map<String, Future<Conversation>> _opens = {};
+
+  Future<Conversation> _open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
       throw MailboxError('no device named $peerName');
