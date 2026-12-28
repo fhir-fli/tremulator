@@ -2,6 +2,7 @@
 // (F01-STEP3-PLAN.md, "What the client gains" and "When a message is due").
 // Phones here keep their keys and history in files, so they can restart.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -90,7 +91,28 @@ class Crash implements Exception {}
 class CrashingHistory implements History {
   CrashingHistory(this.inner, this.crashAt);
   final History inner;
-  final String crashAt;
+  String crashAt;
+
+  /// The step [crashAt] names fails this many times as the store itself
+  /// would (a KeysError: a vault refusal, a full disk), not as a crash.
+  int storeFails = 0;
+
+  /// How long [dropQueued] waits first, as a busy store queue would.
+  Duration dropDelay = Duration.zero;
+
+  void _step(String name) {
+    if (crashAt != name) {
+      return;
+    }
+    if (storeFails > 0) {
+      if (--storeFails == 0) {
+        crashAt = 'none';
+      }
+      throw const KeysError('the store refused');
+    }
+    throw Crash();
+  }
+
   Completer<void>? hold;
   final Completer<void> reached = Completer();
 
@@ -111,9 +133,7 @@ class CrashingHistory implements History {
     required DateTime due,
     required Uint8List record,
   }) {
-    if (crashAt == 'keep') {
-      throw Crash();
-    }
+    _step('keep');
     return inner.keep(
       conversation: conversation,
       id: id,
@@ -125,9 +145,7 @@ class CrashingHistory implements History {
 
   @override
   Future<void> mark(MarkKind kind, Uint8List id, DateTime until) async {
-    if (crashAt == kind.name) {
-      throw Crash();
-    }
+    _step(kind.name);
     final h = hold;
     if (kind == MarkKind.taken && h != null) {
       hold = null;
@@ -142,8 +160,11 @@ class CrashingHistory implements History {
   @override
   Kept? findId(Uint8List id) => inner.findId(id);
   @override
-  Future<void> update(Kept kept, Uint8List record) =>
-      inner.update(kept, record);
+  Future<void> update(Kept kept, Uint8List record) async {
+    _step('update');
+    return inner.update(kept, record);
+  }
+
   @override
   List<Kept> messages(
     Uint8List conversation, {
@@ -187,11 +208,22 @@ class CrashingHistory implements History {
   @override
   Future<void> finishSend(int row) => inner.finishSend(row);
   @override
-  Future<void> dropQueued(int row, Uint8List id) => inner.dropQueued(row, id);
+  Future<void> dropQueued(int row, Uint8List id) async {
+    await Future<void>.delayed(dropDelay);
+    return inner.dropQueued(row, id);
+  }
+
   @override
   Uint8List? state(String key) => inner.state(key);
   @override
-  void setState(String key, Uint8List? value) => inner.setState(key, value);
+  void setState(String key, Uint8List? value) {
+    // The client's own state only (the clock keeps its readings here too).
+    if (key == 'client-state') {
+      _step('state');
+    }
+    inner.setState(key, value);
+  }
+
   @override
   Future<void> purge(DateTime now) => inner.purge(now);
   @override
@@ -516,6 +548,55 @@ void main() {
       await bob.close();
     });
 
+    test('a store failure during a catch-up leaves the message for the '
+        'next collect', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      var bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await bob.close();
+      // A message, then a key change behind it.
+      await alice.send(c, 'before the change');
+      await alice.refreshKeys(c);
+      final store = CrashingHistory(await b.history(), 'keep')..storeFails = 1;
+      bob = await b.start(history: store);
+      // Bob's own key change catches up first; keeping the message fails.
+      await expectLater(
+        bob.refreshKeys(bob.keys.conversation(c.id)),
+        throwsA(isA<StoreError>()),
+      );
+      await bob.collect();
+      expect(
+        [for (final m in bob.messages(c.id)) m.text],
+        ['before the change'],
+      );
+      expect(b.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
+      await alice.close();
+      await bob.close();
+    });
+
+    test(
+      'a store that cannot save the client state fails a new '
+      'conversation as a store failure, and leaves no conversation',
+      () async {
+        final a = device('alice-phone');
+        final b = device('bob-phone');
+        final store = CrashingHistory(await a.history(), 'state')
+          ..storeFails = 1000;
+        final alice = await a.start(history: store);
+        final bob = await b.start();
+        await expectLater(alice.open('bob-phone'), throwsA(isA<StoreError>()));
+        expect(alice.keys.conversations(), isEmpty);
+        store
+          ..crashAt = 'none'
+          ..storeFails = 0;
+        await alice.close();
+        await bob.close();
+      },
+    );
+
     test('a message already due when collected is used up, and neither '
         'kept, shown nor ticked', () async {
       final a = device('alice-phone');
@@ -760,6 +841,75 @@ void main() {
       await bob.close();
     });
 
+    test('a status that came while the message was in the outbox survives '
+        'a crash just after the message moved to history', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.loseNextPostAnswer = true;
+      await expectLater(alice.send(c, 'lost answer'), throwsA(anything));
+      await bob.collect();
+      await bob.flushTicks();
+      a.wire.failOtherPosts = true;
+      await alice.collect();
+      await alice.close();
+      a.wire.failOtherPosts = false;
+      // The resend moves the message to history, then dies writing the
+      // status to its row.
+      final dying = CrashingHistory(await a.history(), 'update');
+      alice = await a.start(history: dying);
+      await expectLater(alice.resendOutbox(), throwsA(isA<Crash>()));
+      await alice.close();
+      alice = await a.start();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
+      await alice.close();
+      await bob.close();
+    });
+
+    test('ticks being sealed stay in the kept state while another '
+        'conversation saves it', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final d = device('dana-phone');
+      final alice = await a.start();
+      var bob = await b.start();
+      final dana = await d.start();
+      final ab = await alice.open('bob-phone');
+      final db = await dana.open('bob-phone');
+      await bob.collect();
+      await bob.flushTicks();
+      await bob.close();
+      // A fresh start knows no device ids: sealing a report looks one up.
+      bob = await b.start();
+      final release = b.wire.holdNextDeviceRead();
+      await alice.send(ab, 'from alice');
+      await bob.collect();
+      while (b.wire.deviceReadsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // Meanwhile a message in the other conversation saves the state.
+      await dana.send(db, 'from dana');
+      await bob.collect();
+      final saved =
+          jsonDecode(utf8.decode(bob.history.state('client-state')!))
+              as Map<String, Object?>;
+      final k = conversationKey(ab.id);
+      expect(
+        (saved['ticks']! as Map).containsKey(k) ||
+            (saved['ready']! as Map).containsKey(k),
+        isTrue,
+        reason: 'the delivered tick for Alice is in the saved state',
+      );
+      release();
+      await bob.flushTicks();
+      await alice.close();
+      await bob.close();
+      await dana.close();
+    });
+
     test('a message being resent cannot be discarded, and a second send of '
         'it waits and sends nothing more', () async {
       final a = device('alice-phone');
@@ -828,6 +978,39 @@ void main() {
       expect(second.text, 'second');
       expect(await alice.discard(second), isTrue);
       release();
+      await resending;
+      expect(shown(alice, c), ['out:first']);
+      expect(await bob.mailbox.pending(), 1);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a message discarded while another is resent is not sent, with the '
+        'store busy', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final busy = CrashingHistory(await a.history(), 'none')
+        ..dropDelay = const Duration(milliseconds: 500);
+      final alice = await a.start(history: busy);
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      for (final t in ['first', 'second']) {
+        await expectLater(alice.send(c, t), throwsA(isA<MailboxError>()));
+      }
+      a.wire.failOtherPosts = false;
+      final release = a.wire.holdNextOtherPost();
+      final resending = alice.resendOutbox();
+      while (a.wire.otherPostsHeld == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final second = alice.unsent(c.id).last;
+      expect(second.text, 'second');
+      // The removal waits its turn in the store; the resend goes on.
+      final discarding = alice.discard(second);
+      release();
+      expect(await discarding, isTrue);
       await resending;
       expect(shown(alice, c), ['out:first']);
       expect(await bob.mailbox.pending(), 1);

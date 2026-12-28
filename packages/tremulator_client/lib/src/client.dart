@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -355,6 +356,7 @@ class Client {
       client._conversations[conversationKey(c.id)] = c;
     }
     client._loadState();
+    await client._writeLoadedEarly();
     // Messages that fell due while the app was closed, if the time is
     // confirmed (a reading from this boot), before anything is shown.
     await client._purgeIfDue();
@@ -491,16 +493,21 @@ class Client {
     } on Object {
       // Nothing was sent to the peer, so nothing is left to finish.
       _unoffered.remove(k);
-      _saveState();
+      try {
+        _saveState();
+      } on MailboxError {
+        // The store failed: the saved state still names the held change;
+        // its conversation is gone, so nothing uses it.
+      }
       await conversation.destroy();
       rethrow;
     }
     _conversations[k] = conversation;
     // Kept until it goes: a welcome lost on the link goes again at the
-    // conversation's next catch-up (in memory only; lost with a restart).
+    // conversation's next catch-up, after a restart too (client state).
     _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
-    _saveState();
     try {
+      _saveState();
       await _sendWelcome(k);
     } on MailboxError catch (e) {
       report({
@@ -740,13 +747,21 @@ class Client {
     await _applyEarlyTicks(o, time);
   }
 
-  /// Notes, in memory, the time the server stored [o]'s first copy.
+  /// Notes the time the server stored [o]'s first copy: in memory, and in
+  /// the client's state so a resend after a restart keeps it (the due time
+  /// is the first copy's, F01-STEP3-PLAN.md, "When a message is due").
   void _tookFirst(Outgoing o, DateTime? stored) {
     if (o._row == null || o._sentAt != null || stored == null) {
       return;
     }
     o._sentAt = stored.toUtc();
+    _firstTimes[hexOf(o.messageId)] = o._sentAt!;
+    _saveState();
   }
+
+  /// The first copy's stored time of outbox messages some recipients have,
+  /// by message id ([_tookFirst]).
+  final Map<String, DateTime> _firstTimes = {};
 
   /// Sends again, on their own, outbox messages a failure or a restart
   /// left: those the server took for some recipients, and the rest only
@@ -758,7 +773,7 @@ class Client {
       _resending ??= _resendNow().whenComplete(() => _resending = null);
   Future<void>? _resending;
 
-  /// Outbox rows being sent now, each until its send ends.
+  /// Outbox rows being sent or discarded now, each until that ends.
   final Map<int, Future<void>> _delivering = {};
 
   /// Outbox rows [prepare] made in this run whose [deliver] has not ended:
@@ -796,7 +811,7 @@ class Client {
             )
             .._chat = true
             .._row = q.row
-            .._sentAt = q.time
+            .._sentAt = q.time ?? _firstTimes[hexOf(q.id)]
             .._needsSeal = true;
       try {
         await _deliverRow(q.row, o);
@@ -833,12 +848,27 @@ class Client {
       jsonDecode(utf8.decode(record)) as Map<String, Object?>;
 
   /// Removes an unsent message from the outbox: the person gave up on it.
-  /// False, with nothing removed, while it is being sent.
+  /// False, with nothing removed, while it is being sent. Holds the row
+  /// until it is gone, so no send starts meanwhile (second fresh review
+  /// 2026-12-27: a resend reached it while the removal waited its turn).
   Future<bool> discard(UnsentMessage m) async {
     if (_delivering.containsKey(m.row) || _prepared.contains(m.row)) {
       return false;
     }
-    await history.dropQueued(m.row, m.id);
+    final done = Completer<void>();
+    _delivering[m.row] = done.future;
+    try {
+      await history.dropQueued(m.row, m.id);
+      final hex = hexOf(m.id);
+      final hadFirst = _firstTimes.remove(hex) != null;
+      final hadEarly = _earlyTicks.remove(hex) != null;
+      if (hadFirst || hadEarly) {
+        _saveState();
+      }
+    } finally {
+      _delivering.remove(m.row)?.ignore();
+      done.complete();
+    }
     return true;
   }
 
@@ -985,17 +1015,17 @@ class Client {
         // report of their own.
         var ready = _readyReports[k];
         if (ready == null) {
+          // Left in the queue until the report holds them, so a state
+          // saved meanwhile (another conversation's tick) still has them
+          // (second fresh review 2026-12-27). Ticks queued meanwhile go
+          // after them.
           final entries = List.of(_pendingTicks[k]!);
-          _pendingTicks[k]!.clear();
-          try {
-            ready = (
-              entries: entries,
-              outgoing: await _prepare(c, statusType, encodeStatus(entries)),
-            );
-          } on Object {
-            _pendingTicks[k]!.insertAll(0, entries);
-            rethrow;
-          }
+          ready = (
+            entries: entries,
+            outgoing: await _prepare(c, statusType, encodeStatus(entries)),
+          );
+          final queued = _pendingTicks[k]!;
+          queued.removeRange(0, min(entries.length, queued.length));
           _readyReports[k] = ready;
           _saveState();
         }
@@ -1917,6 +1947,13 @@ class Client {
       }
       try {
         await _handle(e, locked: true);
+      } on MailboxError {
+        // The phone's own store, or no server time: the blob stays on the
+        // server, and the next collect handles it (second fresh review
+        // 2026-12-27: left in [_taken], the collect acknowledged it
+        // unread).
+        _taken.remove(e.id);
+        rethrow;
       } on KeysError catch (err) {
         report({
           'event': 'undecryptable',
@@ -2221,20 +2258,48 @@ class Client {
   /// Puts the statuses that came while [o] was in the outbox into its row,
   /// due [sent] plus the limit.
   Future<void> _applyEarlyTicks(Outgoing o, DateTime sent) async {
-    final early = _earlyTicks.remove(hexOf(o.messageId));
+    final hex = hexOf(o.messageId);
+    if (_firstTimes.remove(hex) != null) {
+      _saveState();
+    }
+    final early = _earlyTicks[hex];
     if (early == null) {
       return;
     }
-    final row = history.find(o.messageId, sent.add(limit));
-    if (row != null) {
-      final m = _recordOf(row.record);
-      final ticks = {...?(m['ticks'] as Map<String, Object?>?), ...early};
-      await history.update(
+    await _writeEarly(history.find(o.messageId, sent.add(limit)), early);
+    // Forgotten only once the row holds them: a crash before this point
+    // keeps them, and the next start writes them (second fresh review
+    // 2026-12-27).
+    _earlyTicks.remove(hex);
+    _saveState();
+  }
+
+  Future<void> _writeEarly(Kept? row, Map<String, int> early) async {
+    if (row == null) {
+      return;
+    }
+    final m = _recordOf(row.record);
+    final ticks = {...?(m['ticks'] as Map<String, Object?>?), ...early};
+    await _stored(
+      () => history.update(
         row,
         Uint8List.fromList(utf8.encode(jsonEncode({...m, 'ticks': ticks}))),
-      );
+      ),
+    );
+  }
+
+  /// Statuses saved for messages that reached history before they were
+  /// written to their row (a crash between the two): written now.
+  Future<void> _writeLoadedEarly() async {
+    final unsent = {for (final q in history.outbox()) hexOf(q.id)};
+    for (final hex in List.of(_earlyTicks.keys)) {
+      if (unsent.contains(hex)) {
+        continue;
+      }
+      await _writeEarly(history.findId(bytesOfHex(hex)), _earlyTicks[hex]!);
+      _earlyTicks.remove(hex);
+      _saveState();
     }
-    _saveState();
   }
 
   /// The key [_saveState] keeps the client's own state under.
@@ -2276,11 +2341,22 @@ class Client {
           },
       },
       'early': _earlyTicks,
+      'first': {
+        for (final MapEntry(:key, :value) in _firstTimes.entries)
+          key: value.toIso8601String(),
+      },
     };
-    history.setState(
-      _stateKey,
-      Uint8List.fromList(utf8.encode(jsonEncode(state))),
-    );
+    // A failure of the phone's own store is a StoreError, like any other
+    // (second fresh review 2026-12-27: as a KeysError a tick flush counted
+    // it as this phone unable to encrypt, and dropped the ticks).
+    try {
+      history.setState(
+        _stateKey,
+        Uint8List.fromList(utf8.encode(jsonEncode(state))),
+      );
+    } on KeysError catch (e) {
+      throw StoreError(e.message);
+    }
   }
 
   /// Reads what [_saveState] kept, at start.
@@ -2333,14 +2409,19 @@ class Client {
         epoch: BigInt.parse(u['epoch']! as String),
       );
     }
-    final unsent = {for (final q in history.outbox()) hexOf(q.id)};
+    // Statuses for messages still in the outbox, or moved to history
+    // before the statuses reached their row (written at start).
     for (final MapEntry(:key, :value) in part('early').entries) {
+      _earlyTicks[key] = {
+        for (final MapEntry(:key, :value)
+            in (value! as Map<String, Object?>).entries)
+          key: value! as int,
+      };
+    }
+    final unsent = {for (final q in history.outbox()) hexOf(q.id)};
+    for (final MapEntry(:key, :value) in part('first').entries) {
       if (unsent.contains(key)) {
-        _earlyTicks[key] = {
-          for (final MapEntry(:key, :value)
-              in (value! as Map<String, Object?>).entries)
-            key: value! as int,
-        };
+        _firstTimes[key] = DateTime.parse(value! as String);
       }
     }
   }

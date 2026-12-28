@@ -331,8 +331,9 @@ seconds).
   has none, the answer's Date is used. It is written to the outbox row
   only once every recipient has the message, since a row with a due time
   is one being moved into history (a purge finishes the move); until
-  then it is held in memory, and a restart sends the message again.
-  Revised 2026-12-27 after a fresh review. Both rules read the
+  then it is kept in the client's state, so a resend, after a restart
+  too, keeps the first copy's time. Revised 2026-12-27 after two fresh
+  reviews. Both rules read the
   server's clock, so the sender's phone clock plays no part.
 - The limit: 10 days. The group's own number (SPEC.md) comes with groups
   (F19 on); nothing in the code holds it yet. What a changed number does to
@@ -393,7 +394,13 @@ seconds).
   the epoch check to the processing, so a send's catch-up cannot move the
   epoch between keeping it and using up its key. Both found by a fresh
   review 2026-12-27; the second was seen failing in a test before the
-  fix.
+  fix. A second review the same day found three more, each seen failing
+  first: a store failure inside a catch-up's drain left the blob marked
+  handled, so the next collect acknowledged it unread; statuses that came
+  while a message was in the outbox were forgotten before they reached
+  its row; and a discard waiting its turn in the store let a resend send
+  the message. Saving the client's state now fails as a store failure
+  too, never as a failure to encrypt.
 
 ## Proof
 

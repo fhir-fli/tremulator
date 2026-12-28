@@ -94,6 +94,17 @@ class Wire extends http.BaseClient {
   }
 
   Completer<void>? _otherPostHold;
+  Completer<void>? _deviceReadHold;
+
+  /// Device lookups held by [holdNextDeviceRead].
+  int deviceReadsHeld = 0;
+
+  /// Holds the next device lookup open until the returned function is
+  /// called.
+  void Function() holdNextDeviceRead() {
+    final hold = _deviceReadHold = Completer<void>();
+    return hold.complete;
+  }
 
   /// POSTs other than commit offers held by [holdNextOtherPost].
   int otherPostsHeld = 0;
@@ -198,6 +209,14 @@ class Wire extends http.BaseClient {
     final commitPost =
         request.method == 'POST' &&
         (request.headers['If-None-Exist'] ?? '').contains(commitSystem);
+    if (request.method == 'GET' &&
+        request.url.path.endsWith('/Device') &&
+        _deviceReadHold != null) {
+      final hold = _deviceReadHold!;
+      _deviceReadHold = null;
+      deviceReadsHeld++;
+      await hold.future;
+    }
     if (commitRead && _commitReadHold != null) {
       final hold = _commitReadHold!;
       _commitReadHold = null;

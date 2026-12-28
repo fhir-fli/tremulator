@@ -46,7 +46,11 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nostoreerror", "tickinhandon", "noloadstate", "nosaveticks",
              "nosaveready", "nosavewelcomes", "nosaveunoffered",
              "nosaveearly", "nodiscardcheck", "nodeliverwait",
-             "noresendrecheck", "nohandlelock"]
+             "noresendrecheck", "nohandlelock",
+             # Second fresh review 2026-12-27.
+             "nodrainrelease", "earlyforgotfirst", "noloadedearly",
+             "nodiscardhold", "flushclearsfirst", "nostatewrap",
+             "nofirstkept"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -115,6 +119,7 @@ if m=='openwelcomefirst':
     final change = await conversation.add([kp]);
     await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''')
     rep('''    try {
+      _saveState();
       await _sendWelcome(k);
     } on MailboxError''','''    try {
       _unwelcomed.remove(k);
@@ -236,7 +241,17 @@ if m=='nodeliveringskip': rep('''      if (_closed ||
           _prepared.contains(q.row)) {''','''      if (_closed) {''')
 if m=='nocollectresend': rep('      unawaited(resendOutbox());\n','')
 if m=='norowtick': rep("        if (m['out'] == true) {","        if (false) {")
-if m=='nostoreerror': rep('      throw StoreError(e.message);','      rethrow;')
+if m=='nostoreerror': rep('''    } on KeysError catch (e) {
+      throw StoreError(e.message);
+    }
+  }
+
+  /// A blob this phone''','''    } on KeysError {
+      rethrow;
+    }
+  }
+
+  /// A blob this phone''')
 if m=='tickinhandon':
     rep('''        await _stored(
           () => _queueTicks(c, [
@@ -275,6 +290,41 @@ if m=='noresendrecheck': rep('''      // Discarded meanwhile, or sent by another
       if (!history.outbox().any(''','''      // Discarded meanwhile, or sent by another path.
       if (false && !history.outbox().any(''')
 if m=='nohandlelock': rep('await _locked(conversationKey(id), () => _handleMessage(e, id));','await _handleMessage(e, id);')
+if m=='nodrainrelease': rep('''        _taken.remove(e.id);
+        rethrow;
+      } on KeysError catch (err) {''','''        rethrow;
+      } on KeysError catch (err) {''')
+if m=='earlyforgotfirst':
+    rep('''    final early = _earlyTicks[hex];
+    if (early == null) {''','''    final early = _earlyTicks.remove(hex);
+    _saveState();
+    if (early == null) {''')
+if m=='noloadedearly': rep('    await client._writeLoadedEarly();\n','')
+if m=='nodiscardhold': rep('''    final done = Completer<void>();
+    _delivering[m.row] = done.future;
+    try {
+      await history.dropQueued''','''    final done = Completer<void>();
+    try {
+      await history.dropQueued''')
+if m=='flushclearsfirst':
+    rep('''          final entries = List.of(_pendingTicks[k]!);
+          ready = (''','''          final entries = List.of(_pendingTicks[k]!);
+          _pendingTicks[k]!.clear();
+          _saveState();
+          ready = (''')
+    rep('''          queued.removeRange(0, min(entries.length, queued.length));''','''          queued.removeRange(0, min(0, queued.length));''')
+if m=='nostatewrap': rep('''    } on KeysError catch (e) {
+      throw StoreError(e.message);
+    }
+  }
+
+  /// Reads what''','''    } on StoreError {
+      rethrow;
+    }
+  }
+
+  /// Reads what''')
+if m=='nofirstkept': rep('''            .._sentAt = q.time ?? _firstTimes[hexOf(q.id)]''','''            .._sentAt = q.time''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
