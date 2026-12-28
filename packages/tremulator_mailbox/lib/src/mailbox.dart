@@ -377,8 +377,16 @@ class Mailbox {
   /// rejoin from if it is out of step.
   Future<Envelope?> commitAfter(Uint8List conversation, BigInt epoch) async {
     final key = '${conversationKey(conversation)}:${epoch + BigInt.one}';
+    // The first the server took is the one (RFC 9420 section 14: the
+    // application's rule for which of several commits in an epoch is
+    // canonical; here the server's first, as sendCommit's conditional
+    // create keeps for honest phones). Anyone can still post another under
+    // the same identifier without the condition, and unsorted the search
+    // answered either (twenty-sixth fresh review 2026-12-28, measured:
+    // the forgery came first in 3 of 5 runs and split the members).
     final bundle = await _search('Communication', {
       'identifier': '$commitSystem|$key',
+      '_sort': '_lastUpdated',
       '_count': '1',
     });
     final entries = bundle.entry ?? const <BundleEntry>[];

@@ -1448,10 +1448,32 @@ class Client {
     String text,
   ) async {
     await _register();
-    final blob = await conversation.encrypt(
-      Uint8List.fromList(utf8.encode(text)),
-    );
-    for (final to in await _others(conversation)) {
+    final k = conversationKey(conversation.id);
+    late Conversation c;
+    late Uint8List blob;
+    // As a chat message is ([_deliverNow]): under the conversation's lock,
+    // caught up first, so it is written in the epoch the others are in,
+    // and after the welcome, which goes first or the setup waits. Sent
+    // without either, a call after the other phone's key change, or after
+    // a welcome that failed, could not be read and nothing rang
+    // (twenty-sixth fresh review 2026-12-28, measured).
+    await _locked(k, () async {
+      c = _conversations[k] ?? conversation;
+      if (!_checked.contains(k) ||
+          _unoffered.containsKey(k) ||
+          await mailbox.commitAfter(c.id, await c.epoch()) != null) {
+        await _catchUpNow(c);
+        c = _conversations[k] ?? c;
+      }
+      if (_unwelcomed.containsKey(k)) {
+        await _sendWelcome(k);
+      }
+      if (_unwelcomed.containsKey(k)) {
+        throw MailboxError('the welcome for $k has not gone yet');
+      }
+      blob = await c.encrypt(Uint8List.fromList(utf8.encode(text)));
+    });
+    for (final to in await _others(c)) {
       await mailbox.send(to: to, label: label, bytes: blob);
     }
   }

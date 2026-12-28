@@ -694,6 +694,20 @@ seconds).
   turns anything unreadable into a MailboxError (the fhir_r4 getter is
   a work item there). A store failure in a retried open lost the
   unfinished-open entry; it is put back.
+  A twenty-sixth review found three, measured. The commit search asked
+  for one with no order, and anyone could post another under an epoch's
+  identifier without the conditional create (fhirant answered 201): a
+  phone behind was answered the forgery in 3 of 5 runs, and with no
+  snapshot beside it the members split for good. The search now asks for
+  the first the server took (RFC 9420 section 14: the application's rule
+  for the canonical commit of an epoch; here the server's first, which
+  sendCommit's conditional create keeps for honest phones). Call setup
+  was encrypted in whatever epoch the caller held, with no catch-up and
+  no welcome first, so after the other phone's key change, or a failed
+  welcome, nothing rang; it now goes as a chat message does, under the
+  lock, caught up, welcome first. Not decided by any rule: a call offer
+  collected late, even past the 10-day limit, still rings (the due-time
+  check runs for chat only).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never
