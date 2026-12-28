@@ -594,7 +594,7 @@ class Client {
         ).whenComplete(() {
           // A block: whenComplete waits for a future its callback returns, and
           // remove returns this very future.
-          _opens.remove(peerName);
+          unawaited(_opens.remove(peerName));
         });
   }
 
@@ -2162,9 +2162,21 @@ class Client {
   /// this client started. A send in any other runs one first.
   final Set<String> _checked = {};
 
-  Future<int> _catchUpNow(Conversation c, {BigInt? upTo}) async {
-    final k = conversationKey(c.id);
-    final applied = await _catchUpWalk(c, upTo: upTo);
+  Future<int> _catchUpNow(Conversation held, {BigInt? upTo}) async {
+    final k = conversationKey(held.id);
+    var c = held;
+    var applied = 0;
+    if (_rejoining.containsKey(k)) {
+      if (keys.conversations().any((x) => _sameBytes(x.id, held.id))) {
+        // The delete failed, or the join was done and the app died before
+        // the commit was kept ('commit-missing' finds that).
+        _rejoining.remove(k);
+      } else {
+        applied += await _finishRejoin(k);
+        c = _conversations[k]!;
+      }
+    }
+    applied += await _catchUpWalk(c, upTo: upTo);
     // A welcome whose commit this walk applied (held before a restart).
     if (_unwelcomed.containsKey(k)) {
       try {
@@ -2415,14 +2427,46 @@ class Client {
       });
       return 0;
     }
+    // Kept before the stale state goes, so a failure between the delete
+    // and the join (the app killed, the key store refusing) is finished
+    // at the next catch-up ([_finishRejoin]). Without it the conversation
+    // was left in the history and not in the key store, and never caught
+    // up again (thirty-second fresh review 2026-12-28, measured: no
+    // message in or out after it).
+    final k = conversationKey(stale.id);
+    _rejoining[k] = (snapshot: snapshot, trusted: trusted);
+    try {
+      _saveState();
+    } on Object {
+      // Nothing deleted yet: the next catch-up starts the rejoin again.
+      _rejoining.remove(k);
+      rethrow;
+    }
     await stale.destroy();
+    return _finishRejoin(k);
+  }
+
+  /// Rejoins begun whose stale state may be gone and whose join is not
+  /// known to be done, per conversation (hex): the snapshot, verified, and
+  /// the members' signature keys read before the delete. Kept with the
+  /// client's state.
+  final Map<String, ({Snapshot snapshot, List<Uint8List> trusted})> _rejoining =
+      {};
+
+  /// Joins conversation [k] from the snapshot kept in [_rejoining] and
+  /// offers the commit. The entry goes in the same save that keeps the
+  /// commit ([_offer]'s), so a kill before it leaves either the entry (and
+  /// this runs again) or the commit to offer.
+  Future<int> _finishRejoin(String k) async {
+    final kept = _rejoining[k]!;
     final rejoined = await keys.rejoin(
-      snapshot,
-      id: stale.id,
-      trusted: trusted,
+      kept.snapshot,
+      id: bytesOfHex(k),
+      trusted: kept.trusted,
     );
     final c = rejoined.conversation;
-    _conversations[conversationKey(c.id)] = c;
+    _conversations[k] = c;
+    _rejoining.remove(k);
     final accepted = await _offer(
       c,
       Change(commit: rejoined.commit, snapshot: await c.snapshot()),
@@ -3322,6 +3366,13 @@ class Client {
           key: {'peer': value.peer, 'welcome': hexOf(value.welcome)},
       },
       'opening': _opening,
+      'rejoining': {
+        for (final MapEntry(:key, :value) in _rejoining.entries)
+          key: {
+            'groupInfo': hexOf(value.snapshot.groupInfo),
+            'trusted': [for (final t in value.trusted) hexOf(t)],
+          },
+      },
       'offered': {
         for (final MapEntry(:key, :value) in _offeredCommits.entries)
           key: hexOf(value),
@@ -3413,6 +3464,19 @@ class Client {
     }
     for (final MapEntry(:key, :value) in part('opening').entries) {
       _opening[key] = value! as String;
+    }
+    for (final MapEntry(:key, :value) in part('rejoining').entries) {
+      final r = value! as Map<String, Object?>;
+      _rejoining[key] = (
+        snapshot: Snapshot(groupInfo: bytesOfHex(r['groupInfo']! as String)),
+        trusted: [
+          for (final t in r['trusted']! as List<Object?>)
+            bytesOfHex(t! as String),
+        ],
+      );
+      // Not in the key store, so not listed at start: caught up with the
+      // rest, where its rejoin is finished.
+      _conversations[key] ??= keys.conversation(bytesOfHex(key));
     }
     for (final MapEntry(:key, :value) in part('welcomes').entries) {
       final w = value! as Map<String, Object?>;

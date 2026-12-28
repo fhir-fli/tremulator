@@ -777,10 +777,10 @@ seconds).
   section 12.4.3) and writes nothing of the phone's. The parsers held up
   to every cut length of a real snapshot and 20,000 random byte changes
   (only KeysError). Ticks and open were read, not broken by test.
-  Open, older than this step: a rejoin destroys the stale conversation
-  before the key store rejoins, so a failure between the two leaves a
-  conversation the history knows and the key store does not, never
-  caught up again. A work item for the rejoin step, not built here.
+  Closed with the thirty-second review (below): a rejoin destroys the
+  stale conversation before the key store rejoins, so a failure between
+  the two left a conversation the history knew and the key store did
+  not, never caught up again.
   Thirty-second fresh review (2026-12-28, against d8ba900f, the first run on
   Fable 5.2; the whole messaging core read, every test file run): it
   reproduced nothing. Followed up here, one of its three suspicions was
@@ -795,6 +795,16 @@ seconds).
   still in the outbox is taken from a report in any conversation: read
   again, no harm found (only a phone that holds the message can name it),
   left as it is.
+  The open item above is built: before the delete the client keeps the
+  verified snapshot and the members' signature keys with its state
+  (`rejoining`), and the next catch-up, after a restart too, finishes the
+  join from them. The entry goes in the same save that keeps the rejoin's
+  commit. If the conversation moved on meanwhile, the server refuses that
+  commit and the catch-up rejoins again from the newest snapshot, as any
+  rejoin that loses a race does (review32_test.dart R1, four cases:
+  restart or not, moved on or not; measured: before, the key store held
+  no conversation after the next collect; after, both phones read each
+  other).
 
 ## Proof
 
