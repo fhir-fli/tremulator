@@ -556,6 +556,15 @@ seconds).
   failed save now leaves nothing in memory); and one report naming a
   message twice as the same status lost the second (entries a cut-short
   attempt gathered are now known by position, not value).
+  A sixteenth review found three, measured, all ending with the sender
+  seeing read go back to delivered: the first copy of a message, read
+  while it waited behind earlier row writes, queued delivered after the
+  read; a read whose row note the store refused was undone by the next
+  copy; and a retried report of [delivered, read] for a filed message
+  applied delivered again. A read is now kept, with the outbox state,
+  from markSeen until its row says so, and any copy (first or repeat)
+  queues delivered only if no read is kept, noted or queued; the row
+  branch of a retry skips entries already gathered.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

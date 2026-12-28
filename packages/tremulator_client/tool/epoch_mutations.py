@@ -84,7 +84,10 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Fourteenth fresh review 2026-12-28.
              "noregisterdrain", "earlytickaftermark",
              # Fifteenth fresh review 2026-12-28.
-             "noearlyrevert", "deliveredafterread", "gatherbyvalue"]
+             "noearlyrevert", "deliveredafterread", "gatherbyvalue",
+             # Sixteenth fresh review 2026-12-28.
+             "nounnotedcheck", "unnotedremovedfirst", "rowbranchregather",
+             "unnotednotkept"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -508,6 +511,14 @@ if m=='gatherbyvalue': rep('''    final gathered = _ticksGathered[key] ??= {};
     for (final (i, t) in entries.indexed) {''','''    final gathered = <String>{};
     for (final (_, t) in entries.indexed) {
       final i = '${hexOf(t.messageId)}:${t.status}';''')
+if m=='nounnotedcheck': rep('''            _readUnnoted.containsKey(hexOf(mid)) ||''','')
+if m=='unnotedremovedfirst': rep('''    for (final id in messageIds) {
+      _readUnnoted[hexOf(id)] = k;
+    }''','''    for (final id in messageIds) {
+      _readUnnoted.remove(hexOf(id));
+    }''')
+if m=='rowbranchregather': rep('''          if (gathered.contains(i) || ticks[name] == t.status) {''','''          if (ticks[name] == t.status) {''')
+if m=='unnotednotkept': rep('''      'read': _readUnnoted,''','''      'read': <String, String>{},''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

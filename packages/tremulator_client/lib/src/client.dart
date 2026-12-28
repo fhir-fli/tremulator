@@ -1078,37 +1078,58 @@ class Client {
   /// link, and will go on their own (after a sign-in refusal, once
   /// [resume] is called).
   Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
+    // Read before the tick is queued, and kept, with the queue, until the
+    // read is noted in its row: a copy of the message kept meanwhile, or
+    // after a restart, must not queue delivered behind the read, which the
+    // sender would hand on as a change back (D9; fifteenth and sixteenth
+    // fresh reviews 2026-12-28, measured: [1, 2, 1] with the note held,
+    // refused, or not yet written).
+    final k = conversationKey(conversation.id);
+    for (final id in messageIds) {
+      _readUnnoted[hexOf(id)] = k;
+    }
     _queueTicks(conversation, [
       for (final id in messageIds) (messageId: id, status: Status.read.code),
     ]);
-    // Noted in each row too, so a copy of the message read again after a
-    // crash does not queue delivered behind this read (fifteenth fresh
-    // review 2026-12-28). Started now, in order with the row's other
-    // writes; a copy waits for them ([_keep]). A store that refuses the
-    // note still lets the read go: the read is what the person did.
-    for (final id in messageIds) {
-      final next = _tickWrites.then((_) async {
-        final row = history.findId(id);
-        if (row == null || !_sameBytes(row.conversation, conversation.id)) {
-          return;
-        }
-        final m = _recordOf(row.record);
-        if (m['seen'] == true) {
-          return;
-        }
-        await history.update(
-          row,
-          Uint8List.fromList(utf8.encode(jsonEncode({...m, 'seen': true}))),
-        );
-      });
-      _tickWrites = next.then(
-        (_) {},
-        onError: (Object e) {
-          report({'event': 'seen-unsaved', 'error': '$e'});
-        },
-      );
-    }
+    _noteReads();
     return flushTicks();
+  }
+
+  /// Messages read here whose row does not say so yet, by message id
+  /// (hex), with their conversation: kept with the outbox state.
+  final Map<String, String> _readUnnoted = {};
+
+  /// Notes each read in [_readUnnoted] in its row, in order with the rows'
+  /// other writes. A store that refuses one leaves it for the next call
+  /// (each markSeen, and at start).
+  void _noteReads() {
+    final next = _tickWrites.then((_) async {
+      for (final e in List.of(_readUnnoted.entries)) {
+        final hex = e.key;
+        final k = e.value;
+        final row = history.findId(bytesOfHex(hex));
+        if (row != null && conversationKey(row.conversation) == k) {
+          final m = _recordOf(row.record);
+          if (m['seen'] != true) {
+            await history.update(
+              row,
+              Uint8List.fromList(
+                utf8.encode(jsonEncode({...m, 'seen': true})),
+              ),
+            );
+          }
+        }
+        // Noted, or no row to note (purged): nothing to guard.
+        _readUnnoted.remove(hex);
+        _saveState();
+      }
+    });
+    _tickWrites = next.then(
+      (_) {},
+      onError: (Object e) {
+        report({'event': 'seen-unsaved', 'error': '$e'});
+      },
+    );
   }
 
   Future<Outgoing> _prepare(
@@ -2560,9 +2581,9 @@ class Client {
         // sender hands on a change back as well as forward (D9), so a late
         // delivered undid the read (fifteenth fresh review 2026-12-28,
         // measured: [1, 2, 1]).
-        // The read's note waits behind earlier row writes; a read still
-        // queued counts too.
-        await _tickWrites;
+        // Not after a read: one noted in the row, or read here and not
+        // noted yet (also on the first copy, which the person can read as
+        // soon as it is kept), or still queued.
         final row = fresh ? null : history.findId(mid);
         final readQueued =
             [
@@ -2574,9 +2595,9 @@ class Client {
                   t.status != Status.delivered.code,
             );
         final seen =
-            !fresh &&
-            (readQueued ||
-                (row != null && _recordOf(row.record)['seen'] == true));
+            _readUnnoted.containsKey(hexOf(mid)) ||
+            readQueued ||
+            (row != null && _recordOf(row.record)['seen'] == true);
         if (!seen) {
           await _stored(
             () => _queueTicks(c, [
@@ -2659,10 +2680,15 @@ class Client {
         final m = _recordOf(row.record);
         final ticks = {...?(m['ticks'] as Map<String, Object?>?)};
         if (m['out'] == true) {
-          if (ticks[name] == t.status) {
+          // Gathered by an attempt a store failure cut short: applied
+          // already. Compared with the row alone, a retry of [delivered,
+          // read] applied delivered again (sixteenth fresh review
+          // 2026-12-28, measured: [1, 2, 1, 2]).
+          if (gathered.contains(i) || ticks[name] == t.status) {
             continue;
           }
           await _mergeTicks(t.messageId, (now) => {...now, name: t.status});
+          gathered.add(i);
           changed.add(t);
           continue;
         }
@@ -2799,6 +2825,10 @@ class Client {
   /// Statuses saved for messages that reached history before they were
   /// written to their row (a crash between the two): written now.
   Future<void> _writeLoadedEarly() async {
+    // Reads a refused note left (each start, and after each purge).
+    if (_readUnnoted.isNotEmpty) {
+      _noteReads();
+    }
     final unsent = {for (final q in history.outbox()) hexOf(q.id)};
     for (final hex in List.of(_earlyTicks.keys)) {
       if (unsent.contains(hex)) {
@@ -2870,6 +2900,7 @@ class Client {
     // 2026-12-28: a leftover copy showed when each message was sent).
     final outboxState = {
       'early': _earlyTicks,
+      'read': _readUnnoted,
       'first': {
         for (final MapEntry(:key, :value) in _firstTimes.entries)
           key: value.toIso8601String(),
@@ -2961,6 +2992,9 @@ class Client {
             in (value! as Map<String, Object?>).entries)
           key: value! as int,
       };
+    }
+    for (final MapEntry(:key, :value) in part('read').entries) {
+      _readUnnoted[key] = value! as String;
     }
     final unsent = {for (final q in history.outbox()) hexOf(q.id)};
     for (final MapEntry(:key, :value) in part('first').entries) {
