@@ -524,6 +524,17 @@ seconds).
   outbox state during a purge's seal read back as the old value after
   the purge (the state is now copied after the seal, with no wait before
   the switch).
+  A thirteenth review found two more, measured: a key change whose
+  offer met a failed registration was lost, and every later change failed
+  with "a commit is already pending" (the change is now kept before
+  registering, and the catch-up's re-offer registers first); and a status
+  that changed back to one seen before was dropped, because the restart
+  mark held the value (read, unread, read gave read, unread). The last
+  status per message is now a chain of marks: one per change handed on,
+  plus its value, all written again at each change so the purge of an
+  earlier hour leaves no gap. A key store failure while registering is
+  reported as registration not finished, not as a failure to encrypt
+  (which drops a tick report after five); traced, not reproduced.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

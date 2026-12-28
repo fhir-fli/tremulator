@@ -413,9 +413,16 @@ class Client {
       publicKey: keys.identity.publicKey,
     );
     report({'event': 'registered', 'device': deviceId});
-    final packages = [
-      for (var i = 0; i < _stock; i++) await keys.makeKeyPackage(),
-    ];
+    final List<Uint8List> packages;
+    try {
+      packages = [for (var i = 0; i < _stock; i++) await keys.makeKeyPackage()];
+    } on KeysError catch (e) {
+      // Reported as registration not finished, the server step it stops:
+      // a KeysError from a send means "cannot encrypt to the conversation",
+      // which drops a tick report after five (D9), and this is not that
+      // (thirteenth fresh review 2026-12-28, traced).
+      throw MailboxError('registration not finished: ${e.message}');
+    }
     await mailbox.publishKeyPackages(packages);
     report({'event': 'key-packages-published', 'count': _stock});
     _registered = true;
@@ -1848,6 +1855,10 @@ class Client {
     // this one.
     final unoffered = _unoffered[k];
     if (unoffered != null) {
+      // Offered as this Device: a change kept when registering failed
+      // comes here first (thirteenth fresh review 2026-12-28, measured:
+      // "register() first" on the next refreshKeys).
+      await _register();
       final accepted = await mailbox.sendCommit(
         to: await _others(c),
         conversation: c.id,
@@ -2017,10 +2028,14 @@ class Client {
     required BigInt epoch,
     List<String>? to,
   }) async {
-    await _register();
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
     _saveState();
+    // Registered after the save: a registration that fails leaves the
+    // change kept for the next catch-up, and nothing waits between open's
+    // welcome and this save (thirteenth fresh review 2026-12-28, measured:
+    // registering first lost the change and blocked every later one).
+    await _register();
     await _sendsTaken(k);
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
@@ -2586,19 +2601,39 @@ class Client {
         }
       }
       final tk = '$k:$name:${hexOf(t.messageId)}';
-      // Kept across a restart as a mark, as the plan's table says
+      // Kept across a restart as marks, as the plan's table says
       // ("Deleting": a further limit past the message's due time, which
       // is at most a limit after this report came; eleventh fresh review
       // 2026-12-28: it lived in memory only, so a restart repeated it).
-      final mark = Uint8List.fromList(utf8.encode('$tk:${t.status}'));
-      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {
+      // A mark cannot be read back or removed, so the last status is a
+      // chain: `#i` for each change handed on, `#i=s` for its status. A
+      // status is the last one if `#(n-1)=s` is marked, n the first
+      // unmarked `#n`. Keyed on the value alone, a change back to a status
+      // seen before was dropped (thirteenth fresh review 2026-12-28,
+      // measured: read, unread, read gave [2, 0]).
+      Uint8List markOf(String s) => Uint8List.fromList(utf8.encode('$tk$s'));
+      var n = 0;
+      while (history.marked(MarkKind.status, markOf('#$n'))) {
+        n++;
+      }
+      final last =
+          n > 0 &&
+          history.marked(MarkKind.status, markOf('#${n - 1}=${t.status}'));
+      if (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last)) {
         continue;
       }
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
         (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
         _saveState();
       }
-      await history.mark(MarkKind.status, mark, date.add(limit + limit));
+      // The value first, then the whole chain again with this until: the
+      // marks of an earlier report live in an earlier hour and may be
+      // purged first, and a gap would end the count early.
+      final until = date.add(limit + limit);
+      await history.mark(MarkKind.status, markOf('#$n=${t.status}'), until);
+      for (var i = 0; i <= n; i++) {
+        await history.mark(MarkKind.status, markOf('#$i'), until);
+      }
       // Only once saved: a failed save leaves the report for the next
       // collect, which must hand the status on (sixth fresh review
       // 2026-12-27).

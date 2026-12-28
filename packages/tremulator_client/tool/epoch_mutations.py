@@ -78,7 +78,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Proof tests 2026-12-28.
              "sealbeforequeue", "nowake",
              # Twelfth fresh review 2026-12-28.
-             "registeronlyincollect"]
+             "registeronlyincollect",
+             # Thirteenth fresh review 2026-12-28.
+             "registerbeforesave", "statusbyvalue", "noregisterreoffer"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -115,9 +117,9 @@ if m=='rejoindirect':
     );''')
 if m=='removebeforereoffer':
     rep('''    if (unoffered != null) {
-      final accepted''','''    if (unoffered != null) {
+      // Offered as this Device''','''    if (unoffered != null) {
       _unoffered.remove(k);
-      final accepted''')
+      // Offered as this Device''')
 if m=='nocatchupfirst': rep('      await _catchUpNow(conversation);\n      String? reason;','      String? reason;')
 if m=='lookupfirst': rep('''        epoch: await conversation.epoch() + BigInt.one,
       );
@@ -223,9 +225,9 @@ if m=='nodueagain': rep('''        reason = await _dueReason(conversation);
 if m=='noagelimit': rep('''    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
       return 'age';
     }''',"")
-if m=='nosendstaken': rep('''    _saveState();
+if m=='nosendstaken': rep('''    await _register();
     await _sendsTaken(k);
-''','''    _saveState();
+''','''    await _register();
 ''')
 if m=='nocountcatch': rep('''      try {
         await sealedIn.countSent();
@@ -407,9 +409,9 @@ if m=='messagebeforewelcome': rep('''      if (_unwelcomed.containsKey(k)) {
 if m=='nounfiled': rep('''      _unfiled[hex] = time;
       try {''','''      try {''')
 if m=='noretryhandon': rep('''        final handOn = fresh || _keptToHandOn.contains(key);''','''        final handOn = fresh;''')
-if m=='lasttickbeforesave': rep('''      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {
+if m=='lasttickbeforesave': rep('''      if (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last)) {
         continue;
-      }''','''      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {
+      }''','''      if (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last)) {
         continue;
       }
       _lastTick[tk] = t.status;''')
@@ -442,7 +444,7 @@ if m=='nobrokeoffretry':
           _retryCollect();
           return handled;''','''          _again = false;
           return handled;''')
-if m=='nostatusmark': rep('''      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {''','''      if (_lastTick[tk] == t.status) {''')
+if m=='nostatusmark': rep('''      if (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last)) {''','''      if (_lastTick[tk] == t.status) {''')
 if m=='flushnoagain': rep('''      if (!ok || ticksWaiting == 0 || _closed || _refused) {
         return ok && ticksWaiting == 0;
       }''','''      return ok;''')
@@ -461,6 +463,22 @@ if m=='registeronlyincollect':
     await _register();''','''  Future<void> listen() async {''')
     rep('''  Future<void> _deliverNow(Outgoing o) async {
     await _register();''','''  Future<void> _deliverNow(Outgoing o) async {''')
+if m=='registerbeforesave':
+    rep('''    final k = conversationKey(c.id);
+    _unoffered[k] = (change: change, epoch: epoch);
+    _saveState();''','''    await _register();
+    final k = conversationKey(c.id);
+    _unoffered[k] = (change: change, epoch: epoch);
+    _saveState();''')
+if m=='statusbyvalue':
+    rep('''      final last =
+          n > 0 &&''','''      final last =
+          history.marked(MarkKind.status, markOf('=${t.status}')) ||''')
+    rep('''      await history.mark(MarkKind.status, markOf('#$n=${t.status}'), until);''','''      await history.mark(MarkKind.status, markOf('#$n=${t.status}'), until);
+      await history.mark(MarkKind.status, markOf('=${t.status}'), until);''')
+if m=='noregisterreoffer':
+    rep('''      // "register() first" on the next refreshKeys).
+      await _register();''','''      // "register() first" on the next refreshKeys).''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
