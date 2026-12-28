@@ -859,6 +859,16 @@ class _History implements History {
           ],
         );
       }
+      newBox.execute('COMMIT');
+      final sealed = await _vault.seal(
+        wrapName(_account, next),
+        _encodeRing(_keys, newKey),
+      );
+      // The state is copied after the seal and before the ring names the
+      // new file, with no wait between here and the switch below. It is
+      // written outside the queue, so a write during the seal went to the
+      // old file and was lost with it (twelfth fresh review 2026-12-28).
+      newBox.execute('BEGIN');
       for (final r in oldBox.select('SELECT key, value FROM state')) {
         newBox.execute('INSERT INTO state (key, value) VALUES (?, ?)', [
           r['key'],
@@ -866,10 +876,6 @@ class _History implements History {
         ]);
       }
       newBox.execute('COMMIT');
-      final sealed = await _vault.seal(
-        wrapName(_account, next),
-        _encodeRing(_keys, newKey),
-      );
       _guard(
         () => _main.execute(
           'UPDATE ring SET wrap = ?, sealed = ?, rotating = NULL WHERE id = 0',

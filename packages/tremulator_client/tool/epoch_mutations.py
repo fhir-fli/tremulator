@@ -76,7 +76,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nobrokeoffretry", "nostatusmark", "flushnoagain",
              "startneedsserver",
              # Proof tests 2026-12-28.
-             "sealbeforequeue", "nowake"]
+             "sealbeforequeue", "nowake",
+             # Twelfth fresh review 2026-12-28.
+             "registeronlyincollect"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -432,9 +434,14 @@ if m=='datingskipsonclose': rep('''        .then((_) async {
             return;
           }
           // Runs even if close() has begun''')
-if m=='nobrokeoffretry': rep('''          if (_brokeOff) {
+if m=='nobrokeoffretry':
+    rep('''          if (_brokeOff) {
             _retryCollect();
           }''','')
+    rep('''          _again = false;
+          _retryCollect();
+          return handled;''','''          _again = false;
+          return handled;''')
 if m=='nostatusmark': rep('''      if (_lastTick[tk] == t.status || history.marked(MarkKind.status, mark)) {''','''      if (_lastTick[tk] == t.status) {''')
 if m=='flushnoagain': rep('''      if (!ok || ticksWaiting == 0 || _closed || _refused) {
         return ok && ticksWaiting == 0;
@@ -449,6 +456,11 @@ if m=='sealbeforequeue': rep('''      textType,
       Uint8List.fromList(utf8.encode(text)),
     );''')
 if m=='nowake': rep('''  Future<void> wake() => _purgeIfDue();''','''  Future<void> wake() async {}''')
+if m=='registeronlyincollect':
+    rep('''  Future<void> listen() async {
+    await _register();''','''  Future<void> listen() async {''')
+    rep('''  Future<void> _deliverNow(Outgoing o) async {
+    await _register();''','''  Future<void> _deliverNow(Outgoing o) async {''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

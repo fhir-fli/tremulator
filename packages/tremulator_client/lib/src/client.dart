@@ -390,11 +390,24 @@ class Client {
   bool _registered = false;
   int _stock = 0;
 
-  /// Registers the Device and tops the key package stock up, once.
-  Future<void> _register() async {
+  /// Registers the Device and tops the key package stock up, once: called
+  /// before anything that names this Device to the server (a start without
+  /// the server left it undone; twelfth fresh review 2026-12-28: only a
+  /// collect did it, so a send, an open, a tick or listen failed with
+  /// "register() first" once the link was back). Calls at once share one
+  /// attempt.
+  Future<void> _register() {
     if (_registered) {
-      return;
+      return Future.value();
     }
+    return _registering ??= _registerNow().whenComplete(() {
+      _registering = null;
+    });
+  }
+
+  Future<void>? _registering;
+
+  Future<void> _registerNow() async {
     final deviceId = await mailbox.register(
       deviceName: keys.identity.name,
       publicKey: keys.identity.publicKey,
@@ -721,6 +734,7 @@ class Client {
   }
 
   Future<void> _deliverNow(Outgoing o) async {
+    await _register();
     final k = conversationKey(o.conversation);
     late Conversation sealedIn;
     // Check and encrypt under the conversation's lock, so this phone's own
@@ -1437,7 +1451,13 @@ class Client {
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
         if (got == null) {
+          // Retried whoever started this collect (twelfth fresh review
+          // 2026-12-28: a collect the app started broke off with nobody
+          // retrying it), and a wake-up folded into it meanwhile goes with
+          // the retry.
           _brokeOff = true;
+          _again = false;
+          _retryCollect();
           return handled;
         }
         handled += got;
@@ -1536,6 +1556,7 @@ class Client {
   /// again every [collectRetry] after a collect that failed until one
   /// succeeds.
   Future<void> listen() async {
+    await _register();
     _wakeup = await mailbox.wakeups();
     report({'event': 'listening', 'subscription': _wakeup!.subscriptionId});
     _wakeup!.pings.listen(
@@ -1996,6 +2017,7 @@ class Client {
     required BigInt epoch,
     List<String>? to,
   }) async {
+    await _register();
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
     _saveState();
