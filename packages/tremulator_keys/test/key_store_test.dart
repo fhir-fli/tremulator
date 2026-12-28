@@ -65,6 +65,31 @@ void main() {
     },
   );
 
+  test('a welcome used twice is refused as unmatched, not as broken', () async {
+    // The second copy finds no key package: openmls's NoMatchingKeyPackage,
+    // which KeyStore.join turns into WelcomeUnmatched by its text. This
+    // test pins that text against the library.
+    final alice = await phone('alice-phone');
+    final bob = await phone('bob-phone');
+    final a = await alice.start();
+    final change = await a.add([await bob.makeKeyPackage()]);
+    await a.confirm();
+    await bob.join(change.welcome!);
+    await expectLater(
+      bob.join(change.welcome!),
+      throwsA(isA<WelcomeUnmatched>()),
+    );
+    // Any other refusal stays a plain KeysError.
+    await expectLater(
+      bob.join(Uint8List.fromList([1, 2, 3])),
+      throwsA(
+        allOf(isA<KeysError>(), isNot(isA<WelcomeUnmatched>())),
+      ),
+    );
+    await alice.close();
+    await bob.close();
+  });
+
   test('a held change survives close and reopen, and is still held', () async {
     final dir = Directory('${Directory.current.path}/build/keys_test')
       ..createSync(recursive: true);

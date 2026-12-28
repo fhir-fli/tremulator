@@ -150,12 +150,24 @@ class KeyStore {
   });
 
   /// Joins the conversation a [welcome] invites this phone into.
+  /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
+  /// holds.
   Future<Conversation> join(Uint8List welcome) => guarded(() async {
-    final r = await _engine.joinGroupFromWelcome(
-      config: _config(),
-      welcomeBytes: welcome,
-      signerBytes: identity.secret,
-    );
+    final JoinGroupResult r;
+    try {
+      r = await _engine.joinGroupFromWelcome(
+        config: _config(),
+        welcomeBytes: welcome,
+        signerBytes: identity.secret,
+      );
+    } on Object catch (e) {
+      // openmls's text for WelcomeError::NoMatchingKeyPackage; pinned by
+      // key_store_test.dart ("a welcome used twice").
+      if ('$e'.contains('No matching key package')) {
+        throw WelcomeUnmatched('$e');
+      }
+      rethrow;
+    }
     final c = conversation(r.groupId);
     _ages.noteConversation(c.id);
     await c.keyAge();

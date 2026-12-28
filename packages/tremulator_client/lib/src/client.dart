@@ -425,6 +425,12 @@ class Client {
               'hours': hours - history.hours.length,
               'at': now.toIso8601String(),
             });
+            // A purge files outbox rows every recipient has: their waiting
+            // statuses go to the rows now, not at the next start (sixth
+            // fresh review 2026-12-27).
+            if (!_closed) {
+              await _writeLoadedEarly();
+            }
           }
           _setPurgeTimer();
         })
@@ -482,13 +488,17 @@ class Client {
     // welcome to follow, and the peer could never join (fourth fresh
     // review 2026-12-27). Not sent until the server takes the commit
     // ([_sendWelcome]).
+    // With no wait between this and _offer's save, which writes both
+    // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
+    // could keep the welcome without its held change).
+    final epoch = await conversation.epoch() + BigInt.one;
     _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
     final bool accepted;
     try {
       accepted = await _offer(
         conversation,
         change,
-        epoch: await conversation.epoch() + BigInt.one,
+        epoch: epoch,
         to: [peer],
       );
       if (!accepted) {
@@ -1501,7 +1511,23 @@ class Client {
   Future<void> _handle(Envelope e, {bool locked = false}) async {
     switch (e.label) {
       case Label.welcome:
-        final c = await keys.join(e.bytes);
+        final Conversation c;
+        try {
+          c = await keys.join(e.bytes);
+        } on WelcomeUnmatched catch (err) {
+          // For no key package this phone holds: a second copy of a
+          // welcome already used (its sender's answer was lost, and the
+          // server took the copy again once the first was collected), or
+          // one meant for another phone. It can change nothing here, so it
+          // is not reported as undecryptable (sixth fresh review
+          // 2026-12-27).
+          report({
+            'event': 'welcome-unmatched',
+            'id': e.id,
+            'error': err.message,
+          });
+          return;
+        }
         _conversations[conversationKey(c.id)] = c;
         report({
           'event': 'joined',
@@ -2084,6 +2110,14 @@ class Client {
     }
   }
 
+  /// Messages kept in this run and not yet handed on (a later step's store
+  /// failure left their blob for the next collect), by conversation and
+  /// message id.
+  final Set<String> _keptToHandOn = {};
+
+  /// Statuses recorded in this run and not yet handed on, likewise.
+  final Map<String, List<PerMessageStatus>> _ticksToHandOn = {};
+
   /// Ids of collected blobs handed to [_handle] in this run, by the collect
   /// or a drain, so neither hands one on twice. A blob about to be
   /// processed is also marked taken in [history], for after a restart.
@@ -2215,8 +2249,14 @@ class Client {
     );
     final key = '$k:${hexOf(mid)}';
     final handed = Uint8List.fromList([...c.id, ...mid]);
-    if (_handed.contains(key) ||
-        await _stored(() => history.marked(MarkKind.handed, handed))) {
+    // Kept in this run, and a later step's store failure left the blob on
+    // the server before it was handed on: this copy finishes the job, not
+    // a repeat (sixth fresh review 2026-12-27).
+    final unfinished =
+        _keptToHandOn.contains(key) || _ticksToHandOn.containsKey(key);
+    if (!unfinished &&
+        (_handed.contains(key) ||
+            await _stored(() => history.marked(MarkKind.handed, handed)))) {
       report({'event': 'duplicate', 'message-id': hexOf(mid), 'from': name});
       return null;
     }
@@ -2231,10 +2271,20 @@ class Client {
           return null;
         }
         final who = name;
-        final changed = await _stored(() => _recordTicks(c, who, entries));
-        _handed.add(key);
+        final changed = [
+          ...?_ticksToHandOn[key],
+          ...await _stored(() => _recordTicks(c, who, entries)),
+        ];
+        _ticksToHandOn[key] = changed;
+        // In memory only once the mark is written: a failed write leaves
+        // the blob for the next collect, which must not take it for a
+        // repeat (sixth fresh review 2026-12-27).
         await _stored(() => history.mark(MarkKind.handed, handed, until));
-        return () => _handOnTicks(c, who, changed);
+        _handed.add(key);
+        return () {
+          _ticksToHandOn.remove(key);
+          _handOnTicks(c, who, changed);
+        };
       case textType:
       case markdownType:
         final String text;
@@ -2284,6 +2334,12 @@ class Client {
             record: kept.record,
           ),
         );
+        // Handed on by this copy if this run kept it (now, or in an
+        // attempt a store failure cut short).
+        final handOn = fresh || _keptToHandOn.contains(key);
+        if (fresh) {
+          _keptToHandOn.add(key);
+        }
         // The delivered tick once the message is kept, never before: a
         // store that refused the row must not report it delivered (fourth
         // fresh review 2026-12-27). Queued, and kept with the client's
@@ -2295,15 +2351,18 @@ class Client {
             (messageId: mid, status: Status.delivered.code),
           ]),
         );
-        _handed.add(key);
         // Kept a further limit past the message's due time, so a copy sent
         // again after the row was deleted is still known (F01-STEP3-PLAN.md,
-        // "Deleting"; fourth fresh review 2026-12-27).
+        // "Deleting"; fourth fresh review 2026-12-27). In memory only once
+        // written (sixth fresh review: a failed write made the retry a
+        // "duplicate", never handed on).
         await _stored(
           () => history.mark(MarkKind.handed, handed, due.add(limit)),
         );
-        if (!fresh) {
-          // Kept before a crash that came ahead of its handed mark.
+        _handed.add(key);
+        if (!handOn) {
+          // Kept before a restart, by a run that died ahead of its handed
+          // mark: in history, which the app reads at start.
           report({
             'event': 'duplicate',
             'message-id': hexOf(mid),
@@ -2312,6 +2371,7 @@ class Client {
           return null;
         }
         return () {
+          _keptToHandOn.remove(key);
           _incoming.add(
             Incoming(
               conversation: c.id,
@@ -2372,11 +2432,14 @@ class Client {
       if (_lastTick[tk] == t.status) {
         continue;
       }
-      _lastTick[tk] = t.status;
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
         (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
         _saveState();
       }
+      // Only once saved: a failed save leaves the report for the next
+      // collect, which must hand the status on (sixth fresh review
+      // 2026-12-27).
+      _lastTick[tk] = t.status;
       changed.add(t);
     }
     return changed;
@@ -2625,15 +2688,54 @@ class Client {
     Uint8List conversation, {
     DateTime? before,
     int limit = 50,
-  }) => [
-    for (final k in history.messages(
+  }) {
+    final kept = history.messages(
       conversation,
       before: before,
       dueAfter: clock.hiding,
       limit: limit,
-    ))
-      ChatMessage.fromKept(k),
-  ];
+    );
+    // Messages every recipient has whose filing into history failed: shown
+    // as sent, with any statuses that came, until they are filed (sixth
+    // fresh review 2026-12-27: they were shown nowhere).
+    final hiding = clock.hiding;
+    final waiting = [
+      for (final q in history.outbox())
+        if (_sameBytes(q.conversation, conversation) && _sentToAll(q))
+          if (q.time ?? _unfiled[hexOf(q.id)] case final DateTime t)
+            if ((before == null || t.isBefore(before)) &&
+                t.add(this.limit).isAfter(hiding))
+              _keptOf(q, t),
+    ];
+    if (waiting.isEmpty) {
+      return [for (final k in kept) ChatMessage.fromKept(k)];
+    }
+    final all = [...kept, ...waiting]..sort((a, b) => b.time.compareTo(a.time));
+    return [for (final k in all.take(limit)) ChatMessage.fromKept(k)];
+  }
+
+  /// Outbox row [q], sent to everyone and shown at [time], as a history
+  /// row, with the statuses that came while it waited.
+  Kept _keptOf(Queued q, DateTime time) {
+    final m = _recordOf(q.record);
+    final early = _earlyTicks[hexOf(q.id)];
+    return Kept(
+      hour: -1,
+      row: -1,
+      conversation: q.conversation,
+      id: q.id,
+      time: time,
+      due: time.add(limit),
+      record: Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            ...m,
+            'ticks': {...?(m['ticks'] as Map<String, Object?>?), ...?early},
+          }),
+        ),
+      ),
+    );
+  }
 
   Future<List<String>> _others(Conversation c) async {
     final me = await c.ownIndex();

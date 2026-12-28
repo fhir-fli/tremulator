@@ -439,6 +439,18 @@ seconds).
   waits for sends); and a message went ahead of a welcome that had failed
   (the welcome is now tried first, and the message waits if it cannot
   go).
+  A sixth review found four more, each measured in a test: a message or
+  status whose handed mark failed to write was taken for a repeat at the
+  next collect and never handed on (the mark is now noted in memory only
+  once written, and a copy this run already kept is handed on); a status
+  was skipped for good after one failed state save (noted only once
+  saved); a sent message whose filing failed was shown nowhere (now shown
+  as sent until filed); and a welcome sent again after its answer was
+  lost reached the peer a second time and was logged as undecryptable
+  (it is now set aside as "welcome-unmatched": openmls's
+  NoMatchingKeyPackage, pinned by a key store test). The welcome is now
+  saved with no wait before the held add, and statuses waiting for rows
+  a purge files are written after the purge.
 
 ## Proof
 

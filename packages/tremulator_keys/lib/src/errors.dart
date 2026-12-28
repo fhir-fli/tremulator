@@ -14,6 +14,14 @@ class KeysError implements Exception {
   String toString() => 'KeysError: $message';
 }
 
+/// A welcome for no key package this phone holds: openmls's
+/// `NoMatchingKeyPackage` (a repeat of a welcome already used, or one meant
+/// for another phone).
+class WelcomeUnmatched extends KeysError {
+  /// Wraps [message].
+  const WelcomeUnmatched(super.message);
+}
+
 /// Runs [body] and turns whatever the library throws into a [KeysError].
 Future<T> guarded<T>(Future<T> Function() body) async {
   try {
