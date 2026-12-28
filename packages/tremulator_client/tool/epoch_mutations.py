@@ -66,7 +66,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Seventh fresh review 2026-12-27.
              "partialticks", "moveduplicate",
              # Eighth fresh review 2026-12-28.
-             "collectnolock", "clockthrows", "notimeronkeep"]
+             "collectnolock", "clockthrows", "notimeronkeep",
+             # Tenth fresh review 2026-12-28.
+             "nodatingonreading", "datingskipsonclose"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -415,6 +417,13 @@ if m=='clockthrows': rep('''    } on KeysError catch (e) {
       // Taken, but not saved''')
 if m=='notimeronkeep': rep('''          // 2026-12-27: set only on a reading, which came before it).
           _setPurgeTimer();''','''          // 2026-12-27: set only on a reading, which came before it).''')
+if m=='nodatingonreading': rep('''            await history.dateQueued(row, id, written);''','''            row + id.length + written.second;''')
+if m=='datingskipsonclose': rep('''        .then((_) async {
+          // Runs even if close() has begun''','''        .then((_) async {
+          if (_closed) {
+            return;
+          }
+          // Runs even if close() has begun''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

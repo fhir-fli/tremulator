@@ -474,6 +474,13 @@ seconds).
   id, which a move does not change); and the clock-reading handler read
   the outbox inside the server request, so a store failing reads made a
   stored send look failed (the read now runs in the purge chain).
+  A tenth review found one more, a regression from the ninth round:
+  the dating step skipped itself once close() had begun, dropping a
+  dating a reading had queued before close (measured in a test; close
+  already waits for the chain, so the check is gone). It also checked
+  the place order against SQLite with ids of mixed lengths and high
+  bytes, cursors in hours above, at and below, and found it consistent
+  (review10_place_test.dart).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

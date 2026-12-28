@@ -404,9 +404,9 @@ class Client {
     // (ninth fresh review 2026-12-28).
     _purges = _purges
         .then((_) async {
-          if (_closed) {
-            return;
-          }
+          // Runs even if close() has begun: close waits for this chain
+          // before closing the history, and a dating queued before close
+          // must not be dropped (tenth fresh review 2026-12-28).
           for (final (row, id, written) in clock.datable(history.outbox())) {
             await history.dateQueued(row, id, written);
           }
