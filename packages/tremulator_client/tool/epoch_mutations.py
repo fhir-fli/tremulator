@@ -82,7 +82,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Thirteenth fresh review 2026-12-28.
              "registerbeforesave", "statusbyvalue", "noregisterreoffer",
              # Fourteenth fresh review 2026-12-28.
-             "noregisterdrain", "earlytickaftermark"]
+             "noregisterdrain", "earlytickaftermark",
+             # Fifteenth fresh review 2026-12-28.
+             "noearlyrevert", "deliveredafterread", "gatherbyvalue"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -284,11 +286,13 @@ if m=='nostoreerror': rep('''    } on KeysError catch (e) {
 
   /// A blob this phone''')
 if m=='tickinhandon':
-    rep('''        await _stored(
-          () => _queueTicks(c, [
-            (messageId: mid, status: Status.delivered.code),
-          ]),
-        );
+    rep('''        if (!seen) {
+          await _stored(
+            () => _queueTicks(c, [
+              (messageId: mid, status: Status.delivered.code),
+            ]),
+          );
+        }
 ''','')
     rep('''              inReplyTo: content.inReplyTo,
             ),
@@ -355,7 +359,11 @@ if m=='nostatewrap': rep('''    } on KeysError catch (e) {
   /// Reads what''')
 if m=='nofirstkept': rep('''            .._sentAt = _firstTimes[hexOf(q.id)]''','''            .._sentAt = null''')
 if m=='earlyoverwrites': rep('(now) => {...early, ...now}','(now) => {...now, ...early}')
-if m=='nomergechain': rep('    final next = _tickWrites.then((_) async {','    final next = Future.value().then((_) async {')
+if m=='nomergechain': rep('''    final next = _tickWrites.then((_) async {
+      final row = history.findId(id);
+      if (row == null) {''','''    final next = Future.value().then((_) async {
+      final row = history.findId(id);
+      if (row == null) {''')
 if m=='loadedearlythrows': rep('''      } on MailboxError catch (e) {
         // The store: kept, and tried at the next start.''','''      } on StateError catch (e) {
         // The store: kept, and tried at the next start.''')
@@ -363,11 +371,13 @@ if m=='discardsavethrows': rep('''        } on MailboxError catch (e) {
           // The message is gone;''','''        } on StateError catch (e) {
           // The message is gone;''')
 if m=='tickbeforekeep':
-    rep('''        await _stored(
-          () => _queueTicks(c, [
-            (messageId: mid, status: Status.delivered.code),
-          ]),
-        );
+    rep('''        if (!seen) {
+          await _stored(
+            () => _queueTicks(c, [
+              (messageId: mid, status: Status.delivered.code),
+            ]),
+          );
+        }
         // Kept a further limit''','''        // Kept a further limit''')
     rep('''        final fresh = await _stored(
           () => history.keep(
@@ -420,9 +430,13 @@ if m=='lasttickbeforesave': rep('''      if (_lastTick[tk] == t.status || (!_las
 if m=='unfiledhidden': rep('''    if (waiting.isEmpty) {''','''    if (waiting.isEmpty || true) {''')
 if m=='unmatchedwelcome': rep('''        } on WelcomeUnmatched catch (err) {''','''        } on StateError catch (err) {''')
 if m=='partialticks': rep('''        final changed = _ticksToHandOn[key] ??= [];
-        await _stored(() => _recordTicks(c, who, entries, changed, date));''','''        final changed = _ticksToHandOn[key] ??= [];
+        await _stored(
+          () => _recordTicks(c, who, entries, changed, date, key),
+        );''','''        final changed = _ticksToHandOn[key] ??= [];
         final part = <PerMessageStatus>[];
-        await _stored(() => _recordTicks(c, who, entries, part, date));
+        await _stored(
+          () => _recordTicks(c, who, entries, part, date, key),
+        );
         changed.addAll(part);''')
 if m=='moveduplicate': rep('''            _sentToAll(q) &&
             history.findId(q.id) == null)''','''            _sentToAll(q))''')
@@ -484,8 +498,16 @@ if m=='noregisterreoffer':
 if m=='noregisterdrain': rep('''    // measured: "register() first" after an offline start).
     await _register();''','''    // measured: "register() first" after an offline start).''')
 if m=='earlytickaftermark': rep('''        // measured: ticks gave [1], not [1, 2]).
-        if (!changed.any(''','''        // measured: ticks gave [1], not [1, 2]).
-        if (false && !changed.any(''')
+        if (gathered.add(i)) {''','''        // measured: ticks gave [1], not [1, 2]).
+        if (false && gathered.add(i)) {''')
+if m=='noearlyrevert': rep('''          if (had == null) {
+            _earlyTicks[hex]!.remove(name);''','''          if (false) {
+            _earlyTicks[hex]!.remove(name);''')
+if m=='deliveredafterread': rep('''        if (!seen) {''','''        if (!seen || true) {''')
+if m=='gatherbyvalue': rep('''    final gathered = _ticksGathered[key] ??= {};
+    for (final (i, t) in entries.indexed) {''','''    final gathered = <String>{};
+    for (final (_, t) in entries.indexed) {
+      final i = '${hexOf(t.messageId)}:${t.status}';''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

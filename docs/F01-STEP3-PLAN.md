@@ -544,8 +544,18 @@ seconds).
   soon as it is saved with the message). Measured cost, not a defect: on
   a loaded desktop with 480 hours each holding a mark, `marked()` took
   13.4 ms and `mark()` 50 ms; a no-row status change at index n probes
-  n+1 marks and writes n+2, so a status toggled many times grows as n
-  squared. Not measured on a phone.
+  n+2 marks (n+1 when n is 0) and writes n+2, so a status toggled many
+  times grows as n squared. Not measured on a phone.
+  A fifteenth review found two older defects, measured, and one traced:
+  a copy of a message read after a crash queued delivered behind this
+  phone's read, and the sender, handing on changes back as well as
+  forward, went read, then delivered (markSeen now notes the read in the
+  row, and a repeat copy queues delivered only if no read is noted or
+  queued); a seen tick whose early save failed stayed in memory, was
+  written to the row at filing, and the retry took it as handed on (a
+  failed save now leaves nothing in memory); and one report naming a
+  message twice as the same status lost the second (entries a cut-short
+  attempt gathered are now known by position, not value).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

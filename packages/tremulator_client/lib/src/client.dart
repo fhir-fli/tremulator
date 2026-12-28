@@ -1081,6 +1081,33 @@ class Client {
     _queueTicks(conversation, [
       for (final id in messageIds) (messageId: id, status: Status.read.code),
     ]);
+    // Noted in each row too, so a copy of the message read again after a
+    // crash does not queue delivered behind this read (fifteenth fresh
+    // review 2026-12-28). Started now, in order with the row's other
+    // writes; a copy waits for them ([_keep]). A store that refuses the
+    // note still lets the read go: the read is what the person did.
+    for (final id in messageIds) {
+      final next = _tickWrites.then((_) async {
+        final row = history.findId(id);
+        if (row == null || !_sameBytes(row.conversation, conversation.id)) {
+          return;
+        }
+        final m = _recordOf(row.record);
+        if (m['seen'] == true) {
+          return;
+        }
+        await history.update(
+          row,
+          Uint8List.fromList(utf8.encode(jsonEncode({...m, 'seen': true}))),
+        );
+      });
+      _tickWrites = next.then(
+        (_) {},
+        onError: (Object e) {
+          report({'event': 'seen-unsaved', 'error': '$e'});
+        },
+      );
+    }
     return flushTicks();
   }
 
@@ -2290,6 +2317,10 @@ class Client {
   /// Statuses recorded in this run and not yet handed on, likewise.
   final Map<String, List<PerMessageStatus>> _ticksToHandOn = {};
 
+  /// For each report in [_ticksToHandOn], the positions of its entries
+  /// already gathered.
+  final Map<String, Set<int>> _ticksGathered = {};
+
   /// Ids of collected blobs handed to [_handle] in this run, by the collect
   /// or a drain, so neither hands one on twice. A blob about to be
   /// processed is also marked taken in [history], for after a restart.
@@ -2448,7 +2479,9 @@ class Client {
         // a report leaves the ones already written for the retry to hand on
         // (seventh fresh review 2026-12-27).
         final changed = _ticksToHandOn[key] ??= [];
-        await _stored(() => _recordTicks(c, who, entries, changed, date));
+        await _stored(
+          () => _recordTicks(c, who, entries, changed, date, key),
+        );
         // In memory only once the mark is written: a failed write leaves
         // the blob for the next collect, which must not take it for a
         // repeat (sixth fresh review 2026-12-27).
@@ -2456,6 +2489,7 @@ class Client {
         _handed.add(key);
         return () {
           _ticksToHandOn.remove(key);
+          _ticksGathered.remove(key);
           _handOnTicks(c, who, changed);
         };
       case textType:
@@ -2522,12 +2556,34 @@ class Client {
         // fresh review 2026-12-27). Queued, and kept with the client's
         // state, before the handed mark, also when the row was there
         // already: a crash after the row and before this queues it on the
-        // next copy (a second tick changes nothing at the sender).
-        await _stored(
-          () => _queueTicks(c, [
-            (messageId: mid, status: Status.delivered.code),
-          ]),
-        );
+        // next copy. Not if this phone has marked it read since: the
+        // sender hands on a change back as well as forward (D9), so a late
+        // delivered undid the read (fifteenth fresh review 2026-12-28,
+        // measured: [1, 2, 1]).
+        // The read's note waits behind earlier row writes; a read still
+        // queued counts too.
+        await _tickWrites;
+        final row = fresh ? null : history.findId(mid);
+        final readQueued =
+            [
+              ...?_pendingTicks[k],
+              ...?_readyReports[k]?.entries,
+            ].any(
+              (t) =>
+                  _sameBytes(t.messageId, mid) &&
+                  t.status != Status.delivered.code,
+            );
+        final seen =
+            !fresh &&
+            (readQueued ||
+                (row != null && _recordOf(row.record)['seen'] == true));
+        if (!seen) {
+          await _stored(
+            () => _queueTicks(c, [
+              (messageId: mid, status: Status.delivered.code),
+            ]),
+          );
+        }
         // Kept a further limit past the message's due time, so a copy sent
         // again after the row was deleted is still known (F01-STEP3-PLAN.md,
         // "Deleting"; fourth fresh review 2026-12-27). In memory only once
@@ -2590,9 +2646,14 @@ class Client {
     List<PerMessageStatus> entries,
     List<PerMessageStatus> changed,
     DateTime date,
+    String key,
   ) async {
     final k = conversationKey(c.id);
-    for (final t in entries) {
+    // Entries already gathered by an attempt a store failure cut short, by
+    // position: by value, a report naming a message as [2, 0, 2] lost the
+    // second 2 (fifteenth fresh review 2026-12-28, traced).
+    final gathered = _ticksGathered[key] ??= {};
+    for (final (i, t) in entries.indexed) {
       final row = history.findId(t.messageId);
       if (row != null && _sameBytes(row.conversation, c.id)) {
         final m = _recordOf(row.record);
@@ -2629,15 +2690,31 @@ class Client {
         continue;
       }
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
-        (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
-        _saveState();
+        final hex = hexOf(t.messageId);
+        final had = _earlyTicks[hex]?[name];
+        (_earlyTicks[hex] ??= {})[name] = t.status;
+        try {
+          _saveState();
+        } on Object {
+          // Not saved, so not in memory either: a filing meanwhile must not
+          // write it to the row, where the retry would take it as handed
+          // on (fifteenth fresh review 2026-12-28, measured: ticks [1],
+          // not [1, 2]).
+          if (had == null) {
+            _earlyTicks[hex]!.remove(name);
+            if (_earlyTicks[hex]!.isEmpty) {
+              _earlyTicks.remove(hex);
+            }
+          } else {
+            _earlyTicks[hex]![name] = had;
+          }
+          rethrow;
+        }
         // Saved with the message now: handed on even if the mark below
         // fails, since a retry may find the message filed with this status
         // already and skip it (fourteenth fresh review 2026-12-28,
         // measured: ticks gave [1], not [1, 2]).
-        if (!changed.any(
-          (x) => _sameBytes(x.messageId, t.messageId) && x.status == t.status,
-        )) {
+        if (gathered.add(i)) {
           changed.add(t);
         }
       }
@@ -2653,9 +2730,7 @@ class Client {
       // collect, which must hand the status on (sixth fresh review
       // 2026-12-27).
       _lastTick[tk] = t.status;
-      if (!changed.any(
-        (x) => _sameBytes(x.messageId, t.messageId) && x.status == t.status,
-      )) {
+      if (gathered.add(i)) {
         changed.add(t);
       }
     }
