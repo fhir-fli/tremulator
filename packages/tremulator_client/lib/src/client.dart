@@ -26,7 +26,18 @@ class Incoming {
     this.contentType,
     this.replaces,
     this.inReplyTo,
+    this.age,
   });
+
+  /// For call setup: how long before it was handed on the server stored
+  /// it, by the server's time (its meta.lastUpdated against the time the
+  /// server's answers give), so the phone's clock plays no part. Null if
+  /// the server gave no stored time; FHIR R4B Meta.lastUpdated comment
+  /// (hl7.fhir.r4b.core StructureDefinition-Meta.json, verbatim): "This
+  /// value is always populated except when the resource is first being
+  /// created", so a stored blob without one is the server's fault. Null
+  /// for chat, whose age decides when it is deleted instead.
+  final Duration? age;
 
   /// The conversation id.
   final Uint8List conversation;
@@ -180,7 +191,6 @@ class Client {
     required this.keyChangeAfterMessages,
     required this.keyChangeAfter,
     required this.limit,
-    required this.callLifetime,
     required int? Function() bootCount,
   }) : clock = ServerClock(
          history: history,
@@ -207,18 +217,6 @@ class Client {
   /// The group's own number comes with groups (F19 on); the lab sets a
   /// shorter one to exercise it.
   final Duration limit;
-
-  /// How long after the server stored it a call setup message is still
-  /// handed on. An older one is reported as `call-expired` and dropped, so
-  /// an offer collected late does not ring for a call the caller has long
-  /// given up on. 90 s: the caller's own setup deadline
-  /// (tremulator_calls Calls.setupDeadline), and Matrix's minimum
-  /// recommended m.call.invite lifetime (client-server API v1.13, Voice
-  /// over IP: "The minimal recommended lifetime is 90 seconds"). Signal
-  /// drops an offer older than 60 s (ringrtc call_manager.rs,
-  /// MAX_MESSAGE_AGE). Age is server time against server time, so the
-  /// phone's clock plays no part.
-  final Duration callLifetime;
 
   /// The server connection.
   final Mailbox mailbox;
@@ -352,7 +350,6 @@ class Client {
     required History history,
     int? Function()? bootCount,
     Duration limit = const Duration(days: 10),
-    Duration callLifetime = const Duration(seconds: 90),
   }) async {
     final client = Client._(
       keys: keys,
@@ -364,7 +361,6 @@ class Client {
       keyChangeAfterMessages: keyChangeAfterMessages,
       keyChangeAfter: keyChangeAfter,
       limit: limit,
-      callLifetime: callLifetime,
       bootCount: bootCount ?? () => null,
     );
     final before = mailbox.onReading;
@@ -2066,21 +2062,26 @@ class Client {
     );
     final r = await c.receive(e.bytes);
     if (r is ReceivedMessage) {
-      if (e.label == Label.call &&
-          date.difference(_storedBy(e, date)) > callLifetime) {
-        report({
-          'event': 'call-expired',
-          'id': e.id,
-          'conversation': conversationKey(id),
-          'from': e.from,
-        });
-      } else if (e.label == Label.call) {
+      if (e.label == Label.call) {
+        // Aged when handed on, not when the server answered: a slow
+        // catch-up between the two counts (Matrix client-server API
+        // v1.13, Call Event Liveness: "the event's age field ... plus the
+        // time since it received the event").
+        final stored = _storedAt(e);
+        // The latest the server's time can be, so an age is never
+        // understated (ServerClock.latest).
+        final now = clock.latest ?? date;
         _incoming.add(
           Incoming(
             conversation: id,
             from: e.from,
             text: utf8.decode(r.bytes),
             label: e.label,
+            age: stored == null
+                ? null
+                : (stored.isAfter(now)
+                      ? Duration.zero
+                      : now.difference(stored)),
           ),
         );
       } else {
@@ -2820,13 +2821,16 @@ class Client {
     report({'event': 'taken-before', 'id': e.id});
   }
 
+  /// When the server stored [e] (its meta.lastUpdated), or null if it did
+  /// not say or said something unreadable.
+  static DateTime? _storedAt(Envelope e) =>
+      e.stored == null ? null : DateTime.tryParse(e.stored!)?.toUtc();
+
   /// When the server stored [e], taken as no later than [date], the
   /// collect answer's Date: a missing or unreadable stored time, or one
   /// past the Date, counts as [date].
   static DateTime _storedBy(Envelope e, DateTime date) {
-    final stored = e.stored == null
-        ? null
-        : DateTime.tryParse(e.stored!)?.toUtc();
+    final stored = _storedAt(e);
     // The Date is cut to whole seconds (RFC 9110 section 5.6.7), so a blob
     // stored in the same second as the answer looks up to a second later
     // than it: only a stored time past the Date's second is a clock fault.

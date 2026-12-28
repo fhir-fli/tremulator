@@ -707,11 +707,28 @@ seconds).
   welcome, nothing rang; it now goes as a chat message does, under the
   lock, caught up, welcome first. A call offer collected late, even past
   the 10-day limit, still rang (the due-time check ran for chat only).
-  Call setup older than 90 s by server time is now dropped and reported
-  as call-expired: 90 s is the caller's own setup deadline
-  (Calls.setupDeadline) and Matrix's minimum recommended invite lifetime
-  (client-server API v1.13); Signal drops offers older than 60 s (ringrtc
-  MAX_MESSAGE_AGE).
+  A first fix dropped every call setup message past 90 s in the client;
+  the twenty-seventh review found four, measured. That fix dropped a late
+  hang-up too, so a phone already ringing kept ringing (a ringing call had
+  no timer). A blob with no stored time counted as fresh. The age was
+  taken at the server's answer, not when handed on. And, older than this
+  step, a crash just after a call blob's taken mark loses it (nothing of
+  a call is kept before the mark). Now the client hands every call setup
+  message on with its age by the server's time (Incoming.age: stored time
+  against ServerClock.latest at hand-on; null with no stored time, which
+  FHIR R4B Meta.lastUpdated says the server always fills). The calls layer
+  applies the lifetime to the offer only, as Matrix (m.call.invite
+  lifetime; "The minimal recommended lifetime is 90 seconds") and Signal
+  (ringrtc: offers older than MAX_MESSAGE_AGE, 60 s, refused; hang-ups
+  never aged) do: an offer at or past Calls.offerLifetime (90 s, the
+  caller's own setupDeadline), or with no age, never rings and goes to
+  Calls.missed; a ringing call ends as missed when its offer reaches that
+  age unanswered (Matrix: "no longer show the call as awaiting an answer";
+  ringrtc's TIME_OUT_PERIOD on an incoming call). The crash loss stays
+  open, now bounded: a lost hang-up stops ringing at the offer's lifetime,
+  and a lost offer ends on the caller's phone at its setup deadline. The
+  lab app had not been given a history store since this step began; it
+  now opens one.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

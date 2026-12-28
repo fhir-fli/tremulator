@@ -422,6 +422,7 @@ Future<void> _run(
   log({'event': 'platform', 'web': kIsWeb});
   final keys = await openLabKeyStore(o.state, o.name);
   final client = await Client.start(
+    history: await openLabHistoryStore(o.state, o.name),
     keys: keys,
     mailbox: Mailbox(base: o.server),
     report: log.call,

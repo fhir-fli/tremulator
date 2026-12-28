@@ -15,6 +15,11 @@ LabSink openLabSink(String out) => _FileSink(LabLog(out));
 Future<KeyStore> openLabKeyStore(String state, String name) =>
     openLabKeys(Directory(state)..createSync(recursive: true), name);
 
+/// History kept in the directory [state], beside the keys
+/// [openLabKeyStore] made there.
+Future<History> openLabHistoryStore(String state, String name) =>
+    openLabHistory(Directory(state), name);
+
 /// Waits until the file [untilFile] exists.
 Future<void> waitForStop(String untilFile, Report report) =>
     waitForFile(untilFile, report);

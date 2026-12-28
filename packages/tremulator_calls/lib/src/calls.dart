@@ -44,6 +44,7 @@ class Calls {
     this.restartDelay = const Duration(seconds: 2),
     this.restartRetry = const Duration(seconds: 30),
     this.setupDeadline = const Duration(seconds: 90),
+    this.offerLifetime = const Duration(seconds: 90),
     this.sendRetry = const Duration(seconds: 2),
     this.opus = const OpusReceive(),
     this.audioExtensions = const AudioExtensions(),
@@ -114,6 +115,22 @@ class Calls {
   /// setup, so time spent ringing on a phone a person must answer counts
   /// against it; the lab's callee answers at once.
   final Duration setupDeadline;
+
+  /// How long an offer is good for, counted from when the server stored
+  /// it. An offer handed on older than this, or with no age, never rings
+  /// and is reported on [missed]; a ringing call stops ringing, and is
+  /// reported on [missed], when its offer reaches this age unanswered.
+  /// Source: Matrix client-server API v1.13, m.call.invite lifetime:
+  /// "Once the invite age exceeds this value, clients should discard it.
+  /// They should also no longer show the call as awaiting an answer in the
+  /// UI", and "The minimal recommended lifetime is 90 seconds". Signal
+  /// ringrtc (call_manager.rs) refuses an offer older than MAX_MESSAGE_AGE,
+  /// 60 s, and ends an unanswered incoming call after TIME_OUT_PERIOD,
+  /// 60 s. 90 s here is Matrix's minimum and the caller's own
+  /// [setupDeadline], after which the caller has given up. Only the offer
+  /// has a lifetime: a hang-up is applied whatever its age (Matrix gives
+  /// none to m.call.hangup; ringrtc checks no age on a received hang-up).
+  final Duration offerLifetime;
 
   /// How long after a failed send of an offer or answer it is sent again,
   /// until it gets through, the call ends, or a newer one replaces it.
@@ -244,9 +261,15 @@ class Calls {
   final Map<String, Call> _calls = {};
   final Set<Future<void>> _ending = {};
   final StreamController<Call> _ringing = StreamController.broadcast();
+  final StreamController<MissedCall> _missed = StreamController.broadcast();
 
   /// Calls arriving, not yet answered.
   Stream<Call> get ringing => _ringing.stream;
+
+  /// Calls this phone did not answer in time: an offer past
+  /// [offerLifetime] when it arrived, or one that rang that long
+  /// unanswered.
+  Stream<MissedCall> get missed => _missed.stream;
 
   /// Calls the other members of [conversation], sending [media] if given.
   /// With no media the call carries only its control channel.
@@ -269,6 +292,7 @@ class Calls {
     // Calls ended by a timer (`lost`) may still be sending their hang-up.
     await Future.wait(_ending.toList());
     await _ringing.close();
+    await _missed.close();
   }
 
   Future<void> _onSignal(Incoming m) async {
@@ -297,6 +321,18 @@ class Calls {
           report({'event': 'restart-ignored', 'call': s.call, 'n': s.number});
           return;
         }
+        final age = m.age;
+        if (age == null || age >= offerLifetime) {
+          report({
+            'event': 'offer-expired',
+            'call': s.call,
+            'age-ms': age?.inMilliseconds,
+          });
+          _missed.add(
+            MissedCall(conversation: m.conversation, from: m.from, id: s.call),
+          );
+          return;
+        }
         final call = Call._(
           this,
           client.keys.conversation(m.conversation),
@@ -305,6 +341,7 @@ class Calls {
           remoteOffer: s.sdp,
         );
         _calls[call.id] = call;
+        call._startRingClock(offerLifetime - age, m.from);
         _ringing.add(call);
       case SignalType.answer:
         if (known == null || !known.outgoing) {
@@ -323,6 +360,25 @@ class Calls {
       (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
   }
+}
+
+/// A call this phone did not answer in time.
+class MissedCall {
+  /// The call [id] in [conversation], from Device [from].
+  const MissedCall({
+    required this.conversation,
+    required this.from,
+    required this.id,
+  });
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// The caller's Device id, if the envelope said.
+  final String? from;
+
+  /// The call id.
+  final String id;
 }
 
 /// One call, outgoing or incoming.
@@ -359,6 +415,7 @@ class Call {
   String? _remoteOffer;
   final Completer<void> _connected = Completer();
   Timer? _setupTimer;
+  Timer? _ringTimer;
   RTCIceConnectionState? _ice;
 
   /// The caller's latest offer number; the callee's latest answered one.
@@ -478,6 +535,7 @@ class Call {
     if (outgoing || offer == null) {
       throw StateError('only a ringing incoming call can be answered');
     }
+    _ringTimer?.cancel();
     _startSetupClock();
     await _open(media);
     if (!await _remote(RTCSessionDescription(offer, 'offer'))) {
@@ -621,6 +679,21 @@ class Call {
   Future<void> _offer() async {
     final offer = await _pc!.createOffer();
     await _sendDescription(offer, SignalType.offer);
+  }
+
+  /// Ends a ringing call as `missed` on this phone if it is not answered
+  /// within [left], what remains of its offer's [Calls.offerLifetime]. The
+  /// caller has given up by then, so nothing is sent.
+  void _startRingClock(Duration left, String? from) {
+    _ringTimer = Timer(left, () {
+      if (_ended.isCompleted) {
+        return;
+      }
+      _calls._missed.add(
+        MissedCall(conversation: conversation.id, from: from, id: id),
+      );
+      unawaited(_end('missed', tell: false));
+    });
   }
 
   /// Ends the call as `failed` on both phones if it has not connected
@@ -1107,6 +1180,7 @@ class Call {
     _grace?.cancel();
     _restartTimer?.cancel();
     _setupTimer?.cancel();
+    _ringTimer?.cancel();
     _lostAt = null;
     if (_back?.isCompleted == false) {
       _back!.complete();

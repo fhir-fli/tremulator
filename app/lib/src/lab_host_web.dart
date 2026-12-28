@@ -7,6 +7,7 @@ import 'package:dart_webrtc/dart_webrtc.dart' show MediaStreamTrackWeb;
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStreamTrack;
 import 'package:http/http.dart' as http;
 import 'package:tremulator_client/tremulator_client.dart';
+import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 
 /// The lab helper served beside the page (lab/gate2/browser/lab_helper.py,
@@ -38,6 +39,11 @@ Future<KeyStore> openLabKeyStore(String state, String name) async {
     identity: await Identity.create(name),
   );
 }
+
+/// History in memory: the browser build is for demonstrations only, and
+/// its keys go with the page too.
+Future<History> openLabHistoryStore(String state, String name) async =>
+    memoryHistory();
 
 /// Waits until the helper says the stop sign exists.
 Future<void> waitForStop(String untilFile, Report report) async {

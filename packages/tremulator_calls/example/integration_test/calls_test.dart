@@ -428,6 +428,77 @@ void main() {
     },
   );
 
+  // Offer lifetime (Calls.offerLifetime; Matrix client-server API v1.13,
+  // m.call.invite lifetime; Signal ringrtc MAX_MESSAGE_AGE and
+  // TIME_OUT_PERIOD). Found by the twenty-seventh review.
+  testWidgets(
+    'an offer the phone reads two minutes after the server stored it does '
+    'not ring, and is reported missed',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      final bobCalls = Calls(bob);
+      final rang = <Call>[];
+      bobCalls.ringing.listen(rang.add);
+      final missed = bobCalls.missed.first;
+      bobLink.dateShift = const Duration(minutes: 2);
+      final call = await aliceCalls.start(conversation);
+      final m = await missed.timeout(const Duration(seconds: 30));
+      expect(m.id, call.id);
+      expect(rang, isEmpty);
+      expect(bobLog.where((e) => e['event'] == 'offer-expired'), hasLength(1));
+      call.connected.ignore();
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
+  testWidgets(
+    'a ringing call nobody answers stops ringing when its offer reaches '
+    'the lifetime, and is reported missed',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      final bobCalls = Calls(bob, offerLifetime: const Duration(seconds: 6));
+      final ringing = bobCalls.ringing.first;
+      final missed = bobCalls.missed.first;
+      final call = await aliceCalls.start(conversation);
+      final bobsCall = await ringing.timeout(const Duration(seconds: 30));
+      final rangAt = DateTime.now();
+      expect(
+        await bobsCall.ended.timeout(const Duration(seconds: 30)),
+        'missed',
+      );
+      // Within the lifetime of the offer, counted from when it was stored.
+      expect(
+        DateTime.now().difference(rangAt),
+        lessThanOrEqualTo(const Duration(seconds: 7)),
+      );
+      expect((await missed.timeout(const Duration(seconds: 1))).id, call.id);
+      call.connected.ignore();
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
+  testWidgets(
+    'a hang-up the phone reads two minutes late still stops the ringing',
+    (_) async {
+      final aliceCalls = Calls(alice);
+      final bobCalls = Calls(bob);
+      final ringing = bobCalls.ringing.first;
+      final call = await aliceCalls.start(conversation);
+      final bobsCall = await ringing.timeout(const Duration(seconds: 30));
+      call.connected.ignore();
+      bobLink.dateShift = const Duration(minutes: 2);
+      await call.hangUp();
+      expect(
+        await bobsCall.ended.timeout(const Duration(seconds: 30)),
+        'remote-hangup',
+      );
+      await aliceCalls.close();
+      await bobCalls.close();
+    },
+  );
+
   testWidgets(
     'a hang-up sent while the link is down is sent again and reaches the '
     'other phone',
@@ -1316,12 +1387,31 @@ class _Link extends http.BaseClient {
   final http.Client _inner = http.Client();
   bool down = false;
 
+  /// Added to every answer's Date: the server's time as this phone reads
+  /// it, moved on, as when a phone collects long after the server stored.
+  Duration dateShift = Duration.zero;
+
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (down) {
       throw http.ClientException('link down', request.url);
     }
-    return _inner.send(request);
+    final r = await _inner.send(request);
+    final date = r.headers['date'];
+    if (dateShift == Duration.zero || date == null) {
+      return r;
+    }
+    return http.StreamedResponse(
+      r.stream,
+      r.statusCode,
+      contentLength: r.contentLength,
+      request: r.request,
+      headers: {
+        ...r.headers,
+        'date': HttpDate.format(HttpDate.parse(date).add(dateShift)),
+      },
+      reasonPhrase: r.reasonPhrase,
+    );
   }
 }
 
