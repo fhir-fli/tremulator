@@ -158,7 +158,7 @@ void main() {
 
     await b.destroy();
     expect(b.epoch, throwsA(isA<KeysError>()));
-    final rejoined = await bob.rejoin(change.snapshot);
+    final rejoined = await bob.rejoin(change.snapshot, id: b.id);
     final b2 = rejoined.conversation;
     expect(b2.id, a.id);
 

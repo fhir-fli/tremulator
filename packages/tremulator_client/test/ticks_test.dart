@@ -410,7 +410,7 @@ void main() {
       }
       // Carol rejoins from Alice's snapshot and offers her commit, as the
       // client's own rejoin does.
-      final rejoined = await carol.keys.rejoin(await c.snapshot());
+      final rejoined = await carol.keys.rejoin(await c.snapshot(), id: c.id);
       final rc = rejoined.conversation;
       expect(
         await carol.mailbox.sendCommit(
@@ -456,7 +456,7 @@ void main() {
         expect(await carol.flushTicks(), isFalse);
       }
       // Back in the conversation: now the link is what fails.
-      await carol.keys.rejoin(await c.snapshot());
+      await carol.keys.rejoin(await c.snapshot(), id: c.id);
       expect(await carol.flushTicks(), isFalse);
       expect(
         carolLog.last,

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openmls/openmls.dart';
@@ -89,6 +90,23 @@ class KeyStore {
       // takes it (RFC 9420 section 10.1, by the lifetime check of section
       // 7.3), so its age is no longer needed.
       ages.forgetPackagesBefore(clock().subtract(keyPackageLifetime));
+      // The list and openmls's database are two files, written one after
+      // the other: a kill between them can leave a conversation listed
+      // that openmls does not hold (a destroy cut short, or a join or
+      // start cut short after the list noted it). Such a one is dropped
+      // from the list (nineteenth fresh review 2026-12-28, measured: it
+      // failed every catch-up for good).
+      for (final id in ages.conversations()) {
+        try {
+          await created.groupEpoch(groupIdBytes: id);
+        } on Object catch (e) {
+          if ('$e'.contains('No group found')) {
+            ages.forget(id);
+          } else {
+            rethrow;
+          }
+        }
+      }
       return KeyStore._(created, identity, ages, clock);
     } on Object {
       // Nothing opened here outlives a failed open.
@@ -135,24 +153,59 @@ class KeyStore {
   /// Starts a conversation with only this phone in it. Add others with
   /// [Conversation.add].
   Future<Conversation> start({Uint8List? id}) => guarded(() async {
-    final r = await _engine.createGroupWithBuilder(
-      config: _config(),
-      signerBytes: identity.secret,
-      credentialIdentity: identity.credentialIdentity,
-      signerPublicKey: identity.publicKey,
-      groupId: id,
-      capabilities: ourCapabilities,
-    );
-    final c = conversation(r.groupId);
-    _ages.noteConversation(c.id);
+    // Listed before openmls writes the group, so a kill between the two
+    // leaves a listed id with no group, which [open] drops, never a group
+    // nothing lists (nineteenth fresh review 2026-12-28). 16 random bytes,
+    // as openmls makes one when given none.
+    final groupId = id ?? _randomId();
+    _ages.noteConversation(groupId);
+    try {
+      await _engine.createGroupWithBuilder(
+        config: _config(),
+        signerBytes: identity.secret,
+        credentialIdentity: identity.credentialIdentity,
+        signerPublicKey: identity.publicKey,
+        groupId: groupId,
+        capabilities: ourCapabilities,
+      );
+    } on Object {
+      _ages.forget(groupId);
+      rethrow;
+    }
+    final c = conversation(groupId);
     await c.keyAge();
     return c;
   });
+
+  static Uint8List _randomId() {
+    final r = Random.secure();
+    return Uint8List.fromList([for (var i = 0; i < 16; i++) r.nextInt(256)]);
+  }
 
   /// Joins the conversation a [welcome] invites this phone into.
   /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
   /// holds.
   Future<Conversation> join(Uint8List welcome) => guarded(() async {
+    // Listed before openmls joins, as in [start]: a kill after the join
+    // and before the list lost the conversation for good, its key package
+    // spent (nineteenth fresh review 2026-12-28, measured). The welcome
+    // read first for the id writes nothing (openmls inspectWelcome).
+    final Uint8List groupId;
+    try {
+      groupId = (await _engine.inspectWelcome(
+        config: _config(),
+        welcomeBytes: welcome,
+      )).groupId;
+    } on Object catch (e) {
+      if (_unmatched(e)) {
+        throw WelcomeUnmatched('$e');
+      }
+      rethrow;
+    }
+    final listed = _ages.conversations().any((x) => _same(x, groupId));
+    if (!listed) {
+      _ages.noteConversation(groupId);
+    }
     final JoinGroupResult r;
     try {
       r = await _engine.joinGroupFromWelcome(
@@ -161,36 +214,67 @@ class KeyStore {
         signerBytes: identity.secret,
       );
     } on Object catch (e) {
-      // openmls's text for WelcomeError::NoMatchingKeyPackage; pinned by
-      // key_store_test.dart ("a welcome used twice").
-      if ('$e'.contains('No matching key package')) {
+      if (!listed) {
+        _ages.forget(groupId);
+      }
+      if (_unmatched(e)) {
         throw WelcomeUnmatched('$e');
       }
       rethrow;
     }
     final c = conversation(r.groupId);
-    _ages.noteConversation(c.id);
     await c.keyAge();
     return c;
   });
+
+  /// openmls's text for WelcomeError::NoMatchingKeyPackage; pinned by
+  /// key_store_test.dart ("a welcome used twice").
+  static bool _unmatched(Object e) => '$e'.contains('No matching key package');
+
+  static bool _same(Uint8List a, Uint8List b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Rejoins a conversation this phone has fallen out of step with, from the
   /// newest [Snapshot] another member published (RFC 9420 section 12.4.3.2,
   /// external commit). Destroy the stale local state first with
   /// [Conversation.destroy].
-  Future<Rejoined> rejoin(Snapshot snapshot) => guarded(() async {
-    final r = await _engine.joinGroupExternalCommit(
-      config: _config(),
-      groupInfoBytes: snapshot.groupInfo,
-      signerBytes: identity.secret,
-      credentialIdentity: identity.credentialIdentity,
-      signerPublicKey: identity.publicKey,
-    );
-    final c = conversation(r.groupId);
-    _ages.noteConversation(c.id);
-    await c.keyAge();
-    return Rejoined(conversation: c, commit: r.commit);
-  });
+  Future<Rejoined> rejoin(Snapshot snapshot, {required Uint8List id}) =>
+      guarded(() async {
+        // Listed before openmls writes, as in [start] (nineteenth fresh review
+        // 2026-12-28). [id] is the conversation's, which the snapshot is of.
+        _ages.noteConversation(id);
+        final ExternalJoinResult r;
+        try {
+          r = await _engine.joinGroupExternalCommit(
+            config: _config(),
+            groupInfoBytes: snapshot.groupInfo,
+            signerBytes: identity.secret,
+            credentialIdentity: identity.credentialIdentity,
+            signerPublicKey: identity.publicKey,
+          );
+        } on Object {
+          _ages.forget(id);
+          rethrow;
+        }
+        if (!_same(r.groupId, id)) {
+          // A snapshot of another conversation: not this one's rejoin.
+          await _engine.deleteGroup(groupIdBytes: r.groupId);
+          _ages.forget(id);
+          throw const KeysError('the snapshot is of another conversation');
+        }
+        final c = conversation(id);
+        await c.keyAge();
+        return Rejoined(conversation: c, commit: r.commit);
+      });
 
   /// Every conversation this phone has started, joined or rejoined and not
   /// destroyed, oldest id first.

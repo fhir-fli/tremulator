@@ -300,6 +300,11 @@ class Client {
     report({'event': 'resumed'});
     _collectOrRetry();
     unawaited(flushTicks());
+    // Wake-ups the refusal stopped come back too (nineteenth fresh review
+    // 2026-12-28, measured: they never did).
+    if (_wantWakeups && _wakeup == null) {
+      _relisten();
+    }
   }
 
   /// True, and retries stopped, when [e] is a sign-in refusal.
@@ -313,6 +318,8 @@ class Client {
       _retry = null;
       _tickRetry?.cancel();
       _tickRetry = null;
+      _relistenTimer?.cancel();
+      _relistenTimer = null;
       report({'event': 'sign-in-refused', 'error': e.message});
     }
     return true;
@@ -1632,7 +1639,26 @@ class Client {
   /// Holds the wake-up connection open and collects on every ping, and
   /// again every [collectRetry] after a collect that failed until one
   /// succeeds.
-  Future<void> listen() async {
+  Future<void> listen() {
+    // One at a time: two at once each found no socket and the first was
+    // never ended, pinging a closed client (nineteenth fresh review
+    // 2026-12-28, measured).
+    _wantWakeups = true;
+    final next = _listening.then((_) => _listenNow());
+    _listening = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  Future<void> _listening = Future.value();
+
+  /// Whether the app asked for wake-ups ([listen]): kept through a dropped
+  /// socket and a sign-in refusal, so they come back.
+  bool _wantWakeups = false;
+
+  Future<void> _listenNow() async {
+    if (_closed) {
+      return;
+    }
     await _register();
     final old = _wakeup;
     _wakeup = null;
@@ -1657,9 +1683,12 @@ class Client {
         }
         // The socket closed under us: reconnect, and collect what came
         // meanwhile (eighteenth fresh review 2026-12-28, measured: wake-ups
-        // stopped with nothing reported).
+        // stopped with nothing reported). Its Subscription is removed, or
+        // each drop left one on the server (nineteenth fresh review,
+        // measured: 3 after two drops).
         report({'event': 'wake-up-closed', 'subscription': w.subscriptionId});
         _wakeup = null;
+        unawaited(mailbox.endWakeups(w));
         _relisten();
       },
     );
@@ -1678,6 +1707,8 @@ class Client {
         _collectOrRetry();
       } on MailboxSignInError catch (e) {
         report({'event': 'relisten-failed', 'error': e.message});
+        // Stopped like every other retry; [resume] listens again.
+        _stopIfRefused(e);
       } on MailboxError catch (e) {
         report({'event': 'relisten-failed', 'error': e.message});
         _relisten();
@@ -1688,7 +1719,7 @@ class Client {
   Timer? _relistenTimer;
 
   void _collectOrRetry() {
-    if (_refused) {
+    if (_refused || _closed) {
       return;
     }
     unawaited(
@@ -2131,6 +2162,7 @@ class Client {
     await stale.destroy();
     final rejoined = await keys.rejoin(
       Snapshot(groupInfo: newest.extra[0]),
+      id: stale.id,
     );
     final c = rejoined.conversation;
     _conversations[conversationKey(c.id)] = c;

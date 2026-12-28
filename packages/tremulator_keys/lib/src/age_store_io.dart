@@ -125,9 +125,18 @@ class _SqliteAgeStore implements AgeStore {
 
   @override
   void forget(Uint8List conversation) => _guard(() {
-    _db
-      ..execute('DELETE FROM own_key WHERE conversation = ?', [conversation])
-      ..execute('DELETE FROM conversation WHERE id = ?', [conversation]);
+    // One transaction: half a forget left the key's age behind
+    // (nineteenth fresh review 2026-12-28, traced).
+    _db.execute('BEGIN');
+    try {
+      _db
+        ..execute('DELETE FROM own_key WHERE conversation = ?', [conversation])
+        ..execute('DELETE FROM conversation WHERE id = ?', [conversation])
+        ..execute('COMMIT');
+    } on Object {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
   });
 
   @override

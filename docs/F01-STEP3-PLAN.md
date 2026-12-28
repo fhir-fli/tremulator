@@ -596,6 +596,24 @@ seconds).
   all, so this matters only on plain HTTP or behind something that ends
   TLS; and closing the client does not remove its Subscription (that needs
   the server, which close does not wait for).
+  A nineteenth review found five, measured. The key store writes two
+  files one after the other (openmls's database, then the list of
+  conversations), and a kill between them broke a conversation for good:
+  after a join, openmls held it but nothing listed it, so it was never
+  loaded, caught up or rekeyed, and its welcome could not be used again;
+  after a destroy, the list held one openmls had deleted, and every
+  catch-up failed on it. Start, join and rejoin now list the
+  conversation before openmls writes it (join reads the id from the
+  welcome first, which writes nothing), and open drops a listed one
+  openmls does not hold; the list's own forget is one transaction. Two
+  listens at once left a socket and its Subscription behind that pinged
+  a closed client (listens now run one at a time, and a closed client
+  does not collect); each dropped socket left its Subscription on the
+  server (now removed); a sign-in refusal during a relisten stopped
+  wake-ups for good, even after resume (it now stops like every other
+  retry, and resume listens again). Not measured: with HTTP working and
+  the websocket blocked, a Subscription is made and removed every retry
+  interval, and fhir_db keeps each deleted one in its history.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

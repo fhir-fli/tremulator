@@ -91,7 +91,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Seventeenth fresh review 2026-12-28.
              "nothrownretry", "noorphandrop", "noopenaddguard",
              # Eighteenth fresh review 2026-12-28.
-             "norelisten"]
+             "norelisten",
+             # Nineteenth fresh review 2026-12-28.
+             "listenatonce", "noresumerelisten", "nodropend"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -482,8 +484,14 @@ if m=='sealbeforequeue': rep('''      textType,
     );''')
 if m=='nowake': rep('''  Future<void> wake() => _purgeIfDue();''','''  Future<void> wake() async {}''')
 if m=='registeronlyincollect':
-    rep('''  Future<void> listen() async {
-    await _register();''','''  Future<void> listen() async {''')
+    rep('''  Future<void> _listenNow() async {
+    if (_closed) {
+      return;
+    }
+    await _register();''','''  Future<void> _listenNow() async {
+    if (_closed) {
+      return;
+    }''')
     rep('''  Future<void> _deliverNow(Outgoing o) async {
     await _register();''','''  Future<void> _deliverNow(Outgoing o) async {''')
 if m=='registerbeforesave':
@@ -534,8 +542,14 @@ if m=='noorphandrop': rep('''          if (epoch == BigInt.zero) {
             // An open() the app died in''')
 if m=='noopenaddguard': rep('''      // failure here left a conversation of one in the key store).
       await conversation.destroy();''','''      // failure here left a conversation of one in the key store).''')
-if m=='norelisten': rep('''        _wakeup = null;
-        _relisten();''','''        _wakeup = null;''')
+if m=='norelisten': rep('''        unawaited(mailbox.endWakeups(w));
+        _relisten();''','''        unawaited(mailbox.endWakeups(w));''')
+if m=='listenatonce': rep('''    final next = _listening.then((_) => _listenNow());''','''    final next = _listenNow();''')
+if m=='noresumerelisten': rep('''    if (_wantWakeups && _wakeup == null) {
+      _relisten();
+    }''','')
+if m=='nodropend': rep('''        unawaited(mailbox.endWakeups(w));
+        _relisten();''','''        _relisten();''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
