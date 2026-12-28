@@ -705,9 +705,13 @@ seconds).
   was encrypted in whatever epoch the caller held, with no catch-up and
   no welcome first, so after the other phone's key change, or a failed
   welcome, nothing rang; it now goes as a chat message does, under the
-  lock, caught up, welcome first. Not decided by any rule: a call offer
-  collected late, even past the 10-day limit, still rings (the due-time
-  check runs for chat only).
+  lock, caught up, welcome first. A call offer collected late, even past
+  the 10-day limit, still rang (the due-time check ran for chat only).
+  Call setup older than 90 s by server time is now dropped and reported
+  as call-expired: 90 s is the caller's own setup deadline
+  (Calls.setupDeadline) and Matrix's minimum recommended invite lifetime
+  (client-server API v1.13); Signal drops offers older than 60 s (ringrtc
+  MAX_MESSAGE_AGE).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

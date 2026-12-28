@@ -180,6 +180,7 @@ class Client {
     required this.keyChangeAfterMessages,
     required this.keyChangeAfter,
     required this.limit,
+    required this.callLifetime,
     required int? Function() bootCount,
   }) : clock = ServerClock(
          history: history,
@@ -206,6 +207,18 @@ class Client {
   /// The group's own number comes with groups (F19 on); the lab sets a
   /// shorter one to exercise it.
   final Duration limit;
+
+  /// How long after the server stored it a call setup message is still
+  /// handed on. An older one is reported as `call-expired` and dropped, so
+  /// an offer collected late does not ring for a call the caller has long
+  /// given up on. 90 s: the caller's own setup deadline
+  /// (tremulator_calls Calls.setupDeadline), and Matrix's minimum
+  /// recommended m.call.invite lifetime (client-server API v1.13, Voice
+  /// over IP: "The minimal recommended lifetime is 90 seconds"). Signal
+  /// drops an offer older than 60 s (ringrtc call_manager.rs,
+  /// MAX_MESSAGE_AGE). Age is server time against server time, so the
+  /// phone's clock plays no part.
+  final Duration callLifetime;
 
   /// The server connection.
   final Mailbox mailbox;
@@ -339,6 +352,7 @@ class Client {
     required History history,
     int? Function()? bootCount,
     Duration limit = const Duration(days: 10),
+    Duration callLifetime = const Duration(seconds: 90),
   }) async {
     final client = Client._(
       keys: keys,
@@ -350,6 +364,7 @@ class Client {
       keyChangeAfterMessages: keyChangeAfterMessages,
       keyChangeAfter: keyChangeAfter,
       limit: limit,
+      callLifetime: callLifetime,
       bootCount: bootCount ?? () => null,
     );
     final before = mailbox.onReading;
@@ -2051,7 +2066,15 @@ class Client {
     );
     final r = await c.receive(e.bytes);
     if (r is ReceivedMessage) {
-      if (e.label == Label.call) {
+      if (e.label == Label.call &&
+          date.difference(_storedBy(e, date)) > callLifetime) {
+        report({
+          'event': 'call-expired',
+          'id': e.id,
+          'conversation': conversationKey(id),
+          'from': e.from,
+        });
+      } else if (e.label == Label.call) {
         _incoming.add(
           Incoming(
             conversation: id,
@@ -2797,6 +2820,20 @@ class Client {
     report({'event': 'taken-before', 'id': e.id});
   }
 
+  /// When the server stored [e], taken as no later than [date], the
+  /// collect answer's Date: a missing or unreadable stored time, or one
+  /// past the Date, counts as [date].
+  static DateTime _storedBy(Envelope e, DateTime date) {
+    final stored = e.stored == null
+        ? null
+        : DateTime.tryParse(e.stored!)?.toUtc();
+    // The Date is cut to whole seconds (RFC 9110 section 5.6.7), so a blob
+    // stored in the same second as the answer looks up to a second later
+    // than it: only a stored time past the Date's second is a clock fault.
+    final latest = date.add(const Duration(seconds: 1));
+    return stored == null || !stored.isBefore(latest) ? date : stored;
+  }
+
   /// A chat blob, inspected (its key not yet used up): MIMI content, its id
   /// worked out from the sender the encryption names (section 3.3). A
   /// message is kept in history; a status report is marked handed. Returns
@@ -2896,15 +2933,7 @@ class Client {
           report({'event': 'bad-content', 'id': e.id, 'error': err.message});
           return null;
         }
-        final stored = e.stored == null
-            ? null
-            : DateTime.tryParse(e.stored!)?.toUtc();
-        // The Date is cut to whole seconds (RFC 9110 section 5.6.7), so a
-        // blob stored in the same second as the answer looks up to a
-        // second later than it: only a stored time past the Date's second
-        // is a clock fault.
-        final latest = date.add(const Duration(seconds: 1));
-        final time = stored == null || !stored.isBefore(latest) ? date : stored;
+        final time = _storedBy(e, date);
         final due = time.add(limit);
         if (!due.isAfter(date)) {
           report({
