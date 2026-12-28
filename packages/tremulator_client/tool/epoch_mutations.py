@@ -59,7 +59,10 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "welcomebeforetaken", "resendfiled", "filethrows",
              "unsentshowsfiled",
              # Fifth fresh review 2026-12-27.
-             "closenowait", "messagebeforewelcome", "nounfiled"]
+             "closenowait", "messagebeforewelcome", "nounfiled",
+             # Sixth fresh review 2026-12-27.
+             "noretryhandon", "lasttickbeforesave", "unfiledhidden",
+             "unmatchedwelcome"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -222,9 +225,9 @@ if m=='nokeeprow': rep('''        final fresh = await _stored(
           ),
         );''','''        const fresh = true;''')
 if m=='notakencheck': rep('    if (await _stored(() => history.marked(MarkKind.taken, blob))) {','    if (false) {')
-if m=='nohandedcheck': rep('''    if (_handed.contains(key) ||
-        await _stored(() => history.marked(MarkKind.handed, handed))) {''','''    if (_handed.contains(key)) {''')
-if m=='nofreshcheck': rep('        if (!fresh) {\n          // Kept before','        if (false) {\n          // Kept before')
+if m=='nohandedcheck': rep('''        (_handed.contains(key) ||
+            await _stored(() => history.marked(MarkKind.handed, handed)))) {''','''        _handed.contains(key)) {''')
+if m=='nofreshcheck': rep('        if (!handOn) {\n          // Kept before','        if (false) {\n          // Kept before')
 if m=='nopastdue': rep('        if (!due.isAfter(date)) {','        if (false) {')
 if m=='noclamp': rep('final time = stored == null || !stored.isBefore(latest) ? date : stored;','final time = stored ?? date;')
 if m=='nohiding': rep('      dueAfter: clock.hiding,\n','')
@@ -343,7 +346,7 @@ if m=='tickbeforekeep':
             (messageId: mid, status: Status.delivered.code),
           ]),
         );
-        _handed.add(key);''','''        _handed.add(key);''')
+        // Kept a further limit''','''        // Kept a further limit''')
     rep('''        final fresh = await _stored(
           () => history.keep(
             conversation: c.id,''','''        await _stored(
@@ -385,6 +388,15 @@ if m=='messagebeforewelcome': rep('''      if (_unwelcomed.containsKey(k)) {
       }''','')
 if m=='nounfiled': rep('''      _unfiled[hex] = time;
       try {''','''      try {''')
+if m=='noretryhandon': rep('''        final handOn = fresh || _keptToHandOn.contains(key);''','''        final handOn = fresh;''')
+if m=='lasttickbeforesave': rep('''      if (_lastTick[tk] == t.status) {
+        continue;
+      }''','''      if (_lastTick[tk] == t.status) {
+        continue;
+      }
+      _lastTick[tk] = t.status;''')
+if m=='unfiledhidden': rep('''    if (waiting.isEmpty) {''','''    if (waiting.isEmpty || true) {''')
+if m=='unmatchedwelcome': rep('''        } on WelcomeUnmatched catch (err) {''','''        } on StateError catch (err) {''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
