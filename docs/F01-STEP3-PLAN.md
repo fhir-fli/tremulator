@@ -764,6 +764,19 @@ seconds).
   refuses the whole page as malformed FHIR (measured). Not reached in
   that review: ticks, catch-up and rejoin beyond a skim, open and the
   welcome, the mls_message parsers.
+  A thirty-first review found one, measured, and it beat the twenty-third
+  and twenty-fourth rules. The snapshot checks read its fields (group,
+  epoch, signer) but not its signature: a member's real snapshot with its
+  epoch changed passed them beside a junk commit, every phone destroyed
+  the conversation, and only then did openmls refuse the snapshot ("The
+  signature on the GroupInfo is not valid"), so anyone who can post a
+  commit could delete a conversation on every phone. The client now asks
+  KeyStore.verifySnapshot before destroying: the field checks, then an
+  external join tried in a throwaway in-memory openmls engine, which
+  verifies the signature and the tree as the real rejoin would (RFC 9420
+  section 12.4.3) and writes nothing of the phone's. The parsers held up
+  to every cut length of a real snapshot and 20,000 random byte changes
+  (only KeysError). Ticks and open were read, not broken by test.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

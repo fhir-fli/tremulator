@@ -2383,7 +2383,7 @@ class Client {
         throw const KeysError('no snapshot beside the commit');
       }
       snapshot = Snapshot(groupInfo: newest.extra[0]);
-      keys.checkSnapshot(
+      await keys.verifySnapshot(
         snapshot,
         id: stale.id,
         trusted: trusted,

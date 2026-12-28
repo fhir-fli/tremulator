@@ -342,6 +342,46 @@ class KeyStore {
     }
   }
 
+  /// [checkSnapshot], then whether openmls itself would rejoin from
+  /// [snapshot]: an external join is tried in a throwaway in-memory engine,
+  /// which verifies the GroupInfo's signature with the signer's leaf key
+  /// and the ratchet tree it carries (RFC 9420 section 12.4.3: "Verify the
+  /// signature on the GroupInfo object"), and writes nothing of this
+  /// phone's. Call it before destroying a stale conversation: checks on
+  /// the snapshot's fields alone pass a member's real snapshot with a field
+  /// changed and its signature broken, and the conversation was then
+  /// destroyed on every phone before openmls refused it (thirty-first
+  /// fresh review 2026-12-28, measured). A snapshot that fails is
+  /// [RejoinRefused].
+  Future<void> verifySnapshot(
+    Snapshot snapshot, {
+    required Uint8List id,
+    required List<Uint8List> trusted,
+    BigInt? epoch,
+  }) async {
+    checkSnapshot(snapshot, id: id, trusted: trusted, epoch: epoch);
+    final rng = Random.secure();
+    final trial = await MlsEngine.create(
+      dbPath: ':memory:',
+      encryptionKey: Uint8List.fromList(
+        List.generate(32, (_) => rng.nextInt(256)),
+      ),
+    );
+    try {
+      await trial.joinGroupExternalCommit(
+        config: _config(),
+        groupInfoBytes: snapshot.groupInfo,
+        signerBytes: identity.secret,
+        credentialIdentity: identity.credentialIdentity,
+        signerPublicKey: identity.publicKey,
+      );
+    } on Object catch (e) {
+      throw RejoinRefused('the snapshot does not verify: $e');
+    } finally {
+      await trial.close();
+    }
+  }
+
   /// Every conversation this phone has started, joined or rejoined and not
   /// destroyed, oldest id first.
   List<Conversation> conversations() => [
