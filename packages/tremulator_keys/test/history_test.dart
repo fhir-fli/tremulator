@@ -199,6 +199,19 @@ void main() {
     await again.close();
   });
 
+  test('findId finds a message in any hour, and nothing once purged', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      await keepText(h, 'early', at(base, 10));
+      await keepText(h, 'late', at(base + 30, 10));
+      expect(utf8.decode(h.findId(bytes('id-late'))!.record), 'late');
+      expect(utf8.decode(h.findId(bytes('id-early'))!.record), 'early');
+      expect(h.findId(bytes('id-none')), isNull);
+      await h.purge(at(base + 1));
+      expect(h.findId(bytes('id-early')), isNull);
+      await h.close();
+    }
+  });
+
   test('messages due at or before dueAfter are left out', () async {
     for (final h in [await p.open(), memoryHistory()]) {
       await keepText(h, 'due', at(base, 10));

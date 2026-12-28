@@ -131,9 +131,13 @@ class Wire extends http.BaseClient {
   /// the server's clock where it needs it (an hour's end, say).
   Duration dateShift = Duration.zero;
 
+  /// Answers to POSTs lose `meta.lastUpdated`, as a server that keeps none
+  /// would send them (it is optional in FHIR).
+  bool stripStored = false;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final r = await _send(request);
+    final r = await _stripped(request, await _send(request));
     final date = r.headers['date'];
     if (dateShift == Duration.zero || date == null) {
       return r;
@@ -147,6 +151,33 @@ class Wire extends http.BaseClient {
         ...r.headers,
         'date': HttpDate.format(HttpDate.parse(date).add(dateShift)),
       },
+      reasonPhrase: r.reasonPhrase,
+    );
+  }
+
+  Future<http.StreamedResponse> _stripped(
+    http.BaseRequest request,
+    http.StreamedResponse r,
+  ) async {
+    if (!stripStored || request.method != 'POST') {
+      return r;
+    }
+    final body = await r.stream.bytesToString();
+    var out = body;
+    if (body.isNotEmpty) {
+      final json = jsonDecode(body);
+      if (json is Map<String, dynamic>) {
+        (json['meta'] as Map<String, dynamic>?)?.remove('lastUpdated');
+        out = jsonEncode(json);
+      }
+    }
+    final bytes = utf8.encode(out);
+    return http.StreamedResponse(
+      Stream.value(bytes),
+      r.statusCode,
+      contentLength: bytes.length,
+      request: r.request,
+      headers: {...r.headers, 'content-length': '${bytes.length}'},
       reasonPhrase: r.reasonPhrase,
     );
   }

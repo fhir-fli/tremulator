@@ -309,7 +309,12 @@ seconds).
 
 - Received: due = the server's stored time plus the limit, with the stored
   time taken as no later than the collect answer's Date (a stored time in
-  the future is a clock fault; that Date is used). A missing stored time
+  the future is a clock fault; that Date is used). "Later" means past the
+  Date's own second: the Date is cut to whole seconds, so a blob stored
+  earlier in the second the answer was sent looks up to a second ahead of
+  it. Revised 2026-12-27: a test that compares the sender's time with the
+  receiver's found the receiver taking the Date in place of the stored
+  time whenever both fell in one second. A missing stored time
   (`meta.lastUpdated` can be null) is treated the same way. A message
   already past due when collected (a phone off
   longer than the limit) is processed, using up its key, and dropped

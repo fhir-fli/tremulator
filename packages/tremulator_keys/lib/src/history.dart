@@ -132,6 +132,10 @@ abstract class History {
   /// The message with [id] kept in the hour [due] falls in, or null.
   Kept? find(Uint8List id, DateTime due);
 
+  /// The message with [id] kept in any hour, the latest hour first, or
+  /// null: for a tick, which names a message by its id alone.
+  Kept? findId(Uint8List id);
+
   /// Replaces the record of a kept message. Does nothing if it has been
   /// purged, even if its hour has been kept in again since.
   Future<void> update(Kept kept, Uint8List record);

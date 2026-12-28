@@ -141,6 +141,13 @@ class Outgoing {
   /// are not.
   late bool _chat;
   bool _counted = false;
+
+  /// Its outbox row, for a chat message, until it is moved into history
+  /// (F01-STEP3-PLAN.md, "What the client gains", the outbox).
+  int? _row;
+
+  /// The time the server stored its first copy, once it has.
+  DateTime? _sentAt;
 }
 
 /// One phone's worth of behaviour, with no screen.
@@ -229,10 +236,10 @@ class Client {
   /// reads (see [_keep]).
   final Set<String> _handed = {};
 
-  /// The status last handed on per conversation, sender and message, so a
-  /// repeat in a later report is not. In memory only, like [_handed]:
-  /// forgotten on restart, and never trimmed (one entry per message
-  /// ticked; growth unmeasured).
+  /// The status last handed on per conversation, sender and message, for
+  /// messages with no row in history (see [_recordTicks]; a sent message's
+  /// row holds its own). In memory: forgotten on restart, and never
+  /// trimmed (one entry per such message ticked; growth unmeasured).
   final Map<String, int> _lastTick = {};
 
   /// Ticks waiting to be sent, by conversation (hex): kept until the
@@ -346,6 +353,8 @@ class Client {
     ];
     await mailbox.publishKeyPackages(packages);
     client.report({'event': 'key-packages-published', 'count': stock});
+    // What a run before this one left unsent.
+    unawaited(client.resendOutbox());
     return client;
   }
 
@@ -490,8 +499,9 @@ class Client {
   }
 
   /// Sends chat [text] to every other member of [conversation] and returns
-  /// its message id. A failure leaves nothing to retry with; use [prepare]
-  /// and [deliver] to resend the same message.
+  /// its message id. The message is in the outbox first ([prepare]): after
+  /// a failure, [deliver] sends it again, and so does [resendOutbox], after
+  /// a restart too.
   Future<Uint8List> send(Conversation conversation, String text) async {
     final o = await prepare(conversation, text);
     await deliver(o);
@@ -499,12 +509,55 @@ class Client {
   }
 
   /// Wraps chat [text] as MIMI content (draft-ietf-mimi-content-10), with
-  /// its id, and encrypts it once.
-  Future<Outgoing> prepare(Conversation conversation, String text) => _prepare(
-    conversation,
-    textType,
-    Uint8List.fromList(utf8.encode(text)),
-  );
+  /// its id, encrypts it once, and puts it in the outbox, stamped with the
+  /// time on the server's clock (or, before the first reading of this
+  /// boot, the time since boot): it stays there, shown as not sent, until
+  /// the server has taken it for every recipient.
+  Future<Outgoing> prepare(Conversation conversation, String text) async {
+    final o = await _prepare(
+      conversation,
+      textType,
+      Uint8List.fromList(utf8.encode(text)),
+    );
+    final s = clock.stamp();
+    o._row = await history.queue(
+      conversation: o.conversation,
+      id: o.messageId,
+      record: _outRecord(o.plain, text),
+      written: s.written,
+      boot: s.boot,
+      uptime: s.uptime,
+      floor: s.floor,
+    );
+    // Its sender's until [deliver] ends: not resent by [resendOutbox]
+    // meanwhile.
+    _delivering.add(o._row!);
+    return o;
+  }
+
+  /// A sent message's record: what history shows for it, and its MIMI
+  /// content, kept so it can be encrypted again after a restart.
+  Uint8List _outRecord(Uint8List plain, String text) {
+    final shown =
+        jsonDecode(
+              utf8.decode(
+                ChatMessage(
+                  conversation: Uint8List(0),
+                  id: Uint8List(0),
+                  time: DateTime.utc(0),
+                  due: DateTime.utc(0),
+                  outgoing: true,
+                  senderName: keys.identity.name,
+                  contentType: textType,
+                  text: text,
+                ).record,
+              ),
+            )
+            as Map<String, Object?>;
+    return Uint8List.fromList(
+      utf8.encode(jsonEncode({...shown, 'plain': hexOf(plain)})),
+    );
+  }
 
   /// Sends [o] to each of its recipients. Safe to call again after a
   /// failure: the server keeps one copy per recipient.
@@ -520,6 +573,22 @@ class Client {
   /// and before the server takes the message still loses it: that window
   /// is open (D9).
   Future<void> deliver(Outgoing o) async {
+    // The outbox row is this send's while it runs: [resendOutbox] leaves
+    // it alone.
+    final row = o._row;
+    if (row != null) {
+      _delivering.add(row);
+    }
+    try {
+      await _deliverNow(o);
+    } finally {
+      if (row != null) {
+        _delivering.remove(row);
+      }
+    }
+  }
+
+  Future<void> _deliverNow(Outgoing o) async {
     final k = conversationKey(o.conversation);
     late Conversation sealedIn;
     // Check and encrypt under the conversation's lock, so this phone's own
@@ -588,14 +657,122 @@ class Client {
 
   Future<void> _sendToAll(Outgoing o) async {
     for (final to in o.recipients) {
-      await mailbox.send(
+      final a = await mailbox.sendAnswer(
         to: to,
         label: Label.message,
         bytes: o.blob,
         uploadKey: o.uploadKey,
       );
+      // Due the limit after the server stored the first copy; with no
+      // stored time in the answer, its Date (F01-STEP3-PLAN.md, "Sent").
+      if (a.stored == null) {
+        report({
+          'event': 'no-stored-time',
+          'message-id': hexOf(o.messageId),
+          'date': '${a.date}',
+        });
+      }
+      await _tookFirst(o, a.stored ?? a.date);
+    }
+    final row = o._row;
+    if (row == null) {
+      return;
+    }
+    // No recipient (alone in the conversation): nothing for the server to
+    // take, so the time is the server's as this phone knows it.
+    await _tookFirst(o, null);
+    await history.finishSend(row);
+    o._row = null;
+    report({'event': 'sent-kept', 'message-id': hexOf(o.messageId)});
+    await _applyEarlyTicks(o);
+  }
+
+  /// Records in the outbox, once, that the server took [o] at [stored].
+  Future<void> _tookFirst(Outgoing o, DateTime? stored) async {
+    final row = o._row;
+    if (row == null || o._sentAt != null) {
+      return;
+    }
+    final time = (stored ?? clock.hiding).toUtc();
+    await history.sentQueued(row, time, time.add(limit));
+    o._sentAt = time;
+  }
+
+  /// Sends again, on their own, outbox messages a failure or a restart
+  /// left: those the server took for some recipients, and the rest only
+  /// on confirmed time and while younger than [limit] (F01-STEP3-PLAN.md,
+  /// the outbox). Older ones stay in the outbox, shown as not sent
+  /// ([unsent]). Runs after sign-in and after each collect; one run at a
+  /// time, and a message being sent meanwhile is left to its sender.
+  Future<void> resendOutbox() =>
+      _resending ??= _resendNow().whenComplete(() => _resending = null);
+  Future<void>? _resending;
+
+  /// Outbox rows a [deliver] of this run is sending now.
+  final Set<int> _delivering = {};
+
+  Future<void> _resendNow() async {
+    for (final q in history.outbox()) {
+      if (_closed || _delivering.contains(q.row)) {
+        continue;
+      }
+      if (q.due == null && !clock.mayResend(q, limit)) {
+        continue;
+      }
+      final String hex;
+      try {
+        hex = _recordOf(q.record)['plain']! as String;
+      } on Object catch (e) {
+        report({'event': 'outbox-unreadable', 'row': q.row, 'error': '$e'});
+        continue;
+      }
+      final o =
+          Outgoing._(
+              conversation: q.conversation,
+              messageId: q.id,
+              plain: bytesOfHex(hex),
+            )
+            .._chat = true
+            .._row = q.row
+            .._sentAt = q.time;
+      try {
+        final k = conversationKey(q.conversation);
+        await _seal(o, _conversations[k] ?? keys.conversation(q.conversation));
+        await deliver(o);
+        report({'event': 'resent', 'message-id': hexOf(q.id)});
+      } on MailboxError catch (e) {
+        // The link: the next collect tries again.
+        report({'event': 'resend-failed', 'error': e.message});
+        return;
+      } on KeysError catch (e) {
+        report({
+          'event': 'resend-failed',
+          'message-id': hexOf(q.id),
+          'error': e.message,
+        });
+      }
     }
   }
+
+  /// Messages of [conversation] in the outbox, not yet taken by the server
+  /// for every recipient, oldest first.
+  List<UnsentMessage> unsent(Uint8List conversation) => [
+    for (final q in history.outbox())
+      if (_sameBytes(q.conversation, conversation))
+        UnsentMessage(
+          row: q.row,
+          conversation: q.conversation,
+          id: q.id,
+          text: _recordOf(q.record)['text']! as String,
+          written: clock.writtenOf(q),
+        ),
+  ];
+
+  static Map<String, Object?> _recordOf(Uint8List record) =>
+      jsonDecode(utf8.decode(record)) as Map<String, Object?>;
+
+  /// Removes an unsent message from the outbox: the person gave up on it.
+  Future<void> discard(UnsentMessage m) => history.dropQueued(m.row);
 
   /// Message sends past their check and not yet taken by the server for
   /// every recipient, by conversation (hex).
@@ -1029,6 +1206,7 @@ class Client {
       // otherwise hold the collect for a request timeout. Callers that need
       // them gone wait on [flushTicks].
       unawaited(flushTicks());
+      unawaited(resendOutbox());
       if (_again) {
         _again = false;
         return handled + await _collectNow();
@@ -1098,6 +1276,11 @@ class Client {
     // offer failed stays held in the key store, and the next start's
     // first catch-up drops it unless the server took it.
     await keyChangesSettled;
+    try {
+      await _resending;
+    } on Object catch (e) {
+      report({'event': 'resend-failed-at-close', 'error': '$e'});
+    }
     // Ticks still waiting are lost with the client (the queue is in
     // memory; D9's open item): counted, so a run can account for them.
     if (ticksWaiting > 0) {
@@ -1770,9 +1953,10 @@ class Client {
           report({'event': 'bad-content', 'id': e.id, 'error': err.message});
           return null;
         }
+        final changed = await _recordTicks(c, name, entries);
         _handed.add(key);
         await history.mark(MarkKind.handed, handed, until);
-        return () => _handOnTicks(c, name!, entries);
+        return () => _handOnTicks(c, name!, changed);
       case textType:
       case markdownType:
         final String text;
@@ -1785,7 +1969,12 @@ class Client {
         final stored = e.stored == null
             ? null
             : DateTime.tryParse(e.stored!)?.toUtc();
-        final time = stored == null || stored.isAfter(date) ? date : stored;
+        // The Date is cut to whole seconds (RFC 9110 section 5.6.7), so a
+        // blob stored in the same second as the answer looks up to a
+        // second later than it: only a stored time past the Date's second
+        // is a clock fault.
+        final latest = date.add(const Duration(seconds: 1));
+        final time = stored == null || !stored.isBefore(latest) ? date : stored;
         final due = time.add(limit);
         if (!due.isAfter(date)) {
           report({
@@ -1851,25 +2040,86 @@ class Client {
     }
   }
 
-  void _handOnTicks(
+  /// Records each status in [entries] that [name] reported on this phone's
+  /// own sent message, in its row, and returns those that changed it. A
+  /// repeat of the status last recorded for this sender and message is not
+  /// handed on: the same tick can come in two different reports (markSeen
+  /// called twice for one message; a rewritten report is dropped earlier,
+  /// by its id). A change is, back as well as forward: status-02 section 3
+  /// has a message go "delivered, then read, then unread", each update in a
+  /// "subsequent notification". The row is the record, so a restart keeps
+  /// it; a message with no row here (not this phone's, purged, or still
+  /// moving out of the outbox) is checked against [_lastTick] in memory,
+  /// and one still moving gets its status once it lands
+  /// ([_applyEarlyTicks]).
+  Future<List<PerMessageStatus>> _recordTicks(
     Conversation c,
     String name,
     List<PerMessageStatus> entries,
-  ) {
+  ) async {
     final k = conversationKey(c.id);
+    final changed = <PerMessageStatus>[];
     for (final t in entries) {
-      // A repeat of the status last handed on for this sender and
-      // message is not handed on: the same tick can come in two
-      // different reports (markSeen called twice for one message; a
-      // rewritten report is dropped earlier, by its id). A change is,
-      // back as well as forward: status-02 section 3 has a message go
-      // "delivered, then read, then unread", each update in a
-      // "subsequent notification".
+      final row = history.findId(t.messageId);
+      if (row != null && _sameBytes(row.conversation, c.id)) {
+        final m = _recordOf(row.record);
+        final ticks = {...?(m['ticks'] as Map<String, Object?>?)};
+        if (m['out'] == true) {
+          if (ticks[name] == t.status) {
+            continue;
+          }
+          ticks[name] = t.status;
+          await history.update(
+            row,
+            Uint8List.fromList(utf8.encode(jsonEncode({...m, 'ticks': ticks}))),
+          );
+          changed.add(t);
+          continue;
+        }
+      }
       final tk = '$k:$name:${hexOf(t.messageId)}';
       if (_lastTick[tk] == t.status) {
         continue;
       }
       _lastTick[tk] = t.status;
+      if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
+        (_earlyTicks[hexOf(t.messageId)] ??= {})[name] = t.status;
+      }
+      changed.add(t);
+    }
+    return changed;
+  }
+
+  /// Statuses for messages with no row when they came, by message id
+  /// (hex): applied if the message lands in history in this run.
+  final Map<String, Map<String, int>> _earlyTicks = {};
+
+  /// Puts the statuses that came while [o] was moving out of the outbox
+  /// into its row.
+  Future<void> _applyEarlyTicks(Outgoing o) async {
+    final early = _earlyTicks.remove(hexOf(o.messageId));
+    final at = o._sentAt;
+    if (early == null || at == null) {
+      return;
+    }
+    final row = history.find(o.messageId, at.add(limit));
+    if (row == null) {
+      return;
+    }
+    final m = _recordOf(row.record);
+    final ticks = {...?(m['ticks'] as Map<String, Object?>?), ...early};
+    await history.update(
+      row,
+      Uint8List.fromList(utf8.encode(jsonEncode({...m, 'ticks': ticks}))),
+    );
+  }
+
+  void _handOnTicks(
+    Conversation c,
+    String name,
+    List<PerMessageStatus> entries,
+  ) {
+    for (final t in entries) {
       _ticks.add(
         Tick(
           conversation: c.id,

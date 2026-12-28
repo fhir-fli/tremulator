@@ -76,6 +76,17 @@ class _MemoryHistory implements History {
       _rows[hourOf(due)]?.where((k) => _same(k.id, id)).firstOrNull;
 
   @override
+  Kept? findId(Uint8List id) {
+    for (final hour in _rows.keys.toList()..sort((a, b) => b - a)) {
+      final k = _rows[hour]!.where((k) => _same(k.id, id)).firstOrNull;
+      if (k != null) {
+        return k;
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<void> update(Kept kept, Uint8List record) async {
     final rows = _rows[kept.hour];
     if (rows == null) {

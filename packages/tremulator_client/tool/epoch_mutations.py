@@ -36,7 +36,11 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # F01 step 3: received messages kept before their key is used
              # up (F01-STEP3-PLAN.md, "A crash loses no message").
              "nokeeprow", "notakencheck", "nohandedcheck", "nofreshcheck",
-             "nopastdue", "noclamp", "nohiding", "handonfirst", "takenafter"]
+             "nopastdue", "noclamp", "nohiding", "handonfirst", "takenafter",
+             # F01 step 3: the outbox and statuses kept in sent rows.
+             "samesecond", "nofinishsend", "nofirsttime", "phonefallback",
+             "noresenddeliver", "noagecheck", "noprepareheld",
+             "nodeliveringskip", "nocollectresend", "norowtick"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -200,12 +204,23 @@ if m=='notakencheck': rep('        if (history.marked(MarkKind.taken, blob)) {',
 if m=='nohandedcheck': rep('    if (_handed.contains(key) || history.marked(MarkKind.handed, handed)) {','    if (_handed.contains(key)) {')
 if m=='nofreshcheck': rep('        if (!fresh) {\n          // Kept before','        if (false) {\n          // Kept before')
 if m=='nopastdue': rep('        if (!due.isAfter(date)) {','        if (false) {')
-if m=='noclamp': rep('final time = stored == null || stored.isAfter(date) ? date : stored;','final time = stored ?? date;')
+if m=='noclamp': rep('final time = stored == null || !stored.isBefore(latest) ? date : stored;','final time = stored ?? date;')
 if m=='nohiding': rep('      dueAfter: clock.hiding,\n','')
 if m=='handonfirst': rep('            handOn = await _keep(c, e, seen, date);','            handOn = await _keep(c, e, seen, date);\n            handOn?.call();\n            handOn = null;')
 if m=='takenafter': rep('''        await history.mark(MarkKind.taken, blob, date.add(limit));
         final r = await c.receive(e.bytes);''','''        final r = await c.receive(e.bytes);
         await history.mark(MarkKind.taken, blob, date.add(limit));''')
+if m=='samesecond': rep('        final latest = date.add(const Duration(seconds: 1));','        final latest = date;')
+if m=='nofinishsend': rep('    await history.finishSend(row);\n','')
+if m=='nofirsttime': rep('      await _tookFirst(o, a.stored ?? a.date);','      await _tookFirst(o, null);')
+if m=='phonefallback': rep('      await _tookFirst(o, a.stored ?? a.date);','      await _tookFirst(o, a.stored ?? mailbox.phoneClock());')
+if m=='noresenddeliver': rep('''        await deliver(o);
+        report({'event': 'resent', 'message-id': hexOf(q.id)});''','''        report({'event': 'resent', 'message-id': hexOf(q.id)});''')
+if m=='noagecheck': rep('      if (q.due == null && !clock.mayResend(q, limit)) {','      if (false) {')
+if m=='noprepareheld': rep('    _delivering.add(o._row!);\n','')
+if m=='nodeliveringskip': rep('      if (_closed || _delivering.contains(q.row)) {','      if (_closed) {')
+if m=='nocollectresend': rep('      unawaited(resendOutbox());\n','')
+if m=='norowtick': rep("        if (m['out'] == true) {","        if (false) {")
 if m=='noreseal': rep('      if (epoch != o.epoch || !_sameBytes(await c.confirmationTag(), o._tag)) {','      if (false) {')
 """
 

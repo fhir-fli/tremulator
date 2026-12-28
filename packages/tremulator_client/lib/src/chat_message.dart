@@ -104,3 +104,32 @@ class ChatMessage {
     ),
   );
 }
+
+/// A chat message in the outbox: not yet taken by the server for every
+/// recipient ([Client.unsent]).
+class UnsentMessage {
+  /// An outbox row.
+  const UnsentMessage({
+    required this.row,
+    required this.conversation,
+    required this.id,
+    required this.text,
+    this.written,
+  });
+
+  /// Its outbox row.
+  final int row;
+
+  /// The conversation id.
+  final Uint8List conversation;
+
+  /// Its MIMI message id.
+  final Uint8List id;
+
+  /// The text.
+  final String text;
+
+  /// When it was written, on the server's clock; null while that cannot
+  /// be known (written before the first reading of a boot).
+  final DateTime? written;
+}

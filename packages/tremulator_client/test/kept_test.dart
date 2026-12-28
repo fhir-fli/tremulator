@@ -31,6 +31,9 @@ class Device {
   Duration _moved = const Duration(minutes: 30);
   int? boots = 3;
 
+  /// How far the phone's own clock is ahead of the true time.
+  Duration phoneAhead = Duration.zero;
+
   Duration uptime() => _w.elapsed + _moved;
 
   /// Time passes while nothing runs.
@@ -62,7 +65,12 @@ class Device {
   }) async => Client.start(
     keys: keys ?? await this.keys(),
     history: history ?? await this.history(),
-    mailbox: Mailbox(base: base, client: wire, uptime: uptime),
+    mailbox: Mailbox(
+      base: base,
+      client: wire,
+      uptime: uptime,
+      phoneClock: () => DateTime.now().toUtc().add(phoneAhead),
+    ),
     report: log.add,
     bootCount: () => boots,
     limit: limit,
@@ -118,6 +126,8 @@ class CrashingHistory implements History {
 
   @override
   Kept? find(Uint8List id, DateTime due) => inner.find(id, due);
+  @override
+  Kept? findId(Uint8List id) => inner.findId(id);
   @override
   Future<void> update(Kept kept, Uint8List record) =>
       inner.update(kept, record);
@@ -516,6 +526,251 @@ void main() {
       expect([for (final m in alice.messages(conv)) m.text], ['here']);
       await alice.close();
     });
+  });
+
+  group('sent messages', () {
+    List<String> shown(Client c, Conversation conv) => [
+      for (final m in c.messages(conv.id))
+        '${m.outgoing ? 'out' : 'in'}:${m.text}',
+    ];
+
+    test('two phones exchange messages, both restart, history reads back '
+        'and the conversation goes on both ways', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      var bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      await alice.send(c, 'a1');
+      await bob.collect();
+      await bob.send(bob.keys.conversation(c.id), 'b1');
+      await alice.collect();
+      await alice.close();
+      await bob.close();
+      alice = await a.start();
+      bob = await b.start();
+      expect(shown(alice, c), ['in:b1', 'out:a1']);
+      expect(shown(bob, c), ['out:b1', 'in:a1']);
+      await alice.send(alice.keys.conversation(c.id), 'a2');
+      await bob.collect();
+      await bob.send(bob.keys.conversation(c.id), 'b2');
+      await alice.collect();
+      expect(shown(alice, c), ['in:b2', 'out:a2', 'in:b1', 'out:a1']);
+      expect(shown(bob, c), ['out:b2', 'in:a2', 'out:b1', 'in:a1']);
+      await alice.close();
+      await bob.close();
+    });
+
+    test(
+      "a sent message is shown and due on the server's stored time, the "
+      "same as the receiver's, with the phone's clock 2 hours ahead",
+      () async {
+        final a = device('alice-phone')..phoneAhead = const Duration(hours: 2);
+        final b = device('bob-phone');
+        final alice = await a.start();
+        final bob = await b.start();
+        final c = await alice.open('bob-phone');
+        await bob.collect();
+        // Sent at the start of a second and read within it: the Date, cut
+        // to whole seconds, is then earlier than the stored time, which is
+        // no clock fault.
+        final now = DateTime.now();
+        await Future<void>.delayed(
+          Duration(
+            microseconds: 1000000 - now.microsecond - now.millisecond * 1000,
+          ),
+        );
+        await alice.send(c, 'when');
+        await bob.collect();
+        final sent = alice.messages(c.id).single;
+        final got = bob.messages(c.id).single;
+        expect(sent.outgoing, isTrue);
+        expect(sent.senderName, 'alice-phone');
+        expect(sent.time, got.time);
+        expect(sent.due, sent.time.add(const Duration(days: 10)));
+        expect(alice.unsent(c.id), isEmpty);
+        await alice.close();
+        await bob.close();
+      },
+    );
+
+    test("with no stored time in the server's answer, a sent message is due "
+        "on the answer's Date, not the phone's clock", () async {
+      final a = device('alice-phone')..phoneAhead = const Duration(hours: 2);
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire
+        ..stripStored = true
+        ..dateShift = const Duration(hours: -3);
+      final at = DateTime.now().toUtc().subtract(const Duration(hours: 3));
+      await alice.send(c, 'dated');
+      final sent = alice.messages(c.id).single;
+      expect(sent.time.difference(at).inSeconds.abs(), lessThan(5));
+      expect(sent.due, sent.time.add(const Duration(days: 10)));
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a message that could not be sent stays in the outbox across a '
+        'restart, shown as not sent, and goes once the link is back', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      await expectLater(alice.send(c, 'later'), throwsA(isA<MailboxError>()));
+      expect([for (final m in alice.unsent(c.id)) m.text], ['later']);
+      expect(alice.messages(c.id), isEmpty);
+      await alice.close();
+      a.wire.failOtherPosts = false;
+      alice = await a.start();
+      await alice.resendOutbox();
+      expect(alice.unsent(c.id), isEmpty);
+      expect(shown(alice, c), ['out:later']);
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['later']);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a failed message goes again after the next collect, with no '
+        'restart', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      await expectLater(alice.send(c, 'retry'), throwsA(isA<MailboxError>()));
+      a.wire.failOtherPosts = false;
+      await alice.collect();
+      // close() waits for the resend the collect started.
+      await alice.close();
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['retry']);
+      await bob.close();
+    });
+
+    test('a message being sent is left to its sender by the resend', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      final o = await alice.prepare(c, 'mine');
+      await alice.resendOutbox();
+      expect(a.log.where((e) => e['event'] == 'resent'), isEmpty);
+      expect(await bob.mailbox.pending(), 0);
+      await alice.deliver(o);
+      expect(await bob.mailbox.pending(), 1);
+      expect(alice.unsent(c.id), isEmpty);
+      await alice.close();
+      await bob.close();
+    });
+
+    test("an unsent message older than the limit on the server's clock is "
+        'not resent, and not destroyed', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start(limit: const Duration(hours: 1));
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      a.wire.failOtherPosts = true;
+      await expectLater(alice.send(c, 'stale'), throwsA(isA<MailboxError>()));
+      await alice.close();
+      // Two hours later, on the phone's time since boot and the server's
+      // clock alike.
+      a
+        ..pass(const Duration(hours: 2))
+        ..wire.failOtherPosts = false
+        ..wire.dateShift = const Duration(hours: 2);
+      alice = await a.start(limit: const Duration(hours: 1));
+      await alice.resendOutbox();
+      expect([for (final m in alice.unsent(c.id)) m.text], ['stale']);
+      await bob.collect();
+      expect(bob.messages(c.id), isEmpty);
+      await alice.close();
+      await bob.close();
+    });
+
+    test('a status is kept in the sent message, and a repeat of it after a '
+        'restart is not handed on again', () async {
+      final a = device('alice-phone');
+      final b = device('bob-phone');
+      var alice = await a.start();
+      final bob = await b.start();
+      final c = await alice.open('bob-phone');
+      await bob.collect();
+      final id = await alice.send(c, 'seen?');
+      await bob.collect();
+      await bob.flushTicks();
+      final bc = bob.keys.conversation(c.id);
+      await bob.markSeen(bc, [id]);
+      await alice.collect();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+      await alice.close();
+      alice = await a.start();
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 2});
+      final ticks = <Tick>[];
+      alice.ticks.listen(ticks.add);
+      // The same status again, in a report of its own.
+      await bob.markSeen(bc, [id]);
+      await alice.collect();
+      expect(ticks, isEmpty);
+      await alice.close();
+      await bob.close();
+    });
+
+    for (final step in ['handed', 'taken']) {
+      test('the app dying at $step while a status comes in keeps the status '
+          'in the sent message', () async {
+        final a = device('alice-phone');
+        final b = device('bob-phone');
+        var alice = await a.start();
+        final bob = await b.start();
+        final c = await alice.open('bob-phone');
+        await bob.collect();
+        final id = await alice.send(c, 'tick');
+        await alice.close();
+        await bob.collect();
+        await bob.flushTicks();
+        final keys = await a.keys();
+        final inner = await a.history();
+        final dying = await a.start(
+          keys: keys,
+          history: CrashingHistory(inner, step),
+        );
+        await expectLater(dying.collect(), throwsA(isA<Crash>()));
+        try {
+          await dying.close();
+        } on Crash {
+          await keys.close();
+          await inner.close();
+        }
+        alice = await a.start();
+        await alice.collect();
+        final m = alice.messages(c.id).single;
+        expect(m.id, id);
+        expect(m.ticks, {'bob-phone': 1});
+        expect(a.log.where((e) => e['event'] == 'undecryptable'), isEmpty);
+        expect(await alice.mailbox.pending(), 0);
+        await alice.close();
+        await bob.close();
+      });
+    }
   });
 
   test('a memory history works for clients that never restart', () async {

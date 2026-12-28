@@ -461,6 +461,22 @@ class _History implements History {
   }
 
   @override
+  Kept? findId(Uint8List id) {
+    _checkOpen();
+    return _guard(() {
+      for (final hour in hours.reversed) {
+        final r = _hour(
+          hour,
+        ).select('SELECT * FROM message WHERE id = ?', [id]).firstOrNull;
+        if (r != null) {
+          return _kept(hour, r);
+        }
+      }
+      return null;
+    });
+  }
+
+  @override
   Future<void> update(Kept kept, Uint8List record) => _serial(() async {
     _checkOpen();
     if (!_keys.containsKey(kept.hour)) {
