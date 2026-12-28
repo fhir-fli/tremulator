@@ -477,6 +477,12 @@ class Client {
     final conversation = await keys.start();
     final change = await conversation.add([kp]);
     final k = conversationKey(conversation.id);
+    // Kept with the held change, in the same save: an app that dies
+    // between the two would offer the add again after a restart with no
+    // welcome to follow, and the peer could never join (fourth fresh
+    // review 2026-12-27). Not sent until the server takes the commit
+    // ([_sendWelcome]).
+    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
     final bool accepted;
     try {
       accepted = await _offer(
@@ -493,6 +499,7 @@ class Client {
     } on Object {
       // Nothing was sent to the peer, so nothing is left to finish.
       _unoffered.remove(k);
+      _unwelcomed.remove(k);
       try {
         _saveState();
       } on MailboxError {
@@ -505,9 +512,7 @@ class Client {
     _conversations[k] = conversation;
     // Kept until it goes: a welcome lost on the link goes again at the
     // conversation's next catch-up, after a restart too (client state).
-    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
     try {
-      _saveState();
       await _sendWelcome(k);
     } on MailboxError catch (e) {
       report({
@@ -558,7 +563,7 @@ class Client {
     );
     // Its sender's until [deliver] ends: not resent by [resendOutbox]
     // meanwhile.
-    _prepared.add(o._row!);
+    _prepared.add(hexOf(o.messageId));
     return o;
   }
 
@@ -604,20 +609,21 @@ class Client {
     if (row == null) {
       return _deliverNow(o);
     }
-    // One send of an outbox row at a time: a second waits for the first,
-    // then goes only if the row is still unsent.
+    // One send of an outbox message at a time: a second waits for the
+    // first, then goes only if it is still unsent.
+    final id = hexOf(o.messageId);
     for (
-      var running = _delivering[row];
+      var running = _delivering[id];
       running != null;
-      running = _delivering[row]
+      running = _delivering[id]
     ) {
       await running.then((_) {}, onError: (_) {});
     }
     if (!history.outbox().any(
-      (q) => q.row == row && _sameBytes(q.id, o.messageId),
+      (q) => q.row == row && _sameBytes(q.id, o.messageId) && q.due == null,
     )) {
       o._row = null;
-      _prepared.remove(row);
+      _prepared.remove(id);
       return;
     }
     return _deliverRow(row, o);
@@ -625,15 +631,20 @@ class Client {
 
   /// Sends outbox row [row] as [o], holding it from [resendOutbox] and
   /// [discard] while it runs.
+  ///
+  /// Held by message id, not row: a row number freed by this send can be
+  /// taken by a message prepared before this send's end (fourth fresh
+  /// review 2026-12-27).
   Future<void> _deliverRow(int row, Outgoing o) async {
+    final id = hexOf(o.messageId);
     final done = Completer<void>();
-    _delivering[row] = done.future;
+    _delivering[id] = done.future;
     try {
       await _deliverNow(o);
     } finally {
       // Its own future, completed just below: removed, not awaited.
-      _delivering.remove(row)?.ignore();
-      _prepared.remove(row);
+      _delivering.remove(id)?.ignore();
+      _prepared.remove(id);
       done.complete();
     }
   }
@@ -740,11 +751,29 @@ class Client {
       report({'event': 'sent-undated', 'message-id': hexOf(o.messageId)});
       return;
     }
-    await history.sentQueued(row, time, time.add(limit));
-    await history.finishSend(row);
     o._row = null;
-    report({'event': 'sent-kept', 'message-id': hexOf(o.messageId)});
-    await _applyEarlyTicks(o, time);
+    await _fileSent(row, o.messageId, time);
+  }
+
+  /// Moves a message every recipient has from the outbox to history, with
+  /// the statuses that came meanwhile. Never throws: the server has the
+  /// message, so the send must not say it failed and be sent again (fourth
+  /// fresh review 2026-12-27). If the store fails, the row is left; once
+  /// its due time is written ([History.sentQueued]) a resend or the next
+  /// start files it without sending.
+  Future<void> _fileSent(int row, Uint8List id, DateTime time) async {
+    try {
+      await _stored(() => history.sentQueued(row, time, time.add(limit)));
+      await _stored(() => history.finishSend(row));
+      report({'event': 'sent-kept', 'message-id': hexOf(id)});
+      await _applyEarlyTicks(id, time);
+    } on MailboxError catch (e) {
+      report({
+        'event': 'sent-unfiled',
+        'message-id': hexOf(id),
+        'error': e.message,
+      });
+    }
   }
 
   /// Notes the time the server stored [o]'s first copy: in memory, and in
@@ -756,7 +785,13 @@ class Client {
     }
     o._sentAt = stored.toUtc();
     _firstTimes[hexOf(o.messageId)] = o._sentAt!;
-    _saveState();
+    try {
+      _saveState();
+    } on MailboxError catch (e) {
+      // The copy went: the send must not fail over this. The time is
+      // kept in memory; a restart before the next save loses it.
+      report({'event': 'state-save-failed', 'error': e.message});
+    }
   }
 
   /// The first copy's stored time of outbox messages some recipients have,
@@ -764,27 +799,28 @@ class Client {
   final Map<String, DateTime> _firstTimes = {};
 
   /// Sends again, on their own, outbox messages a failure or a restart
-  /// left: those the server took for some recipients, and the rest only
-  /// on confirmed time and while younger than [limit] (F01-STEP3-PLAN.md,
-  /// the outbox). Older ones stay in the outbox, shown as not sent
-  /// ([unsent]). Runs after sign-in and after each collect; one run at a
-  /// time, and a message being sent meanwhile is left to its sender.
+  /// left, on confirmed time and while younger than [limit]
+  /// (F01-STEP3-PLAN.md, the outbox). Older ones stay in the outbox, shown
+  /// as not sent ([unsent]). A message every recipient has already (its
+  /// filing failed) is filed, not sent. Runs after sign-in and after each
+  /// collect; one run at a time, and a message being sent meanwhile is
+  /// left to its sender.
   Future<void> resendOutbox() =>
       _resending ??= _resendNow().whenComplete(() => _resending = null);
   Future<void>? _resending;
 
-  /// Outbox rows being sent or discarded now, each until that ends.
-  final Map<int, Future<void>> _delivering = {};
+  /// Outbox messages being sent or discarded now, by message id (hex),
+  /// each until that ends.
+  final Map<String, Future<void>> _delivering = {};
 
-  /// Outbox rows [prepare] made in this run whose [deliver] has not ended:
-  /// their sender's to send.
-  final Set<int> _prepared = {};
+  /// Outbox messages [prepare] made in this run whose [deliver] has not
+  /// ended, by message id (hex): their sender's to send.
+  final Set<String> _prepared = {};
 
   Future<void> _resendNow() async {
     for (final q in history.outbox()) {
-      if (_closed ||
-          _delivering.containsKey(q.row) ||
-          _prepared.contains(q.row)) {
+      final id = hexOf(q.id);
+      if (_closed || _delivering.containsKey(id) || _prepared.contains(id)) {
         continue;
       }
       // Discarded meanwhile, or sent by another path.
@@ -793,7 +829,13 @@ class Client {
       )) {
         continue;
       }
-      if (q.due == null && !clock.mayResend(q, limit)) {
+      // Every recipient has it already (its due time is written only
+      // then): filed, not sent again (fourth fresh review 2026-12-27).
+      if (q.due != null) {
+        await _fileSent(q.row, q.id, q.time!);
+        continue;
+      }
+      if (!clock.mayResend(q, limit)) {
         continue;
       }
       final String hex;
@@ -811,7 +853,7 @@ class Client {
             )
             .._chat = true
             .._row = q.row
-            .._sentAt = q.time ?? _firstTimes[hexOf(q.id)]
+            .._sentAt = _firstTimes[hexOf(q.id)]
             .._needsSeal = true;
       try {
         await _deliverRow(q.row, o);
@@ -834,7 +876,7 @@ class Client {
   /// for every recipient, oldest first.
   List<UnsentMessage> unsent(Uint8List conversation) => [
     for (final q in history.outbox())
-      if (_sameBytes(q.conversation, conversation))
+      if (_sameBytes(q.conversation, conversation) && q.due == null)
         UnsentMessage(
           row: q.row,
           conversation: q.conversation,
@@ -852,11 +894,15 @@ class Client {
   /// until it is gone, so no send starts meanwhile (second fresh review
   /// 2026-12-27: a resend reached it while the removal waited its turn).
   Future<bool> discard(UnsentMessage m) async {
-    if (_delivering.containsKey(m.row) || _prepared.contains(m.row)) {
+    final id = hexOf(m.id);
+    if (_delivering.containsKey(id) ||
+        _prepared.contains(id) ||
+        // Sent to everyone already, waiting to be filed.
+        history.outbox().any((q) => q.row == m.row && q.due != null)) {
       return false;
     }
     final done = Completer<void>();
-    _delivering[m.row] = done.future;
+    _delivering[id] = done.future;
     try {
       await history.dropQueued(m.row, m.id);
       final hex = hexOf(m.id);
@@ -872,7 +918,7 @@ class Client {
         }
       }
     } finally {
-      _delivering.remove(m.row)?.ignore();
+      _delivering.remove(id)?.ignore();
       done.complete();
     }
     return true;
@@ -1542,9 +1588,10 @@ class Client {
 
   /// Changes this phone made, held, whose offer has had no answer from the
   /// server, per conversation (hex), kept to offer again; [epoch] is the one
-  /// the commit leads to. In memory only: after a restart the held change
-  /// is still in the key store but its bytes are not, and the first
-  /// catch-up drops it unless the server took it (see [_catchUpNow]).
+  /// the commit leads to. Kept with the client's state, so a restart offers
+  /// it again; a change held in the key store whose bytes were not kept is
+  /// dropped by the first catch-up unless the server took it (see
+  /// [_catchUpNow]).
   final Map<String, ({Change change, BigInt epoch})> _unoffered = {};
 
   /// Conversations (hex) given a full catch-up, with its self-check, since
@@ -1552,6 +1599,24 @@ class Client {
   final Set<String> _checked = {};
 
   Future<int> _catchUpNow(Conversation c, {BigInt? upTo}) async {
+    final k = conversationKey(c.id);
+    final applied = await _catchUpWalk(c, upTo: upTo);
+    // A welcome whose commit this walk applied (held before a restart).
+    if (_unwelcomed.containsKey(k)) {
+      try {
+        await _sendWelcome(k);
+      } on MailboxError catch (e) {
+        report({
+          'event': 'welcome-failed',
+          'conversation': k,
+          'error': e.message,
+        });
+      }
+    }
+    return applied;
+  }
+
+  Future<int> _catchUpWalk(Conversation c, {BigInt? upTo}) async {
     final k = conversationKey(c.id);
     if (_unwelcomed.containsKey(k)) {
       await _sendWelcome(k);
@@ -1985,8 +2050,18 @@ class Client {
   /// Welcomes not yet taken by the server, per conversation (hex).
   final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
 
+  /// Sends the welcome waiting for conversation [k], once the server has
+  /// taken the commit that adds its peer and this phone has applied it
+  /// (RFC 9420 section 14, see [open]); before that, does nothing.
   Future<void> _sendWelcome(String k) async {
-    final w = _unwelcomed[k]!;
+    final w = _unwelcomed[k];
+    if (w == null || _unoffered.containsKey(k)) {
+      return;
+    }
+    final c = _conversations[k] ?? keys.conversation(bytesOfHex(k));
+    if (await c.epoch() == BigInt.zero) {
+      return;
+    }
     await mailbox.send(
       to: w.peer,
       label: Label.welcome,
@@ -2158,14 +2233,6 @@ class Client {
           replaces: content.replaces,
           inReplyTo: content.inReplyTo,
         );
-        // The delivered tick first, kept with the client's state: a crash
-        // at any later step still sends it (a second copy of it changes
-        // nothing at the sender, whose row already holds the status).
-        await _stored(
-          () => _queueTicks(c, [
-            (messageId: mid, status: Status.delivered.code),
-          ]),
-        );
         final fresh = await _stored(
           () => history.keep(
             conversation: c.id,
@@ -2175,8 +2242,24 @@ class Client {
             record: kept.record,
           ),
         );
+        // The delivered tick once the message is kept, never before: a
+        // store that refused the row must not report it delivered (fourth
+        // fresh review 2026-12-27). Queued, and kept with the client's
+        // state, before the handed mark, also when the row was there
+        // already: a crash after the row and before this queues it on the
+        // next copy (a second tick changes nothing at the sender).
+        await _stored(
+          () => _queueTicks(c, [
+            (messageId: mid, status: Status.delivered.code),
+          ]),
+        );
         _handed.add(key);
-        await _stored(() => history.mark(MarkKind.handed, handed, until));
+        // Kept a further limit past the message's due time, so a copy sent
+        // again after the row was deleted is still known (F01-STEP3-PLAN.md,
+        // "Deleting"; fourth fresh review 2026-12-27).
+        await _stored(
+          () => history.mark(MarkKind.handed, handed, due.add(limit)),
+        );
         if (!fresh) {
           // Kept before a crash that came ahead of its handed mark.
           report({
@@ -2264,8 +2347,8 @@ class Client {
 
   /// Puts the statuses that came while [o] was in the outbox into its row,
   /// due [sent] plus the limit.
-  Future<void> _applyEarlyTicks(Outgoing o, DateTime sent) async {
-    final hex = hexOf(o.messageId);
+  Future<void> _applyEarlyTicks(Uint8List id, DateTime sent) async {
+    final hex = hexOf(id);
     if (_firstTimes.remove(hex) != null) {
       _saveState();
     }
@@ -2273,7 +2356,7 @@ class Client {
     if (early == null) {
       return;
     }
-    await _writeEarly(history.find(o.messageId, sent.add(limit)), early);
+    await _writeEarly(history.find(id, sent.add(limit)), early);
     // Forgotten only once the row holds them: a crash before this point
     // keeps them, and the next start writes them (second fresh review
     // 2026-12-27).

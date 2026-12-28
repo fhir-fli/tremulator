@@ -376,8 +376,12 @@ seconds).
   ticks are kept with the outbox work (the rows a tick names are the
   phone's own sent messages, which reach history through the outbox).
   Marks hold the plain server blob id (taken) or conversation and message
-  id (handed), kept the limit after collection, in the hour that falls in
-  (plain ids, as "Where messages go" says). The blob itself is not kept on the phone: until the acknowledge, the
+  id (handed). A handed mark for a message is kept a further limit past
+  the message's due time, as "Deleting" says; a taken mark, and a handed
+  mark for a tick report, the limit after collection; each in the hour
+  that falls in (plain ids, as "Where messages go" says). Corrected
+  2026-12-27: this sentence said the limit after collection for both,
+  against "Deleting", and the code followed it (fourth fresh review). The blob itself is not kept on the phone: until the acknowledge, the
   server still has it. If that processing is refused (the app died after
   processing, or the epoch has moved), the row stays, the copy is
   acknowledged, and it is not reported as undecryptable. openmls processes
@@ -406,7 +410,18 @@ seconds).
   writes to one row that overlapped lost one (now one at a time, each
   reading the row as the last left it); and a row that could not take
   an early status stopped every start (now reported and tried at the
-  next start).
+  next start). A fourth review found five more, each seen failing first:
+  the delivered tick went for a message the store refused to keep (now
+  queued after the row); a copy sent again after the row was deleted
+  showed twice, measured in a test, because the repeat mark lasted only
+  the limit after collection (now a limit past the message's due time,
+  as "Deleting" says); an app dying while opening a conversation left
+  one the peer could never join, measured in a test (the welcome is now
+  saved with the held change, and sent only once the commit is applied);
+  a message every recipient had was sent again at the next start when
+  filing it failed, even past the limit; and that same failure made the
+  send report failure, measured, so the message showed unsent and could
+  be discarded (now the send succeeds and the message is filed later).
 
 ## Proof
 

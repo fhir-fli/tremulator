@@ -53,7 +53,11 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nofirstkept",
              # Third fresh review 2026-12-27.
              "earlyoverwrites", "nomergechain", "loadedearlythrows",
-             "discardsavethrows"]
+             "discardsavethrows",
+             # Fourth fresh review 2026-12-27.
+             "tickbeforekeep", "handeduntilcollect", "welcomeafteroffer",
+             "welcomebeforetaken", "resendfiled", "filethrows",
+             "unsentshowsfiled"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -122,7 +126,6 @@ if m=='openwelcomefirst':
     final change = await conversation.add([kp]);
     await mailbox.send(to: peer, label: Label.welcome, bytes: change.welcome!);''')
     rep('''    try {
-      _saveState();
       await _sendWelcome(k);
     } on MailboxError''','''    try {
       _unwelcomed.remove(k);
@@ -232,16 +235,14 @@ if m=='takenafter': rep('''    await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
     );''')
 if m=='samesecond': rep('        final latest = date.add(const Duration(seconds: 1));','        final latest = date;')
-if m=='nofinishsend': rep('    await history.finishSend(row);\n','')
+if m=='nofinishsend': rep('      await _stored(() => history.finishSend(row));\n','')
 if m=='nofirsttime': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, null);')
 if m=='phonefallback': rep('      _tookFirst(o, a.stored ?? a.date);','      _tookFirst(o, a.stored ?? mailbox.phoneClock());')
 if m=='noresenddeliver': rep('''        await _deliverRow(q.row, o);
         report({'event': 'resent', 'message-id': hexOf(q.id)});''','''        report({'event': 'resent', 'message-id': hexOf(q.id)});''')
-if m=='noagecheck': rep('      if (q.due == null && !clock.mayResend(q, limit)) {','      if (false) {')
-if m=='noprepareheld': rep('    _prepared.add(o._row!);\n','')
-if m=='nodeliveringskip': rep('''      if (_closed ||
-          _delivering.containsKey(q.row) ||
-          _prepared.contains(q.row)) {''','''      if (_closed) {''')
+if m=='noagecheck': rep('      if (!clock.mayResend(q, limit)) {','      if (false) {')
+if m=='noprepareheld': rep('    _prepared.add(hexOf(o.messageId));\n','')
+if m=='nodeliveringskip': rep('''      if (_closed || _delivering.containsKey(id) || _prepared.contains(id)) {''','''      if (_closed) {''')
 if m=='nocollectresend': rep('      unawaited(resendOutbox());\n','')
 if m=='norowtick': rep("        if (m['out'] == true) {","        if (false) {")
 if m=='nostoreerror': rep('''    } on KeysError catch (e) {
@@ -284,10 +285,8 @@ if m=='nosaveunoffered': rep('''        for (final MapEntry(:key, :value) in _un
           key: {''','''        for (final MapEntry(:key, :value) in _unoffered.entries)
           if (false) key: {''')
 if m=='nosaveearly': rep("      'early': _earlyTicks,\n","")
-if m=='nodiscardcheck': rep('''    if (_delivering.containsKey(m.row) || _prepared.contains(m.row)) {
-      return false;
-    }
-''','')
+if m=='nodiscardcheck': rep('''    if (_delivering.containsKey(id) ||
+        _prepared.contains(id) ||''','''    if (false ||''')
 if m=='nodeliverwait': rep('''      await running.then((_) {}, onError: (_) {});''','''      break;''')
 if m=='noresendrecheck': rep('''      // Discarded meanwhile, or sent by another path.
       if (!history.outbox().any(''','''      // Discarded meanwhile, or sent by another path.
@@ -304,7 +303,7 @@ if m=='earlyforgotfirst':
     if (early == null) {''')
 if m=='noloadedearly': rep('    await client._writeLoadedEarly();\n','')
 if m=='nodiscardhold': rep('''    final done = Completer<void>();
-    _delivering[m.row] = done.future;
+    _delivering[id] = done.future;
     try {
       await history.dropQueued''','''    final done = Completer<void>();
     try {
@@ -327,7 +326,7 @@ if m=='nostatewrap': rep('''    } on KeysError catch (e) {
   }
 
   /// Reads what''')
-if m=='nofirstkept': rep('''            .._sentAt = q.time ?? _firstTimes[hexOf(q.id)]''','''            .._sentAt = q.time''')
+if m=='nofirstkept': rep('''            .._sentAt = _firstTimes[hexOf(q.id)]''','''            .._sentAt = null''')
 if m=='earlyoverwrites': rep('(now) => {...early, ...now}','(now) => {...now, ...early}')
 if m=='nomergechain': rep('    final next = _tickWrites.then((_) async {','    final next = Future.value().then((_) async {')
 if m=='loadedearlythrows': rep('''      } on MailboxError catch (e) {
@@ -336,6 +335,43 @@ if m=='loadedearlythrows': rep('''      } on MailboxError catch (e) {
 if m=='discardsavethrows': rep('''        } on MailboxError catch (e) {
           // The message is gone;''','''        } on StateError catch (e) {
           // The message is gone;''')
+if m=='tickbeforekeep':
+    rep('''        await _stored(
+          () => _queueTicks(c, [
+            (messageId: mid, status: Status.delivered.code),
+          ]),
+        );
+        _handed.add(key);''','''        _handed.add(key);''')
+    rep('''        final fresh = await _stored(
+          () => history.keep(
+            conversation: c.id,''','''        await _stored(
+          () => _queueTicks(c, [
+            (messageId: mid, status: Status.delivered.code),
+          ]),
+        );
+        final fresh = await _stored(
+          () => history.keep(
+            conversation: c.id,''')
+if m=='handeduntilcollect': rep('history.mark(MarkKind.handed, handed, due.add(limit))','history.mark(MarkKind.handed, handed, until)')
+if m=='welcomeafteroffer':
+    rep('''    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+    final bool accepted;''','''    final bool accepted;''')
+    rep('''    _conversations[k] = conversation;
+    // Kept until it goes:''','''    _conversations[k] = conversation;
+    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+    _saveState();
+    // Kept until it goes:''')
+if m=='welcomebeforetaken': rep('''    if (w == null || _unoffered.containsKey(k)) {''','''    if (w == null) {''')
+if m=='resendfiled': rep('''      if (q.due != null) {
+        await _fileSent(q.row, q.id, q.time!);
+        continue;
+      }''','''      if (q.due != null) {}''')
+if m=='filethrows': rep('''    } on MailboxError catch (e) {
+      report({
+        'event': 'sent-unfiled',''','''    } on StateError catch (e) {
+      report({
+        'event': 'sent-unfiled',''')
+if m=='unsentshowsfiled': rep('''      if (_sameBytes(q.conversation, conversation) && q.due == null)''','''      if (_sameBytes(q.conversation, conversation))''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
