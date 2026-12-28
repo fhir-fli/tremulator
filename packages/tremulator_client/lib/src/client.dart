@@ -593,15 +593,13 @@ class Client {
         await _catchUp(held);
       }
       if (_conversations[key] != null && !_unoffered.containsKey(key)) {
-        _opening.remove(key);
-        _saveState();
+        _forgetOpening(key, value);
         report({'event': 'opened', 'conversation': key, 'peer': peer});
-        return held!;
+        return _conversations[key]!;
       }
       if (_conversations[key] == null) {
         // Dropped by its catch-up: the server never took the add.
-        _opening.remove(key);
-        _saveState();
+        _forgetOpening(key, value);
       } else {
         // Still unsent: the link is down; another conversation would be
         // no likelier to reach the server.
@@ -2217,6 +2215,7 @@ class Client {
           // can be made. Nobody has it: commits reach the others only
           // through the server.
           await c.discard();
+          _offeredCommits.remove(k);
           if (epoch == BigInt.zero) {
             // An open() the app died in before the server took its add: a
             // conversation of one, which left in place is caught up and
@@ -2385,6 +2384,7 @@ class Client {
   }) async {
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
+    _offeredCommits[k] = change.commit;
     _saveState();
     // Registered after the save: a registration that fails leaves the
     // change kept for the next catch-up, and nothing waits between open's
@@ -2406,6 +2406,7 @@ class Client {
       try {
         await _drain(c);
         await c.confirm();
+        _offeredCommits.remove(k);
       } on MailboxError catch (e) {
         // Taken, but what waits in this epoch could not be read first, so
         // the change stays held: the next catch-up finds it on the server,
@@ -2657,6 +2658,24 @@ class Client {
   /// Welcomes not yet taken by the server, per conversation (hex).
   final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
 
+  /// The commit this phone last offered in each conversation, until it is
+  /// applied or dropped: [_applyOwn] merges a held change only for the
+  /// server's copy of it.
+  final Map<String, Uint8List> _offeredCommits = {};
+
+  /// Removes [key] from [_opening], put back if the save fails: removed
+  /// first, a failed save lost it, and the next open made a second
+  /// conversation (twenty-fifth fresh review 2026-12-28, measured).
+  void _forgetOpening(String key, String peer) {
+    _opening.remove(key);
+    try {
+      _saveState();
+    } on Object {
+      _opening[key] = peer;
+      rethrow;
+    }
+  }
+
   /// Opens that threw after their add may have reached the server, by
   /// conversation key, with the peer: the next [open] to that peer returns
   /// the conversation rather than starting another.
@@ -2692,6 +2711,27 @@ class Client {
   /// change is held. If one is held and the tags differ the server's commit
   /// is not this phone's, and the caller rejoins, which replaces the state.
   Future<bool> _applyOwn(Conversation c, Envelope held) async {
+    // Merged only if the server's commit is the one this phone offered,
+    // compared before the merge: merged first and found another's, the
+    // phone was left alone in that epoch once the rejoin that used to
+    // replace it was refused (twenty-fifth fresh review 2026-12-28,
+    // measured: a key change after a forged commit split the members for
+    // good). Another's commit there means the held change can never be
+    // applied: dropped, so the next one can be made.
+    final k = conversationKey(c.id);
+    final mine = _offeredCommits[k];
+    if (mine == null || !_sameBytes(mine, held.bytes)) {
+      if (mine != null) {
+        await c.discard();
+        _offeredCommits.remove(k);
+        try {
+          _saveState();
+        } on MailboxError {
+          // Kept in memory; the saved entry is compared the same way.
+        }
+      }
+      return false;
+    }
     if (held.extra.isEmpty) {
       return false;
     }
@@ -3198,6 +3238,10 @@ class Client {
           key: {'peer': value.peer, 'welcome': hexOf(value.welcome)},
       },
       'opening': _opening,
+      'offered': {
+        for (final MapEntry(:key, :value) in _offeredCommits.entries)
+          key: hexOf(value),
+      },
       'unoffered': {
         for (final MapEntry(:key, :value) in _unoffered.entries)
           key: {
@@ -3279,6 +3323,9 @@ class Client {
             .._needsSeal = true;
       _readyReports[key] = (entries: entries(r['entries']), outgoing: o);
       _tickConversations[key] = conversationOf(key);
+    }
+    for (final MapEntry(:key, :value) in part('offered').entries) {
+      _offeredCommits[key] = bytesOfHex(value! as String);
     }
     for (final MapEntry(:key, :value) in part('opening').entries) {
       _opening[key] = value! as String;

@@ -640,7 +640,7 @@ class Mailbox {
   Envelope _envelope(Communication c) {
     final payloads = [
       for (final p in c.payload ?? const <CommunicationPayload>[])
-        if (p.contentX case final Attachment a) a.data?.object ?? Uint8List(0),
+        if (p.contentX case final Attachment a) _bytesOf(a),
     ];
     final code =
         c.category?.firstOrNull?.coding?.firstOrNull?.code?.valueString;
@@ -657,7 +657,27 @@ class Mailbox {
 
   Uint8List _firstPayload(Communication c) {
     final p = c.payload?.firstOrNull?.contentX;
-    return p is Attachment ? (p.data?.object ?? Uint8List(0)) : Uint8List(0);
+    return p is Attachment ? _bytesOf(p) : Uint8List(0);
+  }
+
+  /// The bytes of [a]'s data. FHIR base64Binary allows whitespace (R4B
+  /// StructureDefinition-base64Binary.json, base64Binary.value regex
+  /// `(\s*([0-9a-zA-Z\+/=]){4}\s*)+`, read 2026-12-28),
+  /// and fhir_r4 0.19.1 keeps it in the value while its `object` getter
+  /// refuses it: a payload line-wrapped by anyone who could post one threw a
+  /// FormatException past every catch and stopped the phone's collects for
+  /// good (twenty-fifth fresh review 2026-12-28, measured). Whitespace is
+  /// dropped first; anything still unreadable is a [MailboxError].
+  static Uint8List _bytesOf(Attachment a) {
+    final raw = a.data?.valueString;
+    if (raw == null) {
+      return Uint8List(0);
+    }
+    try {
+      return base64.decode(raw.replaceAll(RegExp(r'\s'), ''));
+    } on FormatException catch (e) {
+      throw MailboxError('an unreadable payload: ${e.message}');
+    }
   }
 
   Future<String> _create(Resource resource) async =>

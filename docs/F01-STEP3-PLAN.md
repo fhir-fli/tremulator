@@ -679,6 +679,21 @@ seconds).
   verifies the GroupInfo signature with the same leaf, rejects two
   ratchet_tree extensions, and checks every leaf's own signature).
   Not measured: an unfinished open whose peer's Device was deleted.
+  A twenty-fifth review found four, measured. With a forged commit in a
+  conversation's next epoch, any member's key change (D22 makes one
+  every 50 messages or 7 days) lost its offer to it, and the catch-up
+  merged the member's own held change before comparing it with the
+  server's, leaving that member alone in the epoch for good. The held
+  change is now merged only when the server's commit is the one this
+  phone offered (kept per conversation, in the saved state), compared
+  first; another's there drops it. A payload line-wrapped in base64,
+  which FHIR base64Binary allows (R4B base64Binary.value regex) and
+  fhirant stores, threw a FormatException past every catch: fhir_r4
+  0.19.1's Attachment.data.object refuses the whitespace its own
+  validator keeps. The mailbox now drops whitespace before decoding and
+  turns anything unreadable into a MailboxError (the fhir_r4 getter is
+  a work item there). A store failure in a retried open lost the
+  unfinished-open entry; it is put back.
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

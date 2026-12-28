@@ -312,8 +312,12 @@ void main() {
       wire.loseNextPostAnswer = true;
       await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
       final againLog = <Map<String, Object?>>[];
+      // The same store as before the restart, as the app reopens it: the
+      // commit offered is in its saved state, and only that commit is
+      // merged as this phone's own (twenty-fifth fresh review 2026-12-28).
+      // With the state lost, the phone rejoins from its own snapshot.
       final again = await Client.start(
-        history: memoryHistory(),
+        history: dana.history,
         keys: dana.keys,
         mailbox: Mailbox(base: server.base),
         report: againLog.add,
@@ -326,6 +330,31 @@ void main() {
       expect(events(againLog, 'out-of-step'), isEmpty);
       expect(events(againLog, 'commit-missing'), isEmpty);
       expect(events(againLog, 'rejoined'), isEmpty);
+      final got = <Incoming>[];
+      bob.incoming.listen(got.add);
+      await bob.collect();
+      expect([for (final m in got) m.text], ['after the restart']);
+      expect(events(bobLog, 'undecryptable'), isEmpty);
+    });
+
+    test('after a restart that lost the client state, a held change the '
+        'server did take leaves the phone in step through a rejoin from '
+        'its own snapshot', () async {
+      final c = await dana.open('bob-phone');
+      await bob.collect();
+      wire.loseNextPostAnswer = true;
+      await expectLater(dana.refreshKeys(c), throwsA(isA<MailboxError>()));
+      final againLog = <Map<String, Object?>>[];
+      final again = await Client.start(
+        history: memoryHistory(),
+        keys: dana.keys,
+        mailbox: Mailbox(base: server.base),
+        report: againLog.add,
+      );
+      addTearDown(again.mailbox.close);
+      final view = dana.keys.conversation(c.id);
+      await again.send(view, 'after the restart');
+      expect(events(againLog, 'rejoin-refused'), isEmpty);
       final got = <Incoming>[];
       bob.incoming.listen(got.add);
       await bob.collect();

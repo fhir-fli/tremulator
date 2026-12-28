@@ -99,7 +99,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              # Twenty-third fresh review 2026-12-28.
              "nosnapshotcheck", "anywelcomeepoch", "opendoubles",
              # Twenty-fourth fresh review 2026-12-28.
-             "nosnapshotepoch", "noextraguard", "noopening"]
+             "nosnapshotepoch", "noextraguard", "noopening",
+             # Twenty-fifth fresh review 2026-12-28.
+             "mergebeforecompare", "openingnorestore"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -157,7 +159,9 @@ if m=='nonewercheck': rep('''          _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {''','''          _unoffered.containsKey(k)) {''')
 if m=='noconfirmoffer': rep('''        await _drain(c);
         await c.confirm();
+        _offeredCommits.remove(k);
       } on MailboxError''','''        await _drain(c);
+        _offeredCommits.remove(k);
       } on MailboxError''')
 if m=='noapplyown': rep('        if (await _applyOwn(c, next)) {','        if (false) {')
 if m=='applyownnotag': rep('    return _sameBytes(await c.confirmationTag(), theirs);','    return theirs.isNotEmpty;')
@@ -220,9 +224,11 @@ if m=='collectnolock': rep('''            : await _locked(k, () => _collectOne(e
 if m=='nodeferapply': rep('''      try {
         await _drain(c);
         await c.confirm();
+        _offeredCommits.remove(k);
       } on MailboxError catch (e) {''','''      try {
         await _drain(c);
         await c.confirm();
+        _offeredCommits.remove(k);
       } on StateError catch (e) {''')
 if m=='nodrainzero': rep('''    if (epoch == BigInt.zero) {
       // A conversation being started''','''    if (false) {
@@ -503,9 +509,11 @@ if m=='registeronlyincollect':
 if m=='registerbeforesave':
     rep('''    final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
+    _offeredCommits[k] = change.commit;
     _saveState();''','''    await _register();
     final k = conversationKey(c.id);
     _unoffered[k] = (change: change, epoch: epoch);
+    _offeredCommits[k] = change.commit;
     _saveState();''')
 if m=='statusbyvalue':
     rep('''      final last =
@@ -583,6 +591,13 @@ if m=='nosnapshotepoch': rep('''        trusted: trusted,
       );''')
 if m=='noextraguard': rep('''      if (newest.extra.isEmpty) {''','''      if (newest.extra.isEmpty && newest.extra.length > 1) {''')
 if m=='noopening': rep('''      _opening[k] = peer;''','''''')
+if m=='mergebeforecompare': rep('''    if (mine == null || !_sameBytes(mine, held.bytes)) {''','''    if (mine == null) {''')
+if m=='openingnorestore': rep('''    } on Object {
+      _opening[key] = peer;
+      rethrow;
+    }''','''    } on Object {
+      rethrow;
+    }''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 
