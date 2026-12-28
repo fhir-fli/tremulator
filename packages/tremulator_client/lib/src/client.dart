@@ -412,7 +412,7 @@ class Client {
       client.report({'event': 'register-deferred', 'error': e.message});
     }
     // What a run before this one left unsent, and its ticks.
-    unawaited(client.resendOutbox());
+    client._resendOnItsOwn();
     if (client.ticksWaiting > 0) {
       unawaited(client.flushTicks());
     }
@@ -583,29 +583,28 @@ class Client {
   /// peer finishes that one instead of starting another. If only the
   /// welcome fails, the conversation stands and the welcome goes again at
   /// its next catch-up (`welcome-failed`, then `welcome-sent`).
-  Future<Conversation> open(String peerName) {
-    // One at a time for a peer: a second call while the first runs gets
-    // the first's answer. Both found no unfinished open and each made its
-    // own conversation (thirty-second fresh review 2026-12-28, measured:
-    // two opens at once returned two conversation ids).
-    return _opens[peerName] ??=
-        _open(
-          peerName,
-        ).whenComplete(() {
-          // A block: whenComplete waits for a future its callback returns, and
-          // remove returns this very future.
-          unawaited(_opens.remove(peerName));
-        });
-  }
-
-  /// The opens running now, by the peer's name.
-  final Map<String, Future<Conversation>> _opens = {};
-
-  Future<Conversation> _open(String peerName) async {
+  Future<Conversation> open(String peerName) async {
     final peer = await mailbox.findDevice(peerName);
     if (peer == null) {
       throw MailboxError('no device named $peerName');
     }
+    // One at a time for a peer: a second call while the first runs gets
+    // the first's answer. Both found no unfinished open and each made its
+    // own conversation (thirty-second fresh review 2026-12-28, measured:
+    // two opens at once returned two conversation ids). By the peer's
+    // Device, not the name asked for: two spellings the server matches to
+    // one Device made two (thirty-third, measured).
+    return _opens[peer] ??= _open(peerName, peer).whenComplete(() {
+      // Not returned: whenComplete waits for a future its callback
+      // returns, and remove returns this very future.
+      unawaited(_opens.remove(peer));
+    });
+  }
+
+  /// The opens running now, by the peer's Device id.
+  final Map<String, Future<Conversation>> _opens = {};
+
+  Future<Conversation> _open(String peerName, String peer) async {
     // An open to this peer left unfinished (its answer lost) is finished,
     // not doubled: a second open made a second conversation, both caught
     // up and rekeyed for good (twenty-third fresh review 2026-12-28,
@@ -661,6 +660,13 @@ class Client {
     // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
     // could keep the welcome without its held change).
     _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+    // And that this open is not finished, in that save too: kept only
+    // once the offer had failed, an app closed or killed during the offer
+    // started again knowing nothing of it, and the next open made a second
+    // conversation (thirty-third fresh review 2026-12-28, measured; the
+    // plan: "unfinished opens are now remembered, in the saved state,
+    // until the app has the conversation").
+    _opening[k] = peer;
     final bool accepted;
     var posted = false;
     try {
@@ -680,6 +686,7 @@ class Client {
         // drops.
         _unoffered.remove(k);
         _unwelcomed.remove(k);
+        _opening.remove(k);
         try {
           _saveState();
         } on MailboxError {
@@ -713,6 +720,7 @@ class Client {
       await conversation.destroy();
       _unoffered.remove(k);
       _unwelcomed.remove(k);
+      _opening.remove(k);
       try {
         _saveState();
       } on MailboxError {
@@ -732,6 +740,15 @@ class Client {
         'conversation': k,
         'error': e.message,
       });
+    }
+    // The app has it now. A save that fails leaves the entry in the saved
+    // state: after a restart the next open to this peer returns this
+    // conversation.
+    _opening.remove(k);
+    try {
+      _saveState();
+    } on MailboxError catch (e) {
+      report({'event': 'state-save-failed', 'error': e.message});
     }
     report({
       'event': 'opened',
@@ -781,6 +798,13 @@ class Client {
     );
     // Not sealed: left in the outbox for [resendOutbox], which seals it
     // again once the server answers.
+    try {
+      await _finishWaitingRejoin(conversationKey(conversation.id));
+    } on KeysError catch (e) {
+      // In the outbox, and not sent: the app is told so, as when the link
+      // is down.
+      throw MailboxError('not sent yet: rejoining (${e.message})');
+    }
     await _seal(o, conversation);
     // Its sender's until [deliver] ends: not resent by [resendOutbox]
     // meanwhile.
@@ -886,6 +910,7 @@ class Client {
       // per conversation after start (a change lost before a restart: its
       // self-check finds it).
       if (!_checked.contains(k) ||
+          _rejoining.containsKey(k) ||
           _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {
         await _catchUpNow(c);
@@ -1064,6 +1089,29 @@ class Client {
   Future<void> resendOutbox() =>
       _resending ??= _resendNow().whenComplete(() => _resending = null);
   Future<void>? _resending;
+
+  /// The resend a start or a collect begins and nobody waits for. Its
+  /// failure is reported, not thrown: nothing would catch it (thirty-third
+  /// fresh review 2026-12-28, measured: an outbox that could not be read
+  /// during a collect left a KeysError uncaught). The messages stay in
+  /// the outbox for the next one.
+  void _resendOnItsOwn() {
+    unawaited(
+      resendOutbox().then(
+        (_) {},
+        onError: (Object e) {
+          report({
+            'event': 'resend-failed',
+            'error': switch (e) {
+              MailboxError(:final message) => message,
+              KeysError(:final message) => message,
+              _ => '${e.runtimeType}: $e',
+            },
+          });
+        },
+      ),
+    );
+  }
 
   /// Outbox messages being sent or discarded now, by message id (hex),
   /// each until that ends.
@@ -1386,6 +1434,7 @@ class Client {
         // the second as a duplicate (_content) and a rewrite is never
         // mistaken for a status changing back. Ticks queued since go in a
         // report of their own.
+        await _finishWaitingRejoin(k);
         var ready = _readyReports[k];
         if (ready == null) {
           // Left in the queue until the report holds them, so a state
@@ -1419,7 +1468,12 @@ class Client {
         // moment (a rejoin destroys the old state just before it joins
         // again); after [_tickKeyTries] in a row it is gone for good
         // (removed from the conversation), and the ticks with it.
-        final n = _tickKeyFailures[k] = (_tickKeyFailures[k] ?? 0) + 1;
+        // A rejoin that waits to be finished is the moment itself, however
+        // long it lasts: not counted (D9: "a moment's failure, such as
+        // during a rejoin, is retried").
+        final n = _rejoining.containsKey(k)
+            ? 0
+            : _tickKeyFailures[k] = (_tickKeyFailures[k] ?? 0) + 1;
         if (n < _tickKeyTries) {
           report({
             'event': 'ticks-send-failed',
@@ -1493,6 +1547,7 @@ class Client {
     await _locked(k, () async {
       c = _conversations[k] ?? conversation;
       if (!_checked.contains(k) ||
+          _rejoining.containsKey(k) ||
           _unoffered.containsKey(k) ||
           await mailbox.commitAfter(c.id, await c.epoch()) != null) {
         await _catchUpNow(c);
@@ -1703,7 +1758,7 @@ class Client {
       // otherwise hold the collect for a request timeout. Callers that need
       // them gone wait on [flushTicks].
       unawaited(flushTicks());
-      unawaited(resendOutbox());
+      _resendOnItsOwn();
       if (_again) {
         _again = false;
         return handled + await _collectNow();
@@ -2167,7 +2222,11 @@ class Client {
     var c = held;
     var applied = 0;
     if (_rejoining.containsKey(k)) {
-      if (keys.conversations().any((x) => _sameBytes(x.id, held.id))) {
+      // Asked of openmls, not the key store's list: a delete whose second
+      // step failed leaves the conversation listed and gone (thirty-third
+      // fresh review 2026-12-28, measured: the entry was dropped and the
+      // conversation lost at the next restart).
+      if (await keys.holds(held.id)) {
         // The delete failed, or the join was done and the app died before
         // the commit was kept ('commit-missing' finds that).
         _rejoining.remove(k);
@@ -2452,6 +2511,17 @@ class Client {
   /// client's state.
   final Map<String, ({Snapshot snapshot, List<Uint8List> trusted})> _rejoining =
       {};
+
+  /// Finishes a rejoin of conversation [k] that was cut short, if one
+  /// waits: called before anything encrypts in [k] outside a catch-up.
+  /// Until it is finished the key store holds no such conversation, so a
+  /// send threw a key error at the app and read ticks were dropped after
+  /// five tries (thirty-third fresh review 2026-12-28, measured).
+  Future<void> _finishWaitingRejoin(String k) async {
+    if (_rejoining.containsKey(k)) {
+      await _catchUp(_conversations[k] ?? keys.conversation(bytesOfHex(k)));
+    }
+  }
 
   /// Joins conversation [k] from the snapshot kept in [_rejoining] and
   /// offers the commit. The entry goes in the same save that keeps the

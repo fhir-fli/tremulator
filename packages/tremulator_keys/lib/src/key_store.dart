@@ -162,7 +162,7 @@ class KeyStore {
     // openmls replaces a group already held under the id without a word
     // (twentieth fresh review 2026-12-28, measured).
     if (_ages.conversations().any((x) => _same(x, groupId)) ||
-        await _holds(groupId)) {
+        await holds(groupId)) {
       throw const KeysError('a conversation with that id is already held');
     }
     _ages.noteConversation(groupId);
@@ -184,7 +184,10 @@ class KeyStore {
     return c;
   });
 
-  Future<bool> _holds(Uint8List groupId) async {
+  /// Whether openmls holds conversation [groupId]. The list
+  /// ([conversations]) can name one it does not: a destroy whose second
+  /// step failed leaves it listed until the store is next opened.
+  Future<bool> holds(Uint8List groupId) async {
     try {
       await _engine.groupEpoch(groupIdBytes: groupId);
       return true;
@@ -225,7 +228,7 @@ class KeyStore {
       }
       rethrow;
     }
-    if (await _holds(groupId)) {
+    if (await holds(groupId)) {
       throw const WelcomeForHeld(
         'a welcome into a conversation this phone already holds',
       );

@@ -805,6 +805,55 @@ seconds).
   restart or not, moved on or not; measured: before, the key store held
   no conversation after the next collect; after, both phones read each
   other).
+  Thirty-third fresh review (2026-12-28, against cbe68c8f, Fable 5.2,
+  told to write new tests, not run old ones): 56 tests, 19 failing
+  (review33_test.dart). Twelve are fixed:
+  - A rejoin's delete that failed at its second step left the
+    conversation in the key store's list and not in openmls; the next
+    catch-up took the list's word, dropped the kept entry, and the
+    conversation was lost at the next restart (K4, K6). The catch-up now
+    asks openmls (`KeyStore.holds`).
+  - While a rejoin waited to be finished, a send threw a key error at the
+    app, a call setup did not go, and read ticks were dropped after five
+    tries inside a second (W1 to W5; D9: "a moment's failure, such as
+    during a rejoin, is retried"). Every send path now finishes a waiting
+    rejoin first, and a key failure while one waits is not counted.
+  - An app closed or killed during an open, started again, made a second
+    conversation at the next open (P6): the unfinished-open mark was
+    saved only once the offer had failed. It is now in the offer's first
+    save.
+  - Two spellings of a name that the server matches to one Device made
+    two conversations (P7): opens are now held one at a time by the
+    peer's Device, not the name.
+  - The resend a collect starts on its own threw an uncaught key error
+    when the outbox could not be read (N1): reported now
+    (`resend-failed`).
+  Seven still fail, left failing, each a design item of its own:
+  - D1, D2, D3: anyone who can create a Device can post one under
+    another phone's name, or take a phone's key packages: that phone is
+    locked out at its next start (D1), a message to it is filed as sent
+    and never arrives (D2, 6 runs in 8), no chat can be started with it
+    (D3). This is the hole F01-PLAN.md's "identity first" revision names
+    ("register another person's device name first", F01-WHOSE-PHONE.md)
+    and the signed roster (F26) closes. Whether fhirant lets a signed-in
+    clinician do it is not tested: the test server has sign-in off.
+  - P3, P4: both phones opening to each other at once, or one opening
+    before it has collected the other's welcome, make two conversations
+    on each phone; messages flow in both. No rule here says which one
+    stands.
+  - W8, W9: a message sent to a phone that then rejoins is deleted there
+    unread (`undecryptable`), with or without any failure: a phone that
+    rejoins holds no keys for the epoch it left. RFC 9750 section 6.6
+    (rfc-editor.org text, read 2026-12-28): rejoining "does not provide
+    the member with access to group messages exchanged during the state
+    loss window" and "Applications may choose various configurations for
+    providing lost messages". Survey of what others do, 2026-12-28
+    (sources in the survey's files, not checked a second time): Signal's
+    receiver asks the sender to resend (`DecryptionErrorMessage`, sender
+    keeps content 14 days); Matrix's receiver asks for the key; Wire
+    (MLS) resends nothing and tells the person messages may be missing.
+    All show something in the message's place; none drops it silently,
+    as this client does now.
 
 ## Proof
 
