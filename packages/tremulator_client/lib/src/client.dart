@@ -356,22 +356,6 @@ class Client {
       client._conversations[conversationKey(c.id)] = c;
     }
     client._loadState();
-    // A conversation still at epoch 0 with no held change is an open() the
-    // app died in before its first save: nothing was offered or sent, and
-    // left in place it would be caught up and change its key alone
-    // forever (D22; seventeenth fresh review 2026-12-28, measured: one
-    // collect logged refreshed-keys for it). An open whose change was held
-    // is offered again at its catch-up.
-    for (final MapEntry(:key, value: c)
-        in client._conversations.entries.toList()) {
-      if (!client._unoffered.containsKey(key) &&
-          await c.epoch() == BigInt.zero) {
-        client._conversations.remove(key);
-        client._unwelcomed.remove(key);
-        await c.destroy();
-        client.report({'event': 'unoffered-dropped', 'conversation': key});
-      }
-    }
     await client._writeLoadedEarly();
     // Messages that fell due while the app was closed, if the time is
     // confirmed (a reading from this boot), before anything is shown.
@@ -1650,13 +1634,58 @@ class Client {
   /// succeeds.
   Future<void> listen() async {
     await _register();
-    _wakeup = await mailbox.wakeups();
-    report({'event': 'listening', 'subscription': _wakeup!.subscriptionId});
-    _wakeup!.pings.listen(
+    final old = _wakeup;
+    _wakeup = null;
+    if (old != null) {
+      // A second listen replaced the first without closing it (eighteenth
+      // fresh review 2026-12-28, traced).
+      await mailbox.endWakeups(old);
+    }
+    final w = await mailbox.wakeups();
+    if (_closed) {
+      await mailbox.endWakeups(w);
+      return;
+    }
+    _wakeup = w;
+    report({'event': 'listening', 'subscription': w.subscriptionId});
+    w.pings.listen(
       (_) => _collectOrRetry(),
       onError: (Object e) => report({'event': 'wake-up-error', 'error': '$e'}),
+      onDone: () {
+        if (_closed || !identical(_wakeup, w)) {
+          return;
+        }
+        // The socket closed under us: reconnect, and collect what came
+        // meanwhile (eighteenth fresh review 2026-12-28, measured: wake-ups
+        // stopped with nothing reported).
+        report({'event': 'wake-up-closed', 'subscription': w.subscriptionId});
+        _wakeup = null;
+        _relisten();
+      },
     );
   }
+
+  /// Listens again after [collectRetry], until it works or the client
+  /// closes, then collects.
+  void _relisten() {
+    if (_closed || _refused) {
+      return;
+    }
+    _relistenTimer ??= Timer(collectRetry, () async {
+      _relistenTimer = null;
+      try {
+        await listen();
+        _collectOrRetry();
+      } on MailboxSignInError catch (e) {
+        report({'event': 'relisten-failed', 'error': e.message});
+      } on MailboxError catch (e) {
+        report({'event': 'relisten-failed', 'error': e.message});
+        _relisten();
+      }
+    });
+  }
+
+  Timer? _relistenTimer;
 
   void _collectOrRetry() {
     if (_refused) {
@@ -1704,6 +1733,7 @@ class Client {
     _closed = true;
     _retry?.cancel();
     _tickRetry?.cancel();
+    _relistenTimer?.cancel();
     _purgeTimer?.cancel();
     await _wakeup?.close();
     try {
@@ -2031,6 +2061,22 @@ class Client {
           // can be made. Nobody has it: commits reach the others only
           // through the server.
           await c.discard();
+          if (epoch == BigInt.zero) {
+            // An open() the app died in before the server took its add: a
+            // conversation of one, which left in place is caught up and
+            // changes its key alone forever (D22; seventeenth fresh review
+            // 2026-12-28, measured). Decided here, against the server, not
+            // at start: an add the server took, with the app dead before
+            // applying it, is at epoch 0 too, and is applied by this walk
+            // (eighteenth fresh review 2026-12-28, measured: start
+            // destroyed it and the peer never joined).
+            _conversations.remove(k);
+            _unwelcomed.remove(k);
+            _saveState();
+            await c.destroy();
+            report({'event': 'unoffered-dropped', 'conversation': k});
+            return applied;
+          }
         }
         _checked.add(k);
         return applied;

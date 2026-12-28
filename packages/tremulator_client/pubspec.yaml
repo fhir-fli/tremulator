@@ -25,6 +25,8 @@ dev_dependencies:
   tremulator_test_server:
     path: ../tremulator_test_server
   very_good_analysis: ^10.0.0
+  # review18_order_test.dart counts the wake-up sockets it opens.
+  web_socket_channel: ^3.0.3
 
 # The key store's encrypted key ages need SQLite3MultipleCiphers in place of
 # plain SQLite (tremulator_keys pubspec, DECISIONS.md D22). The hook reads

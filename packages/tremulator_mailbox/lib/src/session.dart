@@ -22,7 +22,14 @@ Future<String> login({
   if (r.statusCode != 200) {
     throw MailboxError('login failed: ${r.statusCode} ${r.body}');
   }
-  final token = (jsonDecode(r.body) as Map<String, dynamic>)['token'];
+  Object? body;
+  try {
+    body = jsonDecode(r.body);
+  } on FormatException {
+    // A sign-in page answering 200 (eighteenth fresh review 2026-12-28).
+    body = null;
+  }
+  final token = body is Map<String, dynamic> ? body['token'] : null;
   if (token is! String) {
     throw const MailboxError('login answered without a token');
   }

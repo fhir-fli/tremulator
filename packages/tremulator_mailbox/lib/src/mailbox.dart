@@ -209,7 +209,11 @@ class Mailbox {
     for (final i in d.identifier ?? const <Identifier>[]) {
       if (i.system?.valueString == signingKeySystem &&
           i.value?.valueString != null) {
-        return base64Url.decode(i.value!.valueString!);
+        try {
+          return base64Url.decode(i.value!.valueString!);
+        } on FormatException catch (e) {
+          throw MailboxError('Device/$deviceId signing key unreadable: $e');
+        }
       }
     }
     return null;
@@ -480,12 +484,48 @@ class Mailbox {
       scheme: base.scheme == 'https' ? 'wss' : 'ws',
       path: '${base.path}/ws',
     );
-    return Wakeup.bind(
-      socket: socket,
-      subscriptionId: id,
-      headers: await _auth(fresh: false),
-      connect: connectSocket,
-    );
+    try {
+      return await Wakeup.bind(
+        socket: socket,
+        subscriptionId: id,
+        headers: await _auth(fresh: false),
+        connect: connectSocket,
+      );
+    } on Object catch (e) {
+      // One type for callers, as for every request (a socket failure came
+      // back as WebSocketChannelException or TimeoutException; eighteenth
+      // fresh review 2026-12-28, measured), and no Subscription left on the
+      // server for a socket that never bound.
+      await _deleteSubscription(id);
+      if (e is MailboxError) {
+        rethrow;
+      }
+      throw MailboxError('wake-up socket failed: $e');
+    }
+  }
+
+  /// Closes [wakeup] and removes its Subscription from the server, so
+  /// reconnecting leaves none behind. A failed removal is left: the
+  /// server's Subscription has no socket bound and pings nobody.
+  Future<void> endWakeups(Wakeup wakeup) async {
+    await wakeup.close();
+    await _deleteSubscription(wakeup.subscriptionId);
+  }
+
+  Future<void> _deleteSubscription(String id) async {
+    try {
+      await _send(
+        (h) => FhirDeleteRequest(
+          base: base,
+          resourceType: 'Subscription',
+          id: id,
+          headers: h,
+          client: _client,
+        ).sendRequest(),
+      );
+    } on MailboxError {
+      // Left on the server; see [endWakeups].
+    }
   }
 
   /// Releases the HTTP client.
@@ -527,7 +567,23 @@ class Mailbox {
     final start = _uptime();
     final r = await send().timeout(requestTimeout);
     final end = _uptime();
-    final date = dateOf(r);
+    // Only a FHIR server's answer is read: a hotel or airport sign-in page
+    // answers 200 with HTML, and its Date moved the clock the purge runs
+    // on, deleting messages early; its 200 also passed for a taken key
+    // package and a lost commit race (eighteenth fresh review 2026-12-28,
+    // measured). R4B http.html: a FHIR server's JSON is
+    // application/fhir+json (application/json also read); fhirant sends
+    // that on every answer but a bodiless 204 (measured 2026-12-28, 1,149
+    // answers in epoch_test and ticks_test).
+    final fromServer = _fromServer(r);
+    if (!fromServer && r.statusCode >= 200 && r.statusCode < 300) {
+      final start = r.body.length > 80 ? r.body.substring(0, 80) : r.body;
+      throw MailboxError(
+        '${r.request?.method} ${r.request?.url}: ${r.statusCode} is not a '
+        'FHIR server answer (${r.headers['content-type']}): $start',
+      );
+    }
+    final date = fromServer ? dateOf(r) : null;
     final listener = onReading;
     if (date != null && listener != null) {
       listener(
@@ -651,6 +707,15 @@ class Mailbox {
     path: '${base.path}/$path',
     queryParameters: {...?params, '_format': 'json'},
   );
+
+  static bool _fromServer(http.Response r) {
+    if (r.statusCode == 204) {
+      return r.bodyBytes.isEmpty;
+    }
+    final type = (r.headers['content-type'] ?? '').toLowerCase();
+    return type.startsWith('application/fhir+json') ||
+        type.startsWith('application/json');
+  }
 
   /// Parses an answer's body, which comes back as a [MailboxError] when it
   /// is not what a FHIR server sends: a hotel or airport sign-in page

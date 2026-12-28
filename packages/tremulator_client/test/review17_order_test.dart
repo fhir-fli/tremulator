@@ -172,6 +172,10 @@ void main() {
         await inner.close();
       }
       final alice = await a.start();
+      // Decided at the first catch-up, against the server, not at start:
+      // an add the server took is at epoch 0 too until applied (review18
+      // R1), and start may have no server to ask.
+      await alice.collect();
       expect(
         alice.keys.conversations(),
         isEmpty,

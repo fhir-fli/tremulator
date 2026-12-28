@@ -39,6 +39,21 @@ class Wakeup {
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final channel = (connect ?? connectSocket)(socket, headers);
+    try {
+      return await _bound(channel, subscriptionId, timeout);
+    } on Object {
+      // Not left open behind a bind that failed (eighteenth fresh review
+      // 2026-12-28, traced).
+      unawaited(channel.sink.close().then((_) {}, onError: (_) {}));
+      rethrow;
+    }
+  }
+
+  static Future<Wakeup> _bound(
+    WebSocketChannel channel,
+    String subscriptionId,
+    Duration timeout,
+  ) async {
     await channel.ready.timeout(timeout);
     final pings = StreamController<void>.broadcast();
     final bound = Completer<void>();

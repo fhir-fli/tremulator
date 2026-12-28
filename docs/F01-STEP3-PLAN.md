@@ -574,7 +574,28 @@ seconds).
   retries if a wake-up was folded in); and an app that died inside
   open() before its first save left a conversation of one that changed
   its key alone forever (open destroys it on any failure after creating
-  it, and start drops a conversation at epoch 0 with no held change).
+  it; the first catch-up drops a conversation at epoch 0 whose add the
+  server does not hold).
+  An eighteenth review, the first to read the mailbox as a whole, found
+  six, measured, and a regression in the round before: start dropped an
+  open whose add the server had taken, with the app dead before applying
+  it, so the peer never joined (the drop moved from start to the first
+  catch-up, which asks the server). The mailbox took any answer on its
+  status alone: a sign-in page's Date moved the clock the purge runs on
+  and deleted a message early, its 200 passed for a lost commit race
+  (every later key change then failed) and for a taken key package. Only
+  a FHIR server's answer is now read: application/fhir+json (or
+  application/json), or a bodiless 204, which is all fhirant sends
+  (measured, 1,149 answers); anything else in 2xx is a MailboxError and
+  gives no clock reading. A closed wake-up socket stopped wake-ups with
+  nothing said (the client now reports it, listens again every retry
+  interval and collects); socket failures came back as other errors (now
+  MailboxError, the socket closed and its Subscription removed); a second
+  listen leaked the first; login and a bad signing key threw
+  FormatException. Not covered: a sign-in page on HTTPS cannot answer at
+  all, so this matters only on plain HTTP or behind something that ends
+  TLS; and closing the client does not remove its Subscription (that needs
+  the server, which close does not wait for).
   Open, older than this step: a rejoin destroys the stale conversation
   before the key store rejoins, so a failure between the two leaves a
   conversation the history knows and the key store does not, never

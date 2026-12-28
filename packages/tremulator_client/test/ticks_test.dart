@@ -320,7 +320,10 @@ void main() {
         carolLog
             .where((e) => e['event'] == 'ticks-send-failed')
             .single['error'],
-        contains('FormatException'),
+        // The mailbox refuses an answer that is not a FHIR server's before
+        // parsing it (eighteenth fresh review 2026-12-28); it was a
+        // FormatException from the parse before.
+        contains('is not a FHIR server answer'),
       );
       expect(carol.ticksWaiting, 1, reason: 'kept for the next try');
       expect(await carol.flushTicks(), isTrue);

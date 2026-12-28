@@ -89,7 +89,9 @@ MUTATIONS = ["nodeliverlock", "norefreshlock", "norefreshlock_lockedcatchup",
              "nounnotedcheck", "unnotedremovedfirst", "rowbranchregather",
              "unnotednotkept",
              # Seventeenth fresh review 2026-12-28.
-             "nothrownretry", "noorphandrop", "noopenaddguard"]
+             "nothrownretry", "noorphandrop", "noopenaddguard",
+             # Eighteenth fresh review 2026-12-28.
+             "norelisten"]
 
 # Each mutation: exact text replacements in client.dart. rep() asserts the
 # text occurs once, so a mutation that no longer applies fails loudly.
@@ -527,10 +529,13 @@ if m=='nothrownretry': rep('''      if (_again) {
         _retryCollect();
       }
       rethrow;''','''      rethrow;''')
-if m=='noorphandrop': rep('''      if (!client._unoffered.containsKey(key) &&
-          await c.epoch() == BigInt.zero) {''','''      if (false) {''')
+if m=='noorphandrop': rep('''          if (epoch == BigInt.zero) {
+            // An open() the app died in''','''          if (false) {
+            // An open() the app died in''')
 if m=='noopenaddguard': rep('''      // failure here left a conversation of one in the key store).
       await conversation.destroy();''','''      // failure here left a conversation of one in the key store).''')
+if m=='norelisten': rep('''        _wakeup = null;
+        _relisten();''','''        _wakeup = null;''')
 if m=='noreseal': rep('      } else if (epoch != o.epoch ||\n          !_sameBytes(await c.confirmationTag(), o._tag)) {','      } else if (false) {')
 """
 

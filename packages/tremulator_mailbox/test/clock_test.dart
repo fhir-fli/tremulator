@@ -71,7 +71,12 @@ void main() {
       return http.Response(
         '{"resourceType":"Bundle","type":"searchset"}',
         200,
-        headers: {'date': 'Sun, 27 Dec 2026 10:00:00 GMT'},
+        // As fhirant answers (measured 2026-12-28): only a FHIR server's
+        // answer is read.
+        headers: {
+          'date': 'Sun, 27 Dec 2026 10:00:00 GMT',
+          'content-type': 'application/fhir+json',
+        },
       );
     });
     final readings = <ClockReading>[];
@@ -93,8 +98,11 @@ void main() {
 
   test('an answer without a Date gives no reading', () async {
     final client = MockClient(
-      (request) async =>
-          http.Response('{"resourceType":"Bundle","type":"searchset"}', 200),
+      (request) async => http.Response(
+        '{"resourceType":"Bundle","type":"searchset"}',
+        200,
+        headers: {'content-type': 'application/fhir+json'},
+      ),
     );
     final readings = <ClockReading>[];
     final m = Mailbox(
