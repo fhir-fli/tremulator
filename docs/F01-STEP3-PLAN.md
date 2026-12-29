@@ -910,7 +910,8 @@ seconds).
   told to write new tests): 39 tests, 14 failing, each 3 runs in 3 by
   the reviewer and once more in the main tree (review34_test.dart: 21
   pass, 14 fail; review34_keys_test.dart: 4 pass by the reviewer, not
-  run again). NONE FIXED YET; the 14 are left failing.
+  run again). 13 of the 14 fixed 2026-12-28 (see "Fixes" under this
+  list); U11 is left failing, with a proposal.
   A readable message lost:
   - N5 (at epoch, inspect, members): one failure of the key store's own
     storage while a readable message is handled is taken for "cannot
@@ -954,6 +955,89 @@ seconds).
   another hour); peek.dart and mls_message.dart directly; proposals
   posted as messages; sent-message due times; a collect answer with no
   Date.
+  Fixes (2026-12-28, one commit each, each test seen failing first):
+  - N5, all four: the key store's errors are sorted in tremulator_keys.
+    `BytesRefused`: the bytes given are at fault (malformed, or refused
+    by MLS in this phone's state). `NotHeld`: the store holds no such
+    conversation. Any other `KeysError` is the store failing. Sorted by
+    the start of the library's error text, the only thing it gives
+    (openmls_dart 3.3.0 `rust/src/api/engine.rs`, `process_inspected`
+    and its helpers, the welcome and external-join functions, read
+    whole); a text not on the lists counts as the store failing, so an
+    unknown error keeps a blob and never deletes one.
+    bytes_refused_test.dart pins it against the real library. In the
+    client only a refusal or `NotHeld` counts a blob lost; a store
+    failure leaves it on the server (`key-store-failed`), and is no
+    longer a reason to rejoin or to call a welcome forged. A message
+    kept before a key store failure at the last step is handed on by
+    the collect that finishes it. Not sorted: a storage failure inside
+    openmls while it processes a message would arrive as "Failed to
+    process message" and count as a refusal; the engine works on a copy
+    in memory there, so none is expected, and none was produced.
+  - S3, S3b: an empty answer for the commit into the phone's own epoch
+    starts a rejoin only when the saved state still holds the rejoin
+    entry and the key store holds the conversation (the app died after
+    joining and before its commit was kept): the one way a phone is in
+    an epoch whose commit the server never held. Then what waits in the
+    epoch is read first. Otherwise `commit-unanswered` and the catch-up
+    fails, to be tried again. Limit: a server that has really lost the
+    commit leaves that conversation's catch-up failing. epoch_test.dart's
+    test of the unkept commit wiped the whole client state, which no
+    death leaves; it now builds the state a death leaves.
+  - S1: a blob that is not an application message, by its header or once
+    opened, is refused. Changes come only with the commits.
+  - S2: a kept snapshot that is refused is replaced by the one beside
+    the newest commit the server holds, after `verifySnapshot` against
+    the members' keys kept with the old one; if none passes, the next
+    catch-up looks again (`kept-snapshot-refused`, `rejoin-refused`).
+    The review's S2 expected the conversation to stay gone until the
+    peer's next key change; it comes back at once from the server's own
+    copy, and the test says so. S2b (new) covers the wait.
+  - U2, U2b: the row lists the SHA-256 of each blob it counts
+    (`ChatMessage.lost`), in the write that raises the count: 1 after
+    one refusal of the mark, 1 after five, and 1 after a death between
+    the row and the mark (was "1 or 2"). The app is told when the row is
+    written. Cost: 64 bytes in the row's record for each lost blob.
+  - U17, U12: the row takes the time and the due time of its newest
+    loss. `History.move` writes the row in its new hour, then deletes it
+    from the old; a death between leaves two copies, never none.
+    `Client.messages` hides the older and still fills its page; the next
+    move deletes it (U21, U22, history_test.dart).
+  - N5 at receive: see N5.
+  - U15b: every blob read is marked, whatever its label. One more mark
+    for each report read.
+  Seen while fixing, not changed: a tick report that cannot be encrypted
+  is retried five times and then dropped; a key store failure there
+  counts like a refusal to encrypt, so five store failures in a row
+  would drop ticks. Not tested.
+  U11, PROPOSED, not built. A message lost to a rejoin and then sent
+  again from the sender's outbox is shown, and the row still says a
+  message could not be read. The receiving phone cannot tell that the
+  new blob is the lost one sent again: a blob it cannot open names no
+  message, and the copy sent again is a different blob. Looked for a
+  standard way to say so (2026-12-28): draft-ietf-mimi-content-10, full
+  text, 0 lines with retransmi, resend, re-send, sent again, replay,
+  lost or retry; its "duplicate" lines are about message ids ("which
+  duplicate another message ID already encountered" is a reason to
+  reject) and map keys. draft-mahy-mimi-message-status-02, full text, 0
+  lines for all ten words. Neither defines one. How Signal ties a
+  message sent again to its error row was not read: unknown here.
+  The proposal: when a phone seals a message again, it also sends, in
+  the same epoch and under the status label, a short encrypted note
+  listing the SHA-256 of each earlier blob of that message. A phone
+  whose row counts one of those hashes takes it out of the row once the
+  message itself is kept, and the row goes when it counts none. The note
+  cannot go inside the message: the message id is a hash of the content
+  bytes (content-10 section 3.3), so adding to them changes the id. It
+  would use a private-use key or content type (content-10 section 4.3:
+  "Negative integer and text string keys are only for private use").
+  The same note is what a machine request to send again would need.
+  Until then U11 fails on purpose.
+  Measured after the fixes (2026-12-29, 24c977a0): keys 96 pass, mailbox
+  28, calls unit 28, call integration 31, client 380 pass and 5 fail: U11
+  and review33_test.dart D1, D3, P3, P4. D2, which failed on purpose at
+  6f6db71d, passed in this run; nothing here touched it, and why is not
+  measured.
   One chat for two phones (P3, P4). PROPOSED 2026-12-28, waiting for
   Grey; not built.
   The fault: each phone that starts a chat makes a conversation under a
