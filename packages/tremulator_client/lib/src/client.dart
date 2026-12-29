@@ -1840,6 +1840,9 @@ class Client {
         await _handle(e, locked: locked);
         handled = 1;
       } on KeysError catch (err) {
+        if (!_refusal(err)) {
+          throw _storeFailed(err);
+        }
         await _lost(e, err);
       }
     } on MailboxError catch (err) {
@@ -2128,8 +2131,9 @@ class Client {
     var c = _conversations[conversationKey(id)];
     if (c == null) {
       // Known to the store (this phone was in it before a restart), or
-      // not ours at all: epoch() throws for an unknown conversation and
-      // the caller reports the blob as undecryptable.
+      // not ours at all: the caller reports the blob as undecryptable.
+      // The store failing to answer is not "not ours" (N5, thirty-fourth
+      // fresh review 2026-12-28): only [NotHeld] is.
       c = keys.conversation(id);
       await c.epoch();
       _conversations[conversationKey(id)] = c;
@@ -2181,7 +2185,24 @@ class Client {
     await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
     );
-    final r = await c.receive(e.bytes);
+    final Received r;
+    try {
+      r = await c.receive(e.bytes);
+    } on KeysError catch (err) {
+      if (_refusal(err)) {
+        rethrow;
+      }
+      // The key store failed with the message kept and the blob marked
+      // taken: the blob stays, and the next collect, finding the mark,
+      // finishes it without reading it again ([_finishTaken]). What was
+      // to be handed on waits for that; without it the message was kept
+      // and reported delivered, and the app not told of it in that run
+      // (N5 at receive, thirty-fourth fresh review 2026-12-28, measured).
+      if (handOn != null) {
+        _owedHandOn[e.id] = handOn;
+      }
+      rethrow;
+    }
     if (r is ReceivedMessage) {
       if (e.label == Label.call) {
         // Matrix client-server API v1.13, Call Event Liveness: "the
@@ -2367,7 +2388,10 @@ class Client {
           if (!_sameBytes(theirs, await c.confirmationTag())) {
             differs = "confirmation tag differs from the server's commit";
           }
-        } on KeysError catch (err) {
+        } on BytesRefused catch (err) {
+          // The server's GroupInfo, unreadable. A key store that fails to
+          // give this phone's own tag is no difference: the catch-up
+          // fails, and the conversation is not rejoined for it.
           differs = err.message;
         }
         if (differs != null) {
@@ -2425,7 +2449,7 @@ class Client {
       try {
         await c.receive(next.bytes);
         applied++;
-      } on KeysError catch (err) {
+      } on BytesRefused catch (err) {
         // This phone's own held change, read back: the library recognises
         // its own commit but refuses to process it, asking for it to be
         // merged instead (openmls 0.9.2 `OwnPendingCommit`, wrapper
@@ -2473,7 +2497,7 @@ class Client {
       if (!_sameBytes(tag, await c.confirmationTag())) {
         return "confirmation tag differs from the server's commit";
       }
-    } on KeysError catch (err) {
+    } on BytesRefused catch (err) {
       return err.message;
     }
     return null;
@@ -2513,7 +2537,7 @@ class Client {
         // A commit posted with no snapshot beside it threw a RangeError
         // here, which stopped every send and collect (twenty-fourth fresh
         // review 2026-12-28, measured).
-        throw const KeysError('no snapshot beside the commit');
+        throw const BytesRefused('no snapshot beside the commit');
       }
       snapshot = Snapshot(groupInfo: newest.extra[0]);
       await keys.verifySnapshot(
@@ -2522,7 +2546,7 @@ class Client {
         trusted: trusted,
         epoch: epoch,
       );
-    } on KeysError catch (err) {
+    } on BytesRefused catch (err) {
       report({
         'event': 'rejoin-refused',
         'conversation': conversationKey(stale.id),
@@ -2849,6 +2873,9 @@ class Client {
         try {
           await _handle(e, locked: true);
         } on KeysError catch (err) {
+          if (!_refusal(err)) {
+            throw _storeFailed(err);
+          }
           await _lost(e, err);
         }
       } on MailboxError {
@@ -2878,8 +2905,10 @@ class Client {
   static Uint8List _blobMark(Uint8List bytes) =>
       Uint8List.fromList(sha256.convert(bytes).bytes);
 
-  /// Reports a blob that could not be read, and for a chat message lost
-  /// for good keeps a row in its place ([unreadable]). The caller
+  /// Reports a blob that could not be read ([err] a [_refusal], never a
+  /// failure of the key store, which leaves the blob on the server:
+  /// [_storeFailed]), and for a chat message lost for good keeps a row in
+  /// its place ([unreadable]). The caller
   /// acknowledges it afterwards; a store failure or no server time throws
   /// [MailboxError] and the blob stays on the server.
   ///
@@ -3088,7 +3117,7 @@ class Client {
     final Uint8List theirs;
     try {
       theirs = Snapshot(groupInfo: held.extra[0]).confirmationTag;
-    } on KeysError {
+    } on BytesRefused {
       return false;
     }
     final before = await c.epoch();
@@ -3111,6 +3140,23 @@ class Client {
     }
   }
 
+  /// Whether [err], met while a blob was handled, says the blob cannot be
+  /// read by this phone as it is: the blob was refused, or the key store
+  /// holds no such conversation (destroyed for a rejoin that waits, or
+  /// never this phone's). Anything else is the key store failing.
+  static bool _refusal(KeysError err) => err is BytesRefused || err is NotHeld;
+
+  /// A failure of the key store itself while a blob was handled ([err] is
+  /// no [_refusal]): the blob may be one this phone can read, so it
+  /// stays on the server for the next collect, as after a failure of the
+  /// history. Taken for "cannot decrypt", a message that could be read was
+  /// deleted from the server unread (N5, thirty-fourth fresh review
+  /// 2026-12-28, measured).
+  StoreError _storeFailed(KeysError err) {
+    report({'event': 'key-store-failed', 'error': err.message});
+    return StoreError(err.message);
+  }
+
   /// A blob this phone marked taken before a restart (see [_handle]): what
   /// it held is kept already. Its key is used up if it is not yet, and the
   /// caller acknowledges it. A refusal means it was processed before the
@@ -3119,11 +3165,20 @@ class Client {
     try {
       final c = _conversations[conversationKey(id)] ?? keys.conversation(id);
       await c.receive(e.bytes);
-    } on KeysError {
-      // Used up already.
+    } on KeysError catch (err) {
+      if (!_refusal(err)) {
+        rethrow;
+      }
+      // Used up already, or the conversation gone.
     }
     report({'event': 'taken-before', 'id': e.id});
+    _owedHandOn.remove(e.id)?.call();
   }
+
+  /// What is still to be handed on for a blob kept and marked taken in
+  /// this run, whose processing the key store then failed, by blob id
+  /// (see [_handleMessage]).
+  final Map<String, void Function()> _owedHandOn = {};
 
   /// When the server stored [e] (its meta.lastUpdated), or null if it did
   /// not say or said something unreadable.

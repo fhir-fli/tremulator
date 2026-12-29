@@ -30,7 +30,7 @@ Uint8List peekConversationId(Uint8List blob) {
   try {
     return mlsMessageExtractGroupId(messageBytes: blob);
   } catch (e) {
-    throw KeysError('not an MLS message: $e');
+    throw BytesRefused('not an MLS message: $e');
   }
 }
 
@@ -39,7 +39,7 @@ BigInt peekEpoch(Uint8List blob) {
   try {
     return mlsMessageExtractEpoch(messageBytes: blob);
   } catch (e) {
-    throw KeysError('not an MLS message: $e');
+    throw BytesRefused('not an MLS message: $e');
   }
 }
 

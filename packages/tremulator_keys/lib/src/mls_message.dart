@@ -128,7 +128,7 @@ Uint8List signerKeyOf(Uint8List groupInfo) {
     ..vector() // signature
     ..end();
   if (tree == null) {
-    throw const KeysError('a GroupInfo with no ratchet_tree');
+    throw const BytesRefused('a GroupInfo with no ratchet_tree');
   }
   final t = _Reader(_Reader(tree).vector()); // optional<Node> ratchet_tree<V>
   for (var node = 0; !t.done; node++) {
@@ -158,7 +158,7 @@ Uint8List signerKeyOf(Uint8List groupInfo) {
         case 3: // commit
           t.vector(); // parent_hash
         default:
-          throw const KeysError('malformed MLS message: leaf_node_source');
+          throw const BytesRefused('malformed MLS message: leaf_node_source');
       }
       t
         ..vector() // extensions
@@ -169,10 +169,10 @@ Uint8List signerKeyOf(Uint8List groupInfo) {
         ..vector() // parent_hash
         ..vector(); // unmerged_leaves
     } else {
-      throw const KeysError('malformed MLS message: node_type');
+      throw const BytesRefused('malformed MLS message: node_type');
     }
   }
-  throw const KeysError('the GroupInfo signer has no leaf in its tree');
+  throw const BytesRefused('the GroupInfo signer has no leaf in its tree');
 }
 
 /// The MAC value in [serialized], an `opaque MAC<V>` as the library hands
@@ -232,11 +232,11 @@ class _Reader {
 
   void header(int wireFormat) {
     if (_uint16() != _mls10) {
-      throw const KeysError('not an MLS 1.0 message');
+      throw const BytesRefused('not an MLS 1.0 message');
     }
     final kind = _uint16();
     if (kind != wireFormat) {
-      throw KeysError('MLS message of kind $kind, expected $wireFormat');
+      throw BytesRefused('MLS message of kind $kind, expected $wireFormat');
     }
   }
 
@@ -255,7 +255,7 @@ class _Reader {
     _need(1);
     final prefix = b[at] >> 6;
     if (prefix == 3) {
-      throw const KeysError('malformed MLS message: length prefix 11');
+      throw const BytesRefused('malformed MLS message: length prefix 11');
     }
     final size = 1 << prefix;
     _need(size);
@@ -264,7 +264,7 @@ class _Reader {
       n = (n << 8) | b[at + i];
     }
     if (prefix > 0 && n < const [0, 64, 16384][prefix]) {
-      throw const KeysError('malformed MLS message: length not minimal');
+      throw const BytesRefused('malformed MLS message: length not minimal');
     }
     at += size;
     return n;
@@ -272,7 +272,7 @@ class _Reader {
 
   void end() {
     if (at != b.length) {
-      throw const KeysError('malformed MLS message: bytes left over');
+      throw const BytesRefused('malformed MLS message: bytes left over');
     }
   }
 
@@ -287,7 +287,7 @@ class _Reader {
 
   void _need(int n) {
     if (at + n > b.length) {
-      throw const KeysError('malformed MLS message: cut short');
+      throw const BytesRefused('malformed MLS message: cut short');
     }
   }
 }

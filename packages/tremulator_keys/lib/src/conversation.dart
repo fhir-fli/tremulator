@@ -351,50 +351,55 @@ class Conversation {
   /// be processed (or inspected) again". So a client can save what it
   /// decrypted before the key is gone (F01-STEP3-PLAN.md, "A crash loses no
   /// message"). Returns null for a change or a proposal, which nothing needs
-  /// saved first: give those to [receive] directly.
-  Future<ReceivedMessage?> inspect(Uint8List blob) => guarded(() async {
-    final r = await _engine.inspectMessage(
-      groupIdBytes: id,
-      messageBytes: blob,
-    );
-    if (r.messageType != ProcessedMessageType.application) {
-      return null;
-    }
-    return ReceivedMessage(
-      epoch: r.epoch,
-      bytes: r.applicationMessage ?? Uint8List(0),
-      senderIndex: r.senderIndex,
-    );
-  });
-
-  /// Decrypts or applies one blob collected from the server. Blobs must be
-  /// handed in the order the server holds them.
-  Future<Received> receive(Uint8List blob) => guarded(() async {
-    final r = await _engine.processMessageWithInspect(
-      groupIdBytes: id,
-      messageBytes: blob,
-    );
-    switch (r.messageType) {
-      case ProcessedMessageType.application:
+  /// saved first: give those to [receive] directly. Throws [BytesRefused]
+  /// for a blob MLS refuses; any other [KeysError] is the store's own
+  /// failure.
+  Future<ReceivedMessage?> inspect(Uint8List blob) =>
+      guardedBytes(refusedMessage, () async {
+        final r = await _engine.inspectMessage(
+          groupIdBytes: id,
+          messageBytes: blob,
+        );
+        if (r.messageType != ProcessedMessageType.application) {
+          return null;
+        }
         return ReceivedMessage(
           epoch: r.epoch,
           bytes: r.applicationMessage ?? Uint8List(0),
           senderIndex: r.senderIndex,
         );
-      case ProcessedMessageType.stagedCommit:
-        return ReceivedChange(
-          epoch: r.epoch,
-          senderIndex: r.senderIndex,
-          stillMember: await isMember(),
+      });
+
+  /// Decrypts or applies one blob collected from the server. Blobs must be
+  /// handed in the order the server holds them. Throws [BytesRefused] for
+  /// a blob MLS refuses; any other [KeysError] is the store's own failure.
+  Future<Received> receive(Uint8List blob) =>
+      guardedBytes(refusedMessage, () async {
+        final r = await _engine.processMessageWithInspect(
+          groupIdBytes: id,
+          messageBytes: blob,
         );
-      case ProcessedMessageType.proposal:
-        return ReceivedProposal(
-          epoch: r.epoch,
-          senderIndex: r.senderIndex,
-          kind: r.proposalType,
-        );
-    }
-  });
+        switch (r.messageType) {
+          case ProcessedMessageType.application:
+            return ReceivedMessage(
+              epoch: r.epoch,
+              bytes: r.applicationMessage ?? Uint8List(0),
+              senderIndex: r.senderIndex,
+            );
+          case ProcessedMessageType.stagedCommit:
+            return ReceivedChange(
+              epoch: r.epoch,
+              senderIndex: r.senderIndex,
+              stillMember: await isMember(),
+            );
+          case ProcessedMessageType.proposal:
+            return ReceivedProposal(
+              epoch: r.epoch,
+              senderIndex: r.senderIndex,
+              kind: r.proposalType,
+            );
+        }
+      });
 
   /// Destroys this phone's state for the conversation, keys included, so
   /// anything still stored cannot be read (DECISIONS.md D8 addendum).

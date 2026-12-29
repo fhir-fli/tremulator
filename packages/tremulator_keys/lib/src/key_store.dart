@@ -103,7 +103,7 @@ class KeyStore {
           // Any other failure is that conversation's alone, and stays for
           // its catch-up to report: one unreadable group must not stop the
           // store opening (twentieth fresh review 2026-12-28).
-          if (_noGroup(e)) {
+          if (isNoGroup(e)) {
             ages.forget(id);
           }
         }
@@ -187,20 +187,17 @@ class KeyStore {
   /// Whether openmls holds conversation [groupId]. The list
   /// ([conversations]) can name one it does not: a destroy whose second
   /// step failed leaves it listed until the store is next opened.
-  Future<bool> holds(Uint8List groupId) async {
+  Future<bool> holds(Uint8List groupId) => guarded(() async {
     try {
       await _engine.groupEpoch(groupIdBytes: groupId);
       return true;
     } on Object catch (e) {
-      if (_noGroup(e)) {
+      if (isNoGroup(e)) {
         return false;
       }
       rethrow;
     }
-  }
-
-  /// openmls's text for a group it does not hold.
-  static bool _noGroup(Object e) => '$e'.contains('No group found');
+  });
 
   static Uint8List _randomId() {
     final r = Random.secure();
@@ -211,52 +208,53 @@ class KeyStore {
   /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
   /// holds.
   /// Throws [WelcomeForHeld] for a welcome into a conversation it holds.
-  Future<Conversation> join(Uint8List welcome) => guarded(() async {
-    // Listed before openmls joins, as in [start]: a kill after the join
-    // and before the list lost the conversation for good, its key package
-    // spent (nineteenth fresh review 2026-12-28, measured). The welcome
-    // read first for the id writes nothing (openmls inspectWelcome).
-    final Uint8List groupId;
-    try {
-      groupId = (await _engine.inspectWelcome(
-        config: _config(),
-        welcomeBytes: welcome,
-      )).groupId;
-    } on Object catch (e) {
-      if (_unmatched(e)) {
-        throw WelcomeUnmatched('$e');
-      }
-      rethrow;
-    }
-    if (await holds(groupId)) {
-      throw const WelcomeForHeld(
-        'a welcome into a conversation this phone already holds',
-      );
-    }
-    final listed = _ages.conversations().any((x) => _same(x, groupId));
-    if (!listed) {
-      _ages.noteConversation(groupId);
-    }
-    final JoinGroupResult r;
-    try {
-      r = await _engine.joinGroupFromWelcome(
-        config: _config(),
-        welcomeBytes: welcome,
-        signerBytes: identity.secret,
-      );
-    } on Object catch (e) {
-      if (!listed) {
-        _ages.forget(groupId);
-      }
-      if (_unmatched(e)) {
-        throw WelcomeUnmatched('$e');
-      }
-      rethrow;
-    }
-    final c = conversation(r.groupId);
-    await c.keyAge();
-    return c;
-  });
+  Future<Conversation> join(Uint8List welcome) =>
+      guardedBytes(refusedWelcome, () async {
+        // Listed before openmls joins, as in [start]: a kill after the join
+        // and before the list lost the conversation for good, its key package
+        // spent (nineteenth fresh review 2026-12-28, measured). The welcome
+        // read first for the id writes nothing (openmls inspectWelcome).
+        final Uint8List groupId;
+        try {
+          groupId = (await _engine.inspectWelcome(
+            config: _config(),
+            welcomeBytes: welcome,
+          )).groupId;
+        } on Object catch (e) {
+          if (_unmatched(e)) {
+            throw WelcomeUnmatched('$e');
+          }
+          rethrow;
+        }
+        if (await holds(groupId)) {
+          throw const WelcomeForHeld(
+            'a welcome into a conversation this phone already holds',
+          );
+        }
+        final listed = _ages.conversations().any((x) => _same(x, groupId));
+        if (!listed) {
+          _ages.noteConversation(groupId);
+        }
+        final JoinGroupResult r;
+        try {
+          r = await _engine.joinGroupFromWelcome(
+            config: _config(),
+            welcomeBytes: welcome,
+            signerBytes: identity.secret,
+          );
+        } on Object catch (e) {
+          if (!listed) {
+            _ages.forget(groupId);
+          }
+          if (_unmatched(e)) {
+            throw WelcomeUnmatched('$e');
+          }
+          rethrow;
+        }
+        final c = conversation(r.groupId);
+        await c.keyAge();
+        return c;
+      });
 
   /// openmls's text for WelcomeError::NoMatchingKeyPackage; pinned by
   /// key_store_test.dart ("a welcome used twice").
@@ -287,7 +285,7 @@ class KeyStore {
     Snapshot snapshot, {
     required Uint8List id,
     required List<Uint8List> trusted,
-  }) => guarded(() async {
+  }) => guardedBytes(refusedGroupInfo, () async {
     checkSnapshot(snapshot, id: id, trusted: trusted);
     // Listed before openmls writes, as in [start] (nineteenth fresh
     // review 2026-12-28).
@@ -330,7 +328,7 @@ class KeyStore {
     BigInt? epoch,
   }) {
     if (!_same(groupIdOf(snapshot.groupInfo), id)) {
-      throw const KeysError('the snapshot is of another conversation');
+      throw const BytesRefused('the snapshot is of another conversation');
     }
     if (epoch != null && epochOf(snapshot.groupInfo) != epoch) {
       throw const RejoinRefused(
