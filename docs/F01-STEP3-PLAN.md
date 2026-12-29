@@ -1035,9 +1035,10 @@ seconds).
   Until then U11 fails on purpose.
   Measured after the fixes (2026-12-29, 24c977a0): keys 96 pass, mailbox
   28, calls unit 28, call integration 31, client 380 pass and 5 fail: U11
-  and review33_test.dart D1, D3, P3, P4. D2, which failed on purpose at
-  6f6db71d, passed in this run; nothing here touched it, and why is not
-  measured.
+  and review33_test.dart D1, D3, P3, P4. D2 passed in that run and
+  failed 3 times in 3 run alone straight after: its failure message
+  names which of two Devices the server's search gave, so it still
+  fails on purpose, and can pass by chance.
   One chat for two phones (P3, P4). PROPOSED 2026-12-28, waiting for
   Grey; not built.
   The fault: each phone that starts a chat makes a conversation under a
