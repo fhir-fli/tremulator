@@ -2286,21 +2286,24 @@ class Client {
     final k = conversationKey(held.id);
     var c = held;
     var applied = 0;
+    // The join was done and the app died before its commit was kept: the
+    // one way this phone is in an epoch whose commit the server may never
+    // have held (or the delete failed, and the walk finds the stale state
+    // out of step as before). The entry stays until the walk has looked.
+    var unoffered = false;
     if (_rejoining.containsKey(k)) {
       // Asked of openmls, not the key store's list: a delete whose second
       // step failed leaves the conversation listed and gone (thirty-third
       // fresh review 2026-12-28, measured: the entry was dropped and the
       // conversation lost at the next restart).
       if (await keys.holds(held.id)) {
-        // The delete failed, or the join was done and the app died before
-        // the commit was kept ('commit-missing' finds that).
-        _rejoining.remove(k);
+        unoffered = true;
       } else {
         applied += await _finishRejoin(k);
         c = _conversations[k]!;
       }
     }
-    applied += await _catchUpWalk(c, upTo: upTo);
+    applied += await _catchUpWalk(c, upTo: upTo, rejoinUnoffered: unoffered);
     // A welcome whose commit this walk applied (held before a restart).
     if (_unwelcomed.containsKey(k)) {
       try {
@@ -2316,7 +2319,13 @@ class Client {
     return applied;
   }
 
-  Future<int> _catchUpWalk(Conversation c, {BigInt? upTo}) async {
+  /// [rejoinUnoffered]: this phone joined [c] again and may have died
+  /// before its commit was kept to offer (see [_catchUpNow]).
+  Future<int> _catchUpWalk(
+    Conversation c, {
+    BigInt? upTo,
+    bool rejoinUnoffered = false,
+  }) async {
     final k = conversationKey(c.id);
     if (_unwelcomed.containsKey(k)) {
       await _sendWelcome(k);
@@ -2368,6 +2377,27 @@ class Client {
         for (var e = current - BigInt.one; e > BigInt.zero; e -= BigInt.one) {
           final held = await mailbox.commitAfter(c.id, e - BigInt.one);
           if (held != null && held.extra.isNotEmpty) {
+            if (!rejoinUnoffered) {
+              // This phone reached its epoch by a commit the server held:
+              // one it read from the server, or its own that the server
+              // took (a rejoin's commit, the one applied before it is
+              // offered, is kept to offer again, and [rejoinUnoffered]
+              // covers a death before it was kept). So an answer holding
+              // none is a wrong answer, not a reason to go back to an
+              // older snapshot: the catch-up fails and is tried again.
+              // Rejoined on one such answer, a message waiting in the
+              // epoch was lost (S3, S3b, thirty-fourth fresh review
+              // 2026-12-28, measured).
+              report({
+                'event': 'commit-unanswered',
+                'conversation': k,
+                'epoch': current.toString(),
+                'server-epoch': e.toString(),
+              });
+              throw const MailboxError(
+                "the server gave no commit for this phone's own epoch",
+              );
+            }
             report({
               'event': 'commit-missing',
               'conversation': k,
@@ -2375,6 +2405,9 @@ class Client {
               'server-epoch': e.toString(),
             });
             _checked.add(k);
+            // If the server did take the commit and this answer is wrong,
+            // the others are in this epoch and may have written in it.
+            await _drain(c);
             return _rejoin(c, held, e);
           }
         }
@@ -2404,6 +2437,11 @@ class Client {
           return _rejoin(c, mine, current);
         }
       }
+    }
+    if (rejoinUnoffered) {
+      // In step, or with nothing on the server to rejoin from: the rejoin
+      // is over.
+      _rejoining.remove(k);
     }
     var applied = 0;
     while (true) {

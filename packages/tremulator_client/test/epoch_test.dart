@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
+import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/tremulator_client.dart';
 import 'package:tremulator_keys/memory_history.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
@@ -1234,8 +1238,34 @@ void main() {
       // Written in the rejoined state, which the server does not hold; the
       // app stops before sending it, so it waits in the outbox.
       await dana.prepare(view, 'written before the restart');
-      // The app died before it kept the commit's bytes.
-      dana.history.setState('client-state', null);
+      // The app died before it kept the commit's bytes: its state is as
+      // the rejoin saved it before deleting the stale conversation, the
+      // snapshot it was joining from and the members' keys, and no commit
+      // to offer. (This test used to wipe the whole state, which no death
+      // leaves; the rejoin on a missing commit now needs that entry: S3,
+      // thirty-fourth fresh review 2026-12-28.)
+      final state =
+          jsonDecode(utf8.decode(dana.history.state('client-state')!))
+              as Map<String, Object?>;
+      final k = conversationKey(c.id);
+      expect((state['unoffered']! as Map<String, Object?>).keys, [k]);
+      final from = await bob.mailbox.commitAfter(c.id, BigInt.one);
+      state
+        ..['unoffered'] = <String, Object?>{}
+        ..['offered'] = <String, Object?>{}
+        ..['rejoining'] = {
+          k: {
+            'groupInfo': hexOf(from!.extra[0]),
+            'trusted': [
+              for (final m in await bob.keys.conversations().single.members())
+                hexOf(m.publicKey),
+            ],
+          },
+        };
+      dana.history.setState(
+        'client-state',
+        Uint8List.fromList(utf8.encode(jsonEncode(state))),
+      );
       // The app restarts on the same store; its outbox resends the message,
       // encrypted again.
       final againLog = <Map<String, Object?>>[];
