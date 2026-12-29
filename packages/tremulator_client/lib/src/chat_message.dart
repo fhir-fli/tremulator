@@ -21,6 +21,7 @@ class ChatMessage {
     this.inReplyTo,
     this.ticks = const {},
     this.place,
+    this.unreadable = 0,
   });
 
   /// Reads a row of history written by [record].
@@ -49,6 +50,7 @@ class ChatMessage {
             in ((m['ticks'] as Map<String, Object?>?) ?? const {}).entries)
           e.key: e.value! as int,
       },
+      unreadable: (m['unreadable'] as int?) ?? 0,
     );
   }
 
@@ -94,6 +96,13 @@ class ChatMessage {
   /// history.
   final Place? place;
 
+  /// Above zero for a row that stands in place of messages this phone
+  /// could not read ([Client.unreadable]): how many. Such a row has no
+  /// sender, type or text, and its [id] names no message. Counted once
+  /// for each different blob; one too many if the app died between
+  /// counting a blob and noting it counted.
+  final int unreadable;
+
   /// What is kept in history's record for it: everything not in the row
   /// itself (conversation, id, time and due are columns).
   Uint8List get record => Uint8List.fromList(
@@ -107,6 +116,7 @@ class ChatMessage {
         if (replaces != null) 'replaces': hexOf(replaces!),
         if (inReplyTo != null) 'inReplyTo': hexOf(inReplyTo!),
         if (ticks.isNotEmpty) 'ticks': ticks,
+        if (unreadable > 0) 'unreadable': unreadable,
       }),
     ),
   );

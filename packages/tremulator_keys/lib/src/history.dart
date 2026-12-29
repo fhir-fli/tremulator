@@ -139,6 +139,12 @@ enum MarkKind {
   /// A status for a message with no row here, already handed on: the
   /// conversation, member, message id and status.
   status,
+
+  /// The SHA-256 of a message blob's bytes, read here or counted as
+  /// unreadable: a second copy of the same bytes under another server id
+  /// (a send again after a lost answer) is known by it. Added last: kinds
+  /// are stored by their place in this list.
+  blob,
 }
 
 /// Messages and the client's state, kept on the phone so that only

@@ -776,27 +776,36 @@ void main() {
       await flows(d, dana, bob, c, bobGot, why: 'refusals over');
     });
 
-    test('W8 a message the peer sends meanwhile: measured against the '
-        'same message with no failure', () async {
-      // With the failure.
+    // W8 and W9 first asserted that the message is shown. It cannot be:
+    // the phone joins a later epoch and the keys of the one the message
+    // was written in are gone (RFC 9750 section 6.6). The rule since
+    // (Grey 2026-12-28): a row stands in its place. Both failed before
+    // the row was built.
+    List<ChatMessage> rows(Client dana, Conversation c) => [
+      for (final m in dana.messages(c.id))
+        if (m.unreadable > 0) m,
+    ];
+
+    test('W8 a message the peer sends meanwhile is not read, and a row '
+        'stands in its place', () async {
       final (d, dana, _, bob, c, _) = await waiting();
+      final told = <int>[];
+      dana.unreadable.listen((m) => told.add(m.unreadable));
       await bob.send(bob.keys.conversations().single, 'meanwhile');
       await dana.collect();
       await dana.collect();
-      final withFailure = d.got.contains('meanwhile');
-      final undecryptable = d.events.where((e) => e == 'undecryptable').length;
-      // ignore: avoid_print
-      print(
-        'W8 with the failure: shown $withFailure, '
-        'undecryptable $undecryptable',
-      );
+      expect(d.got, isNot(contains('meanwhile')));
       expect(d.realKeys.conversations(), hasLength(1));
-      // What the comparison run (W9) shows is the baseline.
-      expect(withFailure, isTrue, reason: '${d.events}');
+      final r = rows(dana, c);
+      expect(r, hasLength(1), reason: '${d.events}');
+      expect(r.single.unreadable, 1);
+      expect(r.single.text, isEmpty);
+      expect(r.single.senderName, isEmpty);
+      expect(told, [1]);
     });
 
-    test('W9 baseline for W8: a message sent to a phone that must rejoin, '
-        'no failure anywhere, is shown', () async {
+    test('W9 a message sent to a phone that must rejoin, no failure '
+        'anywhere, is not read, and a row stands in its place', () async {
       final (d, dana, _, bob, c, _) = await pair();
       await bob.collect();
       await breakStep(d, dana, c);
@@ -804,13 +813,175 @@ void main() {
       await bob.send(bob.keys.conversations().single, 'meanwhile');
       await dana.collect();
       await dana.collect();
-      // ignore: avoid_print
-      print(
-        'W9 no failure: shown ${d.got.contains('meanwhile')}, '
-        '${d.events.where((e) => e == 'undecryptable').length} '
-        'undecryptable',
+      expect(d.got, isNot(contains('meanwhile')));
+      final r = rows(dana, c);
+      expect(r, hasLength(1), reason: '${d.events}');
+      expect(r.single.unreadable, 1);
+      // Still there after a restart, and the conversation works.
+      final again = await d.restart();
+      expect(rows(again, c), hasLength(1));
+    });
+
+    test('L1 two lost messages of one epoch: one row, counted 2; the '
+        'same blob collected again is not counted again', () async {
+      final (d, dana, _, bob, c, _) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      final told = <int>[];
+      dana.unreadable.listen((m) => told.add(m.unreadable));
+      final conv = bob.keys.conversations().single;
+      final first = await bob.prepare(conv, 'lost-1');
+      await bob.deliver(first);
+      await bob.send(conv, 'lost-2');
+      await dana.collect();
+      await dana.collect();
+      final r = rows(dana, c);
+      expect(r, hasLength(1), reason: '${d.events}');
+      expect(r.single.unreadable, 2);
+      expect(told, [1, 2]);
+      // The same bytes under another server id.
+      await bob.mailbox.send(
+        to: first.recipients.single,
+        label: Label.message,
+        bytes: first.blob,
       );
-      expect(d.got, contains('meanwhile'), reason: '${d.events}');
+      await dana.collect();
+      expect(rows(dana, c).single.unreadable, 2, reason: '${d.events}');
+      expect(
+        d.events.where((e) => e == 'undecryptable'),
+        hasLength(3),
+        reason: 'the copy was collected and refused',
+      );
+    });
+
+    test('L2 a lost delivered or read report makes no row', () async {
+      final (d, dana, _, bob, c, _) = await pair();
+      await bob.collect();
+      await dana.send(c, 'question');
+      await breakStep(d, dana, c);
+      // Bob reads it and reports delivered and read, in an epoch Dana
+      // will not be in.
+      final seen = <Uint8List>[];
+      bob.incoming.listen((m) => seen.add(m.messageId!));
+      await bob.collect();
+      await bob.flushTicks();
+      await bob.markSeen(bob.keys.conversations().single, seen);
+      await settle(bob);
+      await dana.collect();
+      await dana.collect();
+      final lost = [
+        for (final e in d.log)
+          if (e['event'] == 'undecryptable') e['label'],
+      ];
+      expect(lost, isNotEmpty, reason: 'no report was lost: ${d.events}');
+      expect(lost.toSet(), {'status'});
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
+    });
+
+    test('L3 a second copy of a message already read, met after the '
+        'epoch moved, makes no row', () async {
+      final (d, dana, _, bob, c, _) = await pair();
+      final conv = bob.keys.conversations().single;
+      final o = await bob.prepare(conv, 'read-once');
+      await bob.deliver(o);
+      await dana.collect();
+      expect(d.got, contains('read-once'));
+      await dana.refreshKeys(dana.keys.conversation(c.id));
+      await bob.mailbox.send(
+        to: o.recipients.single,
+        label: Label.message,
+        bytes: o.blob,
+      );
+      await dana.collect();
+      expect(d.events, contains('undecryptable'));
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
+    });
+
+    test('L4 a second copy in the same epoch makes no row (bytes that '
+        'are no MLS message the server refuses, 422)', () async {
+      final (d, dana, _, bob, c, _) = await pair();
+      final conv = bob.keys.conversations().single;
+      final o = await bob.prepare(conv, 'read-once');
+      await bob.deliver(o);
+      await dana.collect();
+      await bob.mailbox.send(
+        to: o.recipients.single,
+        label: Label.message,
+        bytes: o.blob,
+      );
+      await expectLater(
+        bob.mailbox.send(
+          to: o.recipients.single,
+          label: Label.message,
+          bytes: Uint8List.fromList(List.filled(40, 7)),
+        ),
+        throwsA(isA<MailboxError>()),
+      );
+      await dana.collect();
+      expect(d.events, contains('undecryptable'));
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
+    });
+
+    test("L6 a blob under the conversation's id and the phone's own "
+        'epoch number, from someone not in it, makes a row: nothing '
+        'readable without the keys proves who wrote it', () async {
+      final (d, dana, _, _, c, _) = await pair();
+      final mallory = await device('mallory-phone').start();
+      final fake = await mallory.keys.start(id: c.id);
+      final at = await dana.keys.conversation(c.id).epoch();
+      while (await fake.epoch() < at) {
+        await fake.refreshKeys();
+        await fake.confirm();
+      }
+      final to = await mallory.mailbox.findDevice('dana-phone');
+      await mallory.mailbox.send(
+        to: to!,
+        label: Label.message,
+        bytes: await fake.encrypt(Uint8List.fromList(utf8.encode('x'))),
+      );
+      await dana.collect();
+      expect(d.got, ['zero']);
+      final r = rows(dana, c);
+      expect(r, hasLength(1), reason: '${d.events}');
+      expect(r.single.senderName, isEmpty);
+    });
+
+    test('L7 a blob for a conversation this phone is not in makes no '
+        'row', () async {
+      final (d, dana, _, _, c, _) = await pair();
+      final mallory = await device('mallory-phone').start();
+      final other = await mallory.keys.start();
+      final to = await mallory.mailbox.findDevice('dana-phone');
+      await mallory.mailbox.send(
+        to: to!,
+        label: Label.message,
+        bytes: await other.encrypt(Uint8List.fromList(utf8.encode('x'))),
+      );
+      await dana.collect();
+      expect(d.events, contains('undecryptable'));
+      expect(rows(dana, c), isEmpty);
+      expect(dana.messages(other.id), isEmpty);
+    });
+
+    test('L5 marking the row read tells the sender nothing', () async {
+      final (d, dana, _, bob, c, _) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      await bob.send(bob.keys.conversations().single, 'meanwhile');
+      await dana.collect();
+      await dana.collect();
+      await settle(dana);
+      await bob.collect();
+      await settle(bob);
+      final row = rows(dana, c).single;
+      expect(
+        await dana.markSeen(dana.keys.conversation(c.id), [row.id]),
+        isTrue,
+      );
+      await settle(dana);
+      expect(await bob.collect(), 0, reason: 'a blob went to Bob');
     });
 
     test('W10 two conversations each waiting for a rejoin are both '

@@ -828,7 +828,7 @@ seconds).
   - The resend a collect starts on its own threw an uncaught key error
     when the outbox could not be read (N1): reported now
     (`resend-failed`).
-  Seven still fail, left failing, each a design item of its own:
+  Seven failed then, each a design item of its own:
   - D1, D2, D3: anyone who can create a Device can post one under
     another phone's name, or take a phone's key packages: that phone is
     locked out at its next start (D1), a message to it is filed as sent
@@ -841,19 +841,71 @@ seconds).
     before it has collected the other's welcome, make two conversations
     on each phone; messages flow in both. No rule here says which one
     stands.
-  - W8, W9: a message sent to a phone that then rejoins is deleted there
-    unread (`undecryptable`), with or without any failure: a phone that
-    rejoins holds no keys for the epoch it left. RFC 9750 section 6.6
-    (rfc-editor.org text, read 2026-12-28): rejoining "does not provide
-    the member with access to group messages exchanged during the state
-    loss window" and "Applications may choose various configurations for
-    providing lost messages". Survey of what others do, 2026-12-28
-    (sources in the survey's files, not checked a second time): Signal's
-    receiver asks the sender to resend (`DecryptionErrorMessage`, sender
-    keeps content 14 days); Matrix's receiver asks for the key; Wire
-    (MLS) resends nothing and tells the person messages may be missing.
-    All show something in the message's place; none drops it silently,
-    as this client does now.
+  Five still fail, left failing (D1 to D3, P3, P4 above). W8 and W9 are
+  closed by the row below.
+  Unreadable row (2026-12-28; Grey, asked "Should the receiving phone
+  show a row saying 'A message could not be read. Ask the sender to send
+  it again'?": "Yes"). A message sent to a phone that then rejoins cannot
+  be read there, with or without any failure: a phone that rejoins holds
+  no keys for the epoch it left. RFC 9750 section 6.6 (rfc-editor.org
+  text, read 2026-12-28): rejoining "does not provide the member with
+  access to group messages exchanged during the state loss window" and
+  "Applications may choose various configurations for providing lost
+  messages". It was deleted unread (`undecryptable`) and nobody was told.
+  What others do, read twice (2026-12-28, the second reader not told the
+  first's findings; files named are the readers' copies of the sources):
+  - Signal: the sender marks each message with a content hint the
+    receiver can read without the session. Signal-Android
+    MessageDecryptor.kt: DEFAULT, "we need to insert an error right
+    away"; RESENDABLE, the receiver asks again (`DecryptionErrorMessage`,
+    SendRetryReceiptJob) and the row waits an hour
+    (PendingRetryReceiptManager `RETRY_RECEIPT_LIFESPAN`, 1 hour);
+    IMPLICIT, "no error message is needed". The sender keeps what it
+    sent 14 days (MessageSendLogTables, RemoteConfig), at most 10
+    requests in 3 hours (RemoteConfig), and checks group membership and
+    identity before sending again (ResendMessageJob).
+  - WhatsApp: shows "Waiting for this message. This may take a while."
+    and tells the person "ask the sender to resend the message"
+    (faq.whatsapp.com/3398056720476987). No request for it in its
+    public papers.
+  - Matrix: Element shows "Unable to decrypt message"; the phone asks
+    for the key, not the message (`m.room_key_request`), answered only
+    for "the verified devices of the same user".
+  - Wire (MLS): rejoins by external commit and asks for nothing again;
+    it keeps a row for some failures (`persistMLSDecryptionFailure`) and
+    after a rejoin a notice (`insertLostCommitSystemMessage`); many
+    failures show nothing (MLSMessageFailureHandler, `Ignore`). It keeps
+    three past epochs' keys.
+  - RFC 9420, RFC 9750, openmls, the MIMI drafts: no request to send
+    again is defined.
+  Corrections to the first reading: not all show something every time
+  (Wire does not); the first reader's "WhatsApp strings" file was
+  Wire's. What is built, the part common to Signal and WhatsApp:
+  - A row in the message's place: `ChatMessage.unreadable` above zero,
+    with no sender, type or text; `Client.unreadable` tells the app. One
+    row for each conversation and epoch number, counted once for each
+    different blob (`MarkKind.blob`, the SHA-256 of the bytes, also
+    marked for every message read, so a second copy of a read message
+    met in a later epoch is not counted). Due as a message stored then
+    would be. The words are the screen's (step 4).
+  - Only for a blob labelled a message, an MLS application message by
+    its header, for a conversation the phone is in or is rejoining.
+    Call setup makes no row. A delivered or read report makes none: it
+    now goes under a label of its own, `status`, as Signal's IMPLICIT
+    hint does. Signal's hint is hidden from its server; this label is
+    not (THREAT-MODEL.md, A1). A report is still handled by what it
+    holds, whatever its label.
+  - The row names nobody: nothing readable without the keys proves who
+    wrote the blob. Anyone who can put a blob on the server for the
+    phone can make a row appear or raise its count (review33_test.dart
+    L6): at most one row for each conversation and epoch number.
+  - Marking the row read tells nobody.
+  - Not built: asking the sender to send again by machine (Signal's
+    loop). The sender keeps its sent messages for the limit, so it can
+    be added.
+  Tests: review33_test.dart W8, W9 (rewritten: they asserted the message
+  is shown, which cannot be) and L1 to L7. Each rule was broken in turn
+  and a named test failed (7 rules, 7 caught).
 
 ## Proof
 

@@ -15,7 +15,16 @@ enum Label {
   message('message'),
 
   /// Call setup, itself encrypted.
-  call('call');
+  call('call'),
+
+  /// A delivered or read report, itself encrypted. Told apart from a
+  /// message outside the encryption so that a phone that cannot read one
+  /// shows nothing for it: a lost report is not a lost message. Signal
+  /// does the same with its content hint (Signal-Android
+  /// MessageDecryptor.kt, read 2026-12-28: "The content hint is
+  /// $contentHint, so no error message is needed" for IMPLICIT), which
+  /// its server cannot see; this label the server can.
+  status('status');
 
   const Label(this.code);
 

@@ -6,7 +6,7 @@ Draft. Gate 0 closes when Grey has signed off on the in/out columns.
 
 | # | Adversary | Tremulator must prevent | Tremulator does not prevent |
 |---|---|---|---|
-| A1 | Whoever operates the server (us, a deployment, a hosting provider) | reading message content, media, or attachments | seeing who talked to whom, when, how long, how big |
+| A1 | Whoever operates the server (us, a deployment, a hosting provider) | reading message content, media, or attachments | seeing who talked to whom, when, how long, how big; telling a call setup and a delivered or read report from a message by its label (the label lets a phone that cannot read a report show nothing for it, F01-STEP3-PLAN.md, thirty-fourth round) |
 | A2 | Network observer in-country, including a lawful-intercept order on the carrier | content | that a clinical conversation happened, and with which endpoint |
 | A3 | A seized or stolen handset, powered off | reading stored history without the device credential | anything, if the device is unlocked when seized |
 | A4 | A seized handset, unlocked, at a border or checkpoint | nothing | everything. This is a duress problem, not a crypto problem. See Q7 |

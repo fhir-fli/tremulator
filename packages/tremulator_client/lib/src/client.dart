@@ -252,6 +252,23 @@ class Client {
   Stream<Incoming> get incoming => _incoming.stream;
   final StreamController<Incoming> _incoming = StreamController.broadcast();
 
+  /// The row that stands in place of messages this phone could not read,
+  /// each time one is made or its count grows ([ChatMessage.unreadable]).
+  ///
+  /// A message written in an epoch this phone has left cannot be read: the
+  /// keys are gone (RFC 9750 section 6.6, rfc-editor.org text read
+  /// 2026-12-28, of a member that rejoins: it "does not provide the member
+  /// with access to group messages exchanged during the state loss
+  /// window", and "Applications may choose various configurations for
+  /// providing lost messages"). It is deleted from the server as before,
+  /// and a row is kept in its place so the person can ask for it again
+  /// (Grey 2026-12-28). One row for each conversation and epoch, due as a
+  /// message stored then would be. Nothing in the blob that can be read
+  /// without its keys is proof of who wrote it, so the row names nobody.
+  Stream<ChatMessage> get unreadable => _unreadableRows.stream;
+  final StreamController<ChatMessage> _unreadableRows =
+      StreamController.broadcast();
+
   /// Delivered and seen ticks from the other members, as they arrive.
   Stream<Tick> get ticks => _ticks.stream;
   final StreamController<Tick> _ticks = StreamController.broadcast();
@@ -980,7 +997,7 @@ class Client {
     for (final to in o.recipients) {
       final a = await mailbox.sendAnswer(
         to: to,
-        label: Label.message,
+        label: o._chat ? Label.message : Label.status,
         bytes: o.blob,
         uploadKey: o.uploadKey,
       );
@@ -1267,14 +1284,25 @@ class Client {
     // fresh reviews 2026-12-28, measured: [1, 2, 1] with the note held,
     // refused, or not yet written).
     final k = conversationKey(conversation.id);
-    for (final id in messageIds) {
+    // A row that stands for unreadable messages is no message: nobody is
+    // told it was read.
+    final read = [
+      for (final id in messageIds)
+        if (!_isUnreadableRow(id)) id,
+    ];
+    for (final id in read) {
       _readUnnoted[hexOf(id)] = k;
     }
     _queueTicks(conversation, [
-      for (final id in messageIds) (messageId: id, status: Status.read.code),
+      for (final id in read) (messageId: id, status: Status.read.code),
     ]);
     _noteReads();
     return flushTicks();
+  }
+
+  bool _isUnreadableRow(Uint8List id) {
+    final row = history.findId(id);
+    return row != null && _recordOf(row.record)['unreadable'] != null;
   }
 
   /// Messages read here whose row does not say so yet, by message id
@@ -1784,7 +1812,9 @@ class Client {
   /// The conversation lock a collected blob is claimed under: a message's
   /// or call's conversation, or null for what no drain handles.
   String? _lockKeyOf(Envelope e) {
-    if (e.label != Label.message && e.label != Label.call) {
+    if (e.label != Label.message &&
+        e.label != Label.status &&
+        e.label != Label.call) {
       return null;
     }
     try {
@@ -1806,15 +1836,12 @@ class Client {
     }
     var handled = 0;
     try {
-      await _handle(e, locked: locked);
-      handled = 1;
-    } on KeysError catch (err) {
-      report({
-        'event': 'undecryptable',
-        'id': e.id,
-        'label': e.label.code,
-        'error': err.message,
-      });
+      try {
+        await _handle(e, locked: locked);
+        handled = 1;
+      } on KeysError catch (err) {
+        await _lost(e, err);
+      }
     } on MailboxError catch (err) {
       // The server went away mid-blob: leave it there for next time.
       _taken.remove(e.id);
@@ -1999,6 +2026,7 @@ class Client {
       report({'event': 'ticks-waiting-at-close', 'count': ticksWaiting});
     }
     await _incoming.close();
+    await _unreadableRows.close();
     await _ticks.close();
     mailbox.close();
     await _purges;
@@ -2073,6 +2101,7 @@ class Client {
           'from': e.from,
         });
       case Label.message:
+      case Label.status:
       case Label.call:
         final id = peekConversationId(e.bytes);
         // Under the conversation's lock, from the epoch check to the
@@ -2128,10 +2157,25 @@ class Client {
       throw const MailboxError('no server time to date a message by');
     }
     void Function()? handOn;
-    if (e.label == Label.message) {
+    // What the blob holds decides how it is handled, not its label: a
+    // report labelled a message, or the other way round, is still kept
+    // as what it is.
+    if (e.label != Label.call) {
       final seen = await c.inspect(e.bytes);
       if (seen != null) {
         handOn = await _keep(c, e, seen, date);
+      }
+      if (e.label == Label.message) {
+        // Before the taken mark: a blob marked taken is never looked at
+        // again, and a second copy of it met in a later epoch must not be
+        // counted unreadable ([_lost]).
+        await _stored(
+          () => history.mark(
+            MarkKind.blob,
+            _blobMark(e.bytes),
+            date.add(limit).add(limit),
+          ),
+        );
       }
     }
     await _stored(
@@ -2785,7 +2829,9 @@ class Client {
       return;
     }
     for (final e in await _readWaiting()) {
-      if (e.label != Label.message && e.label != Label.call) {
+      if (e.label != Label.message &&
+          e.label != Label.status &&
+          e.label != Label.call) {
         continue;
       }
       try {
@@ -2800,7 +2846,11 @@ class Client {
         continue;
       }
       try {
-        await _handle(e, locked: true);
+        try {
+          await _handle(e, locked: true);
+        } on KeysError catch (err) {
+          await _lost(e, err);
+        }
       } on MailboxError {
         // The phone's own store, or no server time: the blob stays on the
         // server, and the next collect handles it (second fresh review
@@ -2808,16 +2858,134 @@ class Client {
         // unread).
         _taken.remove(e.id);
         rethrow;
-      } on KeysError catch (err) {
-        report({
-          'event': 'undecryptable',
-          'id': e.id,
-          'label': e.label.code,
-          'error': err.message,
-        });
       }
       await mailbox.acknowledge(e.id);
     }
+  }
+
+  /// The id of the row that stands for what could not be read in
+  /// [conversation] from [epoch] ([unreadable]): a hash no MIMI message
+  /// id, itself a hash of other things, will equal.
+  static Uint8List unreadableId(Uint8List conversation, BigInt epoch) =>
+      Uint8List.fromList(
+        sha256.convert([
+          ...utf8.encode('tremulator unreadable:'),
+          ...conversation,
+          ...utf8.encode(':$epoch'),
+        ]).bytes,
+      );
+
+  static Uint8List _blobMark(Uint8List bytes) =>
+      Uint8List.fromList(sha256.convert(bytes).bytes);
+
+  /// Reports a blob that could not be read, and for a chat message lost
+  /// for good keeps a row in its place ([unreadable]). The caller
+  /// acknowledges it afterwards; a store failure or no server time throws
+  /// [MailboxError] and the blob stays on the server.
+  ///
+  /// Lost for good: labelled a message (a report or call setup shows
+  /// nothing), an MLS application message by its header, for a
+  /// conversation this phone is in or is rejoining, and not the same bytes
+  /// as a blob read or counted already (a second copy). Whatever epoch its
+  /// header names: the keys of an earlier one are gone, and one in the
+  /// phone's own epoch number that does not open was written in a state
+  /// the phone is not in (two states can share a number) or by nobody in
+  /// the conversation. None of this is proof the blob came from a member:
+  /// anyone who can put a blob on the server for this phone can make a
+  /// row appear, one for each conversation and epoch number, or raise its
+  /// count.
+  Future<void> _lost(Envelope e, KeysError err) async {
+    report({
+      'event': 'undecryptable',
+      'id': e.id,
+      'label': e.label.code,
+      'error': err.message,
+    });
+    if (e.label != Label.message) {
+      return;
+    }
+    final Uint8List id;
+    final BigInt at;
+    try {
+      id = peekConversationId(e.bytes);
+      at = peekEpoch(e.bytes);
+    } on KeysError {
+      return;
+    }
+    if (peekKind(e.bytes) != BlobKind.message) {
+      return;
+    }
+    final k = conversationKey(id);
+    if (!_rejoining.containsKey(k) && !_conversations.containsKey(k)) {
+      return;
+    }
+    await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
+  }
+
+  Future<void> _countLost(Envelope e, Uint8List id, BigInt at) async {
+    final mark = _blobMark(e.bytes);
+    if (history.marked(MarkKind.blob, mark)) {
+      return;
+    }
+    final date = _dateOf[e] ?? clock.confirmed;
+    if (date == null) {
+      throw const MailboxError('no server time to date a message by');
+    }
+    final time = _storedBy(e, date);
+    final due = time.add(limit);
+    if (!due.isAfter(date)) {
+      // Would have been deleted by now had it been read.
+      return;
+    }
+    final rowId = unreadableId(id, at);
+    final row = history.findId(rowId);
+    final ChatMessage shown;
+    if (row == null) {
+      shown = ChatMessage(
+        conversation: id,
+        id: rowId,
+        time: time,
+        due: due,
+        outgoing: false,
+        senderName: '',
+        contentType: '',
+        text: '',
+        unreadable: 1,
+      );
+      await history.keep(
+        conversation: id,
+        id: rowId,
+        time: time,
+        due: due,
+        record: shown.record,
+      );
+      _setPurgeTimer();
+    } else {
+      final before = ChatMessage.fromKept(row);
+      shown = ChatMessage(
+        conversation: before.conversation,
+        id: before.id,
+        time: before.time,
+        due: before.due,
+        outgoing: false,
+        senderName: '',
+        contentType: '',
+        text: '',
+        unreadable: before.unreadable + 1,
+        place: before.place,
+      );
+      await history.update(row, shown.record);
+    }
+    // After the row: a crash between the two counts the blob twice, the
+    // other order would lose it.
+    await history.mark(MarkKind.blob, mark, due.add(limit));
+    report({
+      'event': 'unreadable-row',
+      'conversation': conversationKey(id),
+      'epoch': '$at',
+      'count': shown.unreadable,
+    });
+    _unreadableRows.add(shown);
   }
 
   /// Messages kept in this run and not yet handed on (a later step's store
