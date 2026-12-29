@@ -1226,8 +1226,65 @@ void main() {
       for (var i = 0; i < 3; i++) {
         await again.collect().timeout(const Duration(seconds: 30));
       }
+      // As the review wrote this test the conversation was expected to
+      // stay gone here, until the peer's next key change. The fix does
+      // better: the server still holds an undamaged copy of the snapshot,
+      // beside the commit, and the phone joins from that at once, after
+      // the checks the kept one passed.
+      expect(d.count('kept-snapshot-refused'), 1, reason: '${d.events}');
+      expect(
+        d.realKeys.conversations(),
+        hasLength(1),
+        reason: 'still waiting on the damaged snapshot\n${d.events}',
+      );
+      await flows(d, again, b, bob, c, why: 'after the damaged snapshot');
+    });
+
+    test('S2b the kept snapshot is damaged and the server holds nothing '
+        'it can be replaced by yet (its own copy is refused too): collects '
+        'end, the conversation stays gone, and it comes back once the '
+        'server holds a newer snapshot', () async {
+      final (d, dana, b, bob, c) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      var failed = 0;
+      d.faults.on = (call, inv) {
+        if (call == 'k:rejoin' && failed == 0) {
+          failed++;
+          throw const KeysError('the key store failed once');
+        }
+      };
+      await dana.collect();
+      await settle(dana);
+      expect(failed, 1, reason: '${d.events}');
+      await d.kill();
+      final h = await d.openRealHistory();
+      final state =
+          jsonDecode(utf8.decode(h.state('client-state')!))
+              as Map<String, Object?>;
+      final rejoining = state['rejoining']! as Map<String, Object?>;
+      final entry = rejoining.values.single! as Map<String, Object?>;
+      final gi = bytesOfHex(entry['groupInfo']! as String);
+      gi[gi.length - 3] ^= 0xff;
+      entry['groupInfo'] = hexOf(gi);
+      h.setState('client-state', bytesOf(jsonEncode(state)));
+      await h.close();
+      final again = await d.start();
+      // The key store's check refuses every snapshot for now, as openmls
+      // would one it cannot join from.
+      var refuse = true;
+      d.faults.on = (call, inv) {
+        if (call == 'k:verifySnapshot' && refuse) {
+          throw const RejoinRefused('the snapshot does not verify');
+        }
+      };
+      for (var i = 0; i < 3; i++) {
+        await again.collect().timeout(const Duration(seconds: 30));
+      }
       expect(d.realKeys.conversations(), isEmpty, reason: '${d.events}');
+      expect(d.count('rejoin-refused'), greaterThan(0));
       // Bob changes his key: the server holds a newer commit and snapshot.
+      refuse = false;
       await bob.collect();
       await bob.refreshKeys(bob.keys.conversations().single);
       for (var i = 0; i < 3; i++) {
@@ -1238,7 +1295,7 @@ void main() {
         hasLength(1),
         reason: 'still waiting on the damaged snapshot\n${d.events}',
       );
-      await flows(d, again, b, bob, c, why: 'after the damaged snapshot');
+      await flows(d, again, b, bob, c, why: 'after a newer snapshot');
     });
 
     test('S3 the server answers one commit read as if it held none (the '

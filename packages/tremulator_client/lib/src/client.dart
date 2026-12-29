@@ -2313,7 +2313,27 @@ class Client {
       if (await keys.holds(held.id)) {
         unoffered = true;
       } else {
-        applied += await _finishRejoin(k);
+        try {
+          applied += await _finishRejoin(k);
+        } on BytesRefused catch (err) {
+          // The kept snapshot cannot be joined from, now or ever (its
+          // saved bytes are damaged, or openmls refuses it): tried again
+          // at every catch-up, the conversation never came back, even
+          // once the server held a newer one (S2, thirty-fourth fresh
+          // review 2026-12-28, measured). The server's newest takes its
+          // place if it passes the checks the kept one passed.
+          report({
+            'event': 'kept-snapshot-refused',
+            'conversation': k,
+            'error': err.message,
+          });
+          if (!await _rejoinFromServer(k)) {
+            // Nothing on the server to join from yet: the conversation
+            // is still gone, and the next catch-up looks again.
+            return applied;
+          }
+          applied++;
+        }
         c = _conversations[k]!;
       }
     }
@@ -2641,6 +2661,65 @@ class Client {
     if (_rejoining.containsKey(k)) {
       await _catchUp(_conversations[k] ?? keys.conversation(bytesOfHex(k)));
     }
+  }
+
+  /// Replaces the snapshot kept for the unfinished rejoin of conversation
+  /// [k] with the one beside the newest commit the server holds, and joins
+  /// from it: false, with nothing changed, if the server holds none that
+  /// passes [KeyStore.verifySnapshot] against the members' keys kept with
+  /// the old one.
+  Future<bool> _rejoinFromServer(String k) async {
+    final id = bytesOfHex(k);
+    final kept = _rejoining[k]!;
+    // From the kept snapshot's epoch if it can still be read, else from
+    // the start: `commitAfter(e)` answers the commit into e + 1.
+    var epoch = BigInt.zero;
+    try {
+      final from = kept.snapshot.epoch - BigInt.one;
+      if (from > BigInt.zero && await mailbox.commitAfter(id, from) != null) {
+        epoch = from;
+      }
+    } on BytesRefused {
+      // Too damaged to say.
+    }
+    Envelope? newest;
+    while (true) {
+      final next = await mailbox.commitAfter(id, epoch);
+      if (next == null) {
+        break;
+      }
+      newest = next;
+      epoch += BigInt.one;
+    }
+    final Snapshot snapshot;
+    try {
+      if (newest == null || newest.extra.isEmpty) {
+        throw const BytesRefused('no snapshot beside the commit');
+      }
+      snapshot = Snapshot(groupInfo: newest.extra[0]);
+      await keys.verifySnapshot(
+        snapshot,
+        id: id,
+        trusted: kept.trusted,
+        epoch: epoch,
+      );
+    } on BytesRefused catch (err) {
+      report({
+        'event': 'rejoin-refused',
+        'conversation': k,
+        'error': err.message,
+      });
+      return false;
+    }
+    _rejoining[k] = (snapshot: snapshot, trusted: kept.trusted);
+    try {
+      _saveState();
+    } on Object {
+      _rejoining[k] = kept;
+      rethrow;
+    }
+    await _finishRejoin(k);
+    return true;
   }
 
   /// Joins conversation [k] from the snapshot kept in [_rejoining] and

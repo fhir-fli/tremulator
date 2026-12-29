@@ -89,6 +89,10 @@ class Snapshot {
   /// that the members of the group have arrived at the same state of the
   /// group." Throws [KeysError] if [groupInfo] is not well formed.
   Uint8List get confirmationTag => confirmationTagOf(groupInfo);
+
+  /// The epoch this is a snapshot of, read from [groupInfo]. Throws
+  /// [BytesRefused] if [groupInfo] is not well formed.
+  BigInt get epoch => epochOf(groupInfo);
 }
 
 /// What came out of [Conversation.receive].
