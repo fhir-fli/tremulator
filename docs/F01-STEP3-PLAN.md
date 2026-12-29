@@ -906,6 +906,54 @@ seconds).
   Tests: review33_test.dart W8, W9 (rewritten: they asserted the message
   is shown, which cannot be) and L1 to L7. Each rule was broken in turn
   and a named test failed (7 rules, 7 caught).
+  Thirty-fourth fresh review (2026-12-28, against 6f6db71d, Fable 5.2,
+  told to write new tests): 39 tests, 14 failing, each 3 runs in 3 by
+  the reviewer and once more in the main tree (review34_test.dart: 21
+  pass, 14 fail; review34_keys_test.dart: 4 pass by the reviewer, not
+  run again). NONE FIXED YET; the 14 are left failing.
+  A readable message lost:
+  - N5 (at epoch, inspect, members): one failure of the key store's own
+    storage while a readable message is handled is taken for "cannot
+    decrypt": the message is deleted from the server unread, and now a
+    row is kept too. `_collectOne` treats every KeysError alike. Older
+    than the row.
+  - S3, S3b: the server answering one commit read as if it held none
+    makes the phone report `commit-missing` and rejoin; a readable
+    message waiting in its epoch is lost (`_rejoin` does not drain
+    first). Whether fhirant ever answers so is not tested.
+  - S1: a member's commit posted under the message label, never offered
+    to the server, is applied by `_handleMessage` with no drain; the
+    message behind it is lost, then a rejoin. Only a member can do it.
+  Stuck:
+  - S2: a kept rejoin snapshot that can never be joined (its saved
+    bytes damaged on disk; no real openmls refusal reproduced): the
+    conversation never comes back, even once the server holds a newer
+    snapshot.
+  The row shown wrongly:
+  - U2, U2b: the store refusing the blob mark with the app alive counts
+    one lost message again at every collect (2 after one refusal, 6
+    after five). The doc said only a death could.
+  - U17: two messages lost in one epoch, stored 9 days 23 hours apart:
+    the row is due with the first, and is deleted while the second is
+    2 hours old.
+  - U11: a message lost to a rejoin, then sent again from the sender's
+    outbox and read: the row still says a message could not be read.
+  - N5 at receive: the message is kept and reported delivered, and not
+    handed on `incoming` in that run.
+  - U12: a second loss in an old epoch raises the count of a row that
+    sits above a newer message.
+  - U15b: a message sent under the status label is read with no blob
+    mark; the same bytes under the message label then make a row. Needs
+    a sender that labels wrongly.
+  Held: 25 tests (store failures and kills at the row, the mark and the
+  acknowledgement; three collects at once; a drain and a collect on one
+  blob; paging; purge; ticks under the new label through restarts and
+  resends; about 80,000 damaged inputs to the content readers; four on
+  history_io). Not reached: a message shown twice (suspected path: a
+  kill between keep and the handed mark, then a resealed copy due in
+  another hour); peek.dart and mls_message.dart directly; proposals
+  posted as messages; sent-message due times; a collect answer with no
+  Date.
   One chat for two phones (P3, P4). PROPOSED 2026-12-28, waiting for
   Grey; not built.
   The fault: each phone that starts a chat makes a conversation under a
