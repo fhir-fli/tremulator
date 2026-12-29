@@ -2182,18 +2182,19 @@ class Client {
         throw const BytesRefused('not a message: a change or a proposal');
       }
       handOn = await _keep(c, e, seen, date);
-      if (e.label == Label.message) {
-        // Before the taken mark: a blob marked taken is never looked at
-        // again, and a second copy of it met in a later epoch must not be
-        // counted unreadable ([_lost]).
-        await _stored(
-          () => history.mark(
-            MarkKind.blob,
-            _blobMark(e.bytes),
-            date.add(limit).add(limit),
-          ),
-        );
-      }
+      // Before the taken mark: a blob marked taken is never looked at
+      // again, and a second copy of it met in a later epoch must not be
+      // counted unreadable ([_lost]). Whatever its label: a message read
+      // under the status label had no mark, and its bytes sent again
+      // under the message label made a row for a message that was read
+      // (U15b, thirty-fourth fresh review 2026-12-28, measured).
+      await _stored(
+        () => history.mark(
+          MarkKind.blob,
+          _blobMark(e.bytes),
+          date.add(limit).add(limit),
+        ),
+      );
     }
     await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
