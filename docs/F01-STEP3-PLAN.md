@@ -906,6 +906,40 @@ seconds).
   Tests: review33_test.dart W8, W9 (rewritten: they asserted the message
   is shown, which cannot be) and L1 to L7. Each rule was broken in turn
   and a named test failed (7 rules, 7 caught).
+  One chat for two phones (P3, P4). PROPOSED 2026-12-28, waiting for
+  Grey; not built.
+  The fault: each phone that starts a chat makes a conversation under a
+  random id, so two people who each tap Start chat have two chats, and
+  so does one who taps it before the other's invitation has arrived.
+  What others do, one source read (2026-12-28): Wire, on MLS like this
+  client. Its server names the one conversation for two users, the
+  first phone to set it up wins, the other joins it (kalium
+  MLSOneOnOneConversationResolver.kt: if an established group is held,
+  "skipping"; else fetchMLSOneToOneConversation, then
+  joinExistingMLSConversationUseCase). WhatsApp, Signal and Matrix were
+  not read for this: unknown here.
+  The plan, Wire's shape with this server's rule "one commit for an
+  epoch, the first kept" as the judge:
+  - The conversation's id is worked out from the two phones' Device ids
+    and a slot number, starting at 0, so both phones reach the same id.
+  - The phone whose first commit the server keeps has made the chat. The
+    other drops its own copy, collects, and joins by the invitation.
+    Opening a chat that exists returns it.
+  - An id anyone can work out can be taken first by a third phone (today
+    nobody can guess the id, and `_differsFromServer` leans on that). So
+    a slot counts only if the first commit kept by the server is signed
+    by one of the two phones (the key the server lists for the Device
+    today, the signed roster's after F26). A slot taken by anyone else
+    is skipped and the next number tried, by both phones alike.
+  - An invitation that arrives for the id while this phone's own copy is
+    still unsettled is left on the server until it is settled (today it
+    would be refused and deleted).
+  Changes: client.dart (open, the first-commit walk, the welcome
+  handler); tests P3, P4 and new ones for the third phone, the kill
+  between steps and the lost answer. `open` called twice for one peer
+  returns one conversation, which is a change for its callers.
+  Limits: the other member's name is still whatever their phone claims
+  until F26; a third phone can waste slots, one request each to skip.
 
 ## Proof
 
