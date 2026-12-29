@@ -499,6 +499,59 @@ class _History implements History {
   });
 
   @override
+  Future<void> move(
+    Kept kept, {
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  }) => _serial(() async {
+    _checkOpen();
+    if (!_keys.containsKey(kept.hour)) {
+      // Purged meanwhile: nothing to move.
+      return;
+    }
+    final hour = hourOf(due);
+    final t = time.microsecondsSinceEpoch;
+    final d = due.microsecondsSinceEpoch;
+    await _ensureHour(hour);
+    _guard(() {
+      final here = _hour(kept.hour).select(
+        'SELECT 1 FROM message WHERE row = ? AND id = ?',
+        [kept.row, kept.id],
+      );
+      if (here.isEmpty) {
+        // A stale Kept: its hour was purged and kept in again.
+        return;
+      }
+      final db = _hour(hour);
+      final have = db.select('SELECT row FROM message WHERE id = ?', [
+        kept.id,
+      ]).firstOrNull;
+      if (have == null) {
+        db.execute(
+          'INSERT INTO message (conversation, id, time, due, record) '
+          'VALUES (?, ?, ?, ?, ?)',
+          [kept.conversation, kept.id, t, d, record],
+        );
+      } else {
+        // The row itself, moved within its hour, or a copy left in the
+        // new hour by a move a death cut short.
+        db.execute(
+          'UPDATE message SET time = ?, due = ?, record = ? WHERE row = ?',
+          [t, d, record, have['row']],
+        );
+      }
+      // The new copy is written: every other copy goes, the one moved
+      // and any an earlier move left behind.
+      for (final other in hours) {
+        if (other != hour) {
+          _hour(other).execute('DELETE FROM message WHERE id = ?', [kept.id]);
+        }
+      }
+    });
+  });
+
+  @override
   List<Kept> messages(
     Uint8List conversation, {
     Place? olderThan,

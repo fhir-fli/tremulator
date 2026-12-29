@@ -87,6 +87,37 @@ class _MemoryHistory implements History {
   }
 
   @override
+  Future<void> move(
+    Kept kept, {
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  }) async {
+    final from = _rows[kept.hour];
+    if (from == null ||
+        !from.any((k) => k.row == kept.row && _same(k.id, kept.id))) {
+      return;
+    }
+    final hour = hourOf(due);
+    for (final rows in _rows.values) {
+      rows.removeWhere((k) => _same(k.id, kept.id));
+    }
+    _rows
+        .putIfAbsent(hour, () => [])
+        .add(
+          Kept(
+            hour: hour,
+            row: hour == kept.hour ? kept.row : _next++,
+            conversation: kept.conversation,
+            id: kept.id,
+            time: time,
+            due: due,
+            record: record,
+          ),
+        );
+  }
+
+  @override
   Future<void> update(Kept kept, Uint8List record) async {
     final rows = _rows[kept.hour];
     if (rows == null) {

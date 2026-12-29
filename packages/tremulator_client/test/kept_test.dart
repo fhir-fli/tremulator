@@ -183,6 +183,17 @@ class CrashingHistory implements History {
   }
 
   @override
+  Future<void> move(
+    Kept kept, {
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  }) async {
+    _step('move');
+    return inner.move(kept, time: time, due: due, record: record);
+  }
+
+  @override
   List<Kept> messages(
     Uint8List conversation, {
     Place? olderThan,

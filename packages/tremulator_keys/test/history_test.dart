@@ -213,6 +213,99 @@ void main() {
     }
   });
 
+  test('move gives a row a new time, due time and record under its id: in '
+      'its hour, and into a later hour, where a purge of the old hour '
+      'leaves it; a copy an unfinished move left behind goes; a purged '
+      'row is not moved', () async {
+    for (final h in [await p.open(), memoryHistory()]) {
+      final id = bytes('id-row');
+      Future<void> keepRow(String text, DateTime due) async {
+        await h.keep(
+          conversation: bytes('conversation'),
+          id: id,
+          time: due.subtract(const Duration(hours: 1)),
+          due: due,
+          record: bytes(text),
+        );
+      }
+
+      List<Kept> all() => [
+        for (final k in h.messages(bytes('conversation')))
+          if (utf8.decode(k.id) == 'id-row') k,
+      ];
+      await keepRow('one', at(base, 10));
+      await keepText(h, 'other', at(base, 20));
+      // In its hour.
+      await h.move(
+        h.findId(id)!,
+        time: at(base, 5),
+        due: at(base, 40),
+        record: bytes('two'),
+      );
+      var k = all().single;
+      expect(utf8.decode(k.record), 'two');
+      expect(k.time, at(base, 5));
+      expect(k.due, at(base, 40));
+      expect(k.hour, base);
+      // Into a later hour.
+      await h.move(
+        k,
+        time: at(base + 2),
+        due: at(base + 5, 30),
+        record: bytes('three'),
+      );
+      k = all().single;
+      expect(utf8.decode(k.record), 'three');
+      expect(k.time, at(base + 2));
+      expect(k.due, at(base + 5, 30));
+      expect(k.hour, base + 5);
+      expect(h.findId(id)!.hour, base + 5);
+      expect(texts(h), contains('other'));
+      // A copy an unfinished move left in an earlier hour.
+      await keepRow('left behind', at(base + 3, 10));
+      expect(all(), hasLength(2));
+      expect(utf8.decode(h.findId(id)!.record), 'three');
+      await h.move(
+        h.findId(id)!,
+        time: at(base + 4),
+        due: at(base + 7),
+        record: bytes('four'),
+      );
+      k = all().single;
+      expect(utf8.decode(k.record), 'four');
+      expect(k.hour, base + 7);
+      // And a move that stays in its hour removes one too.
+      await keepRow('left behind again', at(base + 6, 10));
+      expect(all(), hasLength(2));
+      await h.move(
+        h.findId(id)!,
+        time: at(base + 4, 30),
+        due: at(base + 7, 30),
+        record: bytes('four and a half'),
+      );
+      k = all().single;
+      expect(utf8.decode(k.record), 'four and a half');
+      expect(k.hour, base + 7);
+      // The hours it left are purged; it stays.
+      await h.purge(at(base + 6));
+      expect(texts(h), isNot(contains('other')));
+      expect(utf8.decode(all().single.record), 'four and a half');
+      // Purged, it is not moved back in.
+      final stale = all().single;
+      await h.purge(at(base + 8));
+      expect(all(), isEmpty);
+      await h.move(
+        stale,
+        time: at(base + 9),
+        due: at(base + 12),
+        record: bytes('five'),
+      );
+      expect(all(), isEmpty);
+      expect(h.findId(id), isNull);
+      await h.close();
+    }
+  });
+
   test('dropping an outbox row whose number now holds another message '
       'does nothing', () async {
     for (final h in [await p.open(), memoryHistory()]) {

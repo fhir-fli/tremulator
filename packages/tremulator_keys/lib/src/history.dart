@@ -190,6 +190,23 @@ abstract class History {
   /// purged, even if its hour has been kept in again since.
   Future<void> update(Kept kept, Uint8List record);
 
+  /// Gives a kept row a new [time], [due] time and [record], under the
+  /// same id: for a row that stands for more than one thing and must last
+  /// as long as the latest of them. Does nothing if it has been purged.
+  ///
+  /// A row is filed by the hour it is due in. If that hour changes, the
+  /// row is written in the new hour first and then deleted from the old,
+  /// so a death between the two leaves it in both, never in neither:
+  /// [findId] gives the one in the later hour, [messages] gives both until
+  /// the next move of that id, which deletes every other copy whether or
+  /// not the hour changes, or until the earlier hour is purged.
+  Future<void> move(
+    Kept kept, {
+    required DateTime time,
+    required DateTime due,
+    required Uint8List record,
+  });
+
   /// Messages kept for [conversation], newest first ([newestFirst]): at
   /// most [limit], all after [olderThan] in that order if given (the place
   /// of the last one a page showed), and all due after [dueAfter] if given

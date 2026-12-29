@@ -578,6 +578,80 @@ void main() {
       );
     });
 
+    test('U21 the store fails once moving the row for a second lost '
+        'message: the blob stays, and the next collect counts 2, told '
+        'once each', () async {
+      final (d, dana, _, bob, c) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      final conv = bob.keys.conversations().single;
+      await bob.send(conv, 'lost-1');
+      await bob.send(conv, 'lost-2');
+      var failed = 0;
+      d.faults.on = (call, inv) {
+        if (call == 'h:move' && failed == 0) {
+          failed++;
+          throw const KeysError('the store failed moving the row');
+        }
+      };
+      await dana.collect();
+      expect(failed, 1, reason: '${d.events}');
+      expect(rows(dana, c).single.unreadable, 1);
+      await dana.collect();
+      await dana.collect();
+      expect(rows(dana, c).single.unreadable, 2, reason: '${d.events}');
+      expect(d.told, [1, 2]);
+    });
+
+    test(
+      'U22 a copy of the row left in the hour it was moved out of (the '
+      'app died between the two writes of the move) is not shown, a '
+      'page is still full, and the next loss in the epoch removes it',
+      () async {
+        final (d, dana, b, bob, c) = await pair();
+        await bob.collect();
+        await breakStep(d, dana, c);
+        await bob.collect();
+        final conv = bob.keys.conversations().single;
+        await bob.send(conv, 'lost-1');
+        final late = await bob.prepare(conv, 'lost-2');
+        await dana.collect();
+        await dana.collect();
+        final row = rows(dana, c).single;
+        final shown = dana.messages(c.id).length;
+        final held = d.realHistory.messages(c.id).length;
+        expect(shown, held);
+        // The copy a death would leave: the same id, an earlier hour.
+        await d.realHistory.keep(
+          conversation: c.id,
+          id: row.id,
+          time: row.time.subtract(const Duration(hours: 5)),
+          due: row.due.subtract(const Duration(hours: 5)),
+          record: row.record,
+        );
+        expect(d.realHistory.messages(c.id), hasLength(held + 1));
+        expect(rows(dana, c), hasLength(1));
+        expect(dana.messages(c.id), hasLength(shown));
+        // A page is filled with what is shown: the hidden copy takes no
+        // place in it.
+        for (var n = 1; n <= shown; n++) {
+          final page = dana.messages(c.id, limit: n);
+          expect(page, hasLength(n));
+          expect({for (final m in page) hexOf(m.id)}, hasLength(n));
+        }
+        await bob.mailbox.send(
+          to: late.recipients.single,
+          label: Label.message,
+          bytes: late.blob,
+        );
+        await dana.collect();
+        expect(rows(dana, c).single.unreadable, 2, reason: '${d.events}');
+        expect(d.realHistory.messages(c.id), hasLength(held));
+        expect(b.got, ['one']);
+      },
+    );
+
     test('U3 killed between the row and noting the blob counted: one row '
         'after the restart, counted 1 or 2 (as documented), and the '
         'conversation works', () async {

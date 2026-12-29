@@ -3097,48 +3097,63 @@ class Client {
       // Would have been deleted by now had it been read.
       return;
     }
+    final markHex = hexOf(mark);
     final rowId = unreadableId(id, at);
     final row = history.findId(rowId);
-    final ChatMessage shown;
+    final before = row == null ? null : ChatMessage.fromKept(row);
+    // Counted in the row itself, by the blob's hash, in the one write that
+    // raises the count: a blob whose mark below then failed, or whose
+    // mark a death cut off, is found in the row and not counted again
+    // (U2, U2b, thirty-fourth fresh review 2026-12-28, measured: 2 after
+    // one refusal of the mark, 6 after five).
+    if (before != null && before.lost.contains(markHex)) {
+      await history.mark(MarkKind.blob, mark, before.due.add(limit));
+      return;
+    }
+    // The row stands for every message lost in the epoch, so it is as
+    // new, and lasts as long, as the newest of them. Dated by the first
+    // alone it was deleted while a later loss was two hours old (U17), and
+    // it grew where it stood, above a message read since (U12; same
+    // review, measured).
+    final rowTime = before == null || time.isAfter(before.time)
+        ? time
+        : before.time;
+    final rowDue = before == null || due.isAfter(before.due) ? due : before.due;
+    var shown = ChatMessage(
+      conversation: id,
+      id: rowId,
+      time: rowTime,
+      due: rowDue,
+      outgoing: false,
+      senderName: '',
+      contentType: '',
+      text: '',
+      unreadable: (before?.unreadable ?? 0) + 1,
+      lost: [...?before?.lost, markHex],
+    );
     if (row == null) {
-      shown = ChatMessage(
-        conversation: id,
-        id: rowId,
-        time: time,
-        due: due,
-        outgoing: false,
-        senderName: '',
-        contentType: '',
-        text: '',
-        unreadable: 1,
-      );
       await history.keep(
         conversation: id,
         id: rowId,
-        time: time,
-        due: due,
+        time: rowTime,
+        due: rowDue,
         record: shown.record,
       );
       _setPurgeTimer();
     } else {
-      final before = ChatMessage.fromKept(row);
-      shown = ChatMessage(
-        conversation: before.conversation,
-        id: before.id,
-        time: before.time,
-        due: before.due,
-        outgoing: false,
-        senderName: '',
-        contentType: '',
-        text: '',
-        unreadable: before.unreadable + 1,
-        place: before.place,
+      await history.move(
+        row,
+        time: rowTime,
+        due: rowDue,
+        record: shown.record,
       );
-      await history.update(row, shown.record);
     }
-    // After the row: a crash between the two counts the blob twice, the
-    // other order would lose it.
-    await history.mark(MarkKind.blob, mark, due.add(limit));
+    final now = history.findId(rowId);
+    if (now != null) {
+      shown = ChatMessage.fromKept(now);
+    }
+    // Told once the row is written: the mark below can fail, and the
+    // blob is then found in the row and not told again.
     report({
       'event': 'unreadable-row',
       'conversation': conversationKey(id),
@@ -3146,6 +3161,9 @@ class Client {
       'count': shown.unreadable,
     });
     _unreadableRows.add(shown);
+    // After the row. Only so that a copy of the blob met once the row has
+    // been purged is not counted again.
+    await history.mark(MarkKind.blob, mark, rowDue.add(limit));
   }
 
   /// Messages kept in this run and not yet handed on (a later step's store
@@ -3972,12 +3990,25 @@ class Client {
     Place? olderThan,
     int limit = 50,
   }) {
-    final kept = history.messages(
-      conversation,
-      olderThan: olderThan,
-      dueAfter: clock.hiding,
-      limit: limit,
-    );
+    final kept = <Kept>[];
+    var after = olderThan;
+    while (kept.length < limit) {
+      final page = history.messages(
+        conversation,
+        olderThan: after,
+        dueAfter: clock.hiding,
+        limit: limit,
+      );
+      kept.addAll(page.where((k) => !_leftBehind(k)));
+      if (page.length < limit) {
+        break;
+      }
+      // Only if a copy was left out: the page is filled from what follows.
+      after = page.last.place;
+    }
+    if (kept.length > limit) {
+      kept.length = limit;
+    }
     // Messages every recipient has whose filing into history failed: shown
     // as sent, with any statuses that came, until they are filed (sixth
     // fresh review 2026-12-27: they were shown nowhere).
@@ -4002,6 +4033,17 @@ class Client {
     final all = [...kept, ...waiting]
       ..sort((a, b) => newestFirst(a.place, b.place));
     return [for (final k in all.take(limit)) ChatMessage.fromKept(k)];
+  }
+
+  /// Whether [k] is an older copy of a row for unreadable messages, left
+  /// in the hour it was moved out of by a death between the two writes of
+  /// [History.move]: not shown. The next move of the row deletes it.
+  bool _leftBehind(Kept k) {
+    if (!_recordOf(k.record).containsKey('unreadable')) {
+      return false;
+    }
+    final newest = history.findId(k.id);
+    return newest != null && (newest.hour != k.hour || newest.row != k.row);
   }
 
   /// Outbox row [q], sent to everyone and shown at [time], as a history

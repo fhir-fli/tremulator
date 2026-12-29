@@ -22,6 +22,7 @@ class ChatMessage {
     this.ticks = const {},
     this.place,
     this.unreadable = 0,
+    this.lost = const [],
   });
 
   /// Reads a row of history written by [record].
@@ -51,6 +52,7 @@ class ChatMessage {
           e.key: e.value! as int,
       },
       unreadable: (m['unreadable'] as int?) ?? 0,
+      lost: [...?(m['lost'] as List<Object?>?)?.cast<String>()],
     );
   }
 
@@ -99,9 +101,15 @@ class ChatMessage {
   /// Above zero for a row that stands in place of messages this phone
   /// could not read ([Client.unreadable]): how many. Such a row has no
   /// sender, type or text, and its [id] names no message. Counted once
-  /// for each different blob; one too many if the app died between
-  /// counting a blob and noting it counted.
+  /// for each different blob ([lost]).
   final int unreadable;
+
+  /// For a row that stands for messages that could not be read
+  /// ([unreadable]): the SHA-256, in hex, of each blob it counts. Kept in
+  /// the row so that counting a blob is one write: counted beside a mark
+  /// written after, a failed mark counted the blob again at every collect
+  /// (U2, thirty-fourth fresh review 2026-12-28). Nothing for an app.
+  final List<String> lost;
 
   /// What is kept in history's record for it: everything not in the row
   /// itself (conversation, id, time and due are columns).
@@ -117,6 +125,7 @@ class ChatMessage {
         if (inReplyTo != null) 'inReplyTo': hexOf(inReplyTo!),
         if (ticks.isNotEmpty) 'ticks': ticks,
         if (unreadable > 0) 'unreadable': unreadable,
+        if (lost.isNotEmpty) 'lost': lost,
       }),
     ),
   );
