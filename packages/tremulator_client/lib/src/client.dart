@@ -2128,6 +2128,17 @@ class Client {
       await _finishTaken(id, e);
       return;
     }
+    // Only a message: a change to the conversation comes with the commits,
+    // offered to the server, which keeps one for an epoch, and is applied
+    // by the catch-up after what waits in the epoch has been read. One
+    // posted to a phone as a message was applied here with neither: the
+    // phone left its epoch, what waited behind it was lost, and it then
+    // rejoined (S1, thirty-fourth fresh review 2026-12-28, measured; only
+    // a member can make one). A proposal is not used by this client and
+    // was stored the same way.
+    if (peekKind(e.bytes) != BlobKind.message) {
+      throw const BytesRefused('not a message: a change or a proposal');
+    }
     var c = _conversations[conversationKey(id)];
     if (c == null) {
       // Known to the store (this phone was in it before a restart), or
@@ -2166,9 +2177,11 @@ class Client {
     // as what it is.
     if (e.label != Label.call) {
       final seen = await c.inspect(e.bytes);
-      if (seen != null) {
-        handOn = await _keep(c, e, seen, date);
+      if (seen == null) {
+        // The header said a message and what was encrypted is not one.
+        throw const BytesRefused('not a message: a change or a proposal');
       }
+      handOn = await _keep(c, e, seen, date);
       if (e.label == Label.message) {
         // Before the taken mark: a blob marked taken is never looked at
         // again, and a second copy of it met in a later epoch must not be
