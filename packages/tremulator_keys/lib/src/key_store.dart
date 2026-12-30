@@ -227,8 +227,9 @@ class KeyStore {
           rethrow;
         }
         if (await holds(groupId)) {
-          throw const WelcomeForHeld(
+          throw WelcomeForHeld(
             'a welcome into a conversation this phone already holds',
+            id: groupId,
           );
         }
         final listed = _ages.conversations().any((x) => _same(x, groupId));

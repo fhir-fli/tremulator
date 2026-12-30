@@ -176,6 +176,34 @@ class Outgoing {
   bool _needsSeal = false;
 }
 
+/// The id of the one conversation between Devices [a] and [b], in either
+/// order: the first 16 bytes (the length of the random ids before it) of
+/// the SHA-256 of a label, the two Device ids in order, each after its
+/// length, and [slot]. Both phones reach the same id with no word from
+/// the server. [slot] is 0 unless someone else took that id first (see
+/// [Client.open]).
+Uint8List oneToOneId(String a, String b, int slot) {
+  final ids = [utf8.encode(a), utf8.encode(b)]
+    ..sort((x, y) {
+      for (var i = 0; i < x.length && i < y.length; i++) {
+        if (x[i] != y[i]) {
+          return x[i] - y[i];
+        }
+      }
+      return x.length - y.length;
+    });
+  final bytes = BytesBuilder()..add(utf8.encode('tremulator one-to-one 1'));
+  for (final id in ids) {
+    bytes
+      ..add((ByteData(4)..setUint32(0, id.length)).buffer.asUint8List())
+      ..add(id);
+  }
+  bytes.add((ByteData(4)..setUint32(0, slot)).buffer.asUint8List());
+  return Uint8List.fromList(
+    sha256.convert(bytes.takeBytes()).bytes.sublist(0, 16),
+  );
+}
+
 /// One phone's worth of behaviour, with no screen.
 ///
 /// Composition only: every cryptographic call is in `tremulator_keys`, every
@@ -187,6 +215,7 @@ class Client {
     required this.mailbox,
     required this.report,
     required this.collectRetry,
+    required this.inviteWait,
     required this.drainPage,
     required this.keyChangeAfterMessages,
     required this.keyChangeAfter,
@@ -231,6 +260,12 @@ class Client {
   /// collect failed in the outage, and she never fetched it). The value is a
   /// choice, unmeasured: a failed request costs one more request.
   final Duration collectRetry;
+
+  /// How long [open] waits for the invitation into a chat the peer made
+  /// first (the two opened to each other at once) before it throws; the
+  /// next open looks again. The peer sends the invitation as soon as the
+  /// server has kept its commit. The value is a choice, unmeasured.
+  final Duration inviteWait;
 
   /// How many waiting blobs one read asks for (see [_readWaiting]); a
   /// collect and a drain read page after page until the server's last.
@@ -361,6 +396,7 @@ class Client {
     int stock = 5,
     Report? report,
     Duration collectRetry = const Duration(seconds: 2),
+    Duration inviteWait = const Duration(seconds: 10),
     int drainPage = 200,
     int keyChangeAfterMessages = 50,
     Duration keyChangeAfter = const Duration(days: 7),
@@ -374,6 +410,7 @@ class Client {
       mailbox: mailbox,
       report: report ?? (_) {},
       collectRetry: collectRetry,
+      inviteWait: inviteWait,
       drainPage: drainPage,
       keyChangeAfterMessages: keyChangeAfterMessages,
       keyChangeAfter: keyChangeAfter,
@@ -589,7 +626,12 @@ class Client {
   /// Whether a purge waits on the timer for the earliest hour kept.
   bool get purgeScheduled => _purgeTimer != null;
 
-  /// Starts a conversation with the phone named [peerName]: takes one of its
+  /// The one conversation with the phone named [peerName]: returned if it
+  /// exists (waiting up to [inviteWait] for its invitation if the peer made
+  /// it and this phone has not joined yet), else started here, under the
+  /// id both phones work out ([oneToOneId]).
+  ///
+  /// Starting it: takes one of the peer's
   /// key packages, adds it, offers the commit, and once the server has taken
   /// it applies it and sends the welcome (RFC 9420 section 14: the welcome
   /// "MUST NOT be delivered to a new joiner until it's clear that the
@@ -651,129 +693,238 @@ class Client {
         throw MailboxError('the conversation with $peerName is not open yet');
       }
     }
-    final kp = await mailbox.takeKeyPackage(peer);
-    if (kp == null) {
-      throw MailboxError('$peerName has no key packages left');
+    // The id is worked out from this phone's Device id: a phone started
+    // offline has none yet (R4, review12_order_test: "register() first").
+    await _register();
+    final peerKey = await mailbox.signingKeyOf(peer);
+    if (peerKey == null) {
+      throw MailboxError('$peerName lists no signing key');
     }
-    final conversation = await keys.start();
-    final k = conversationKey(conversation.id);
-    final Change change;
-    final BigInt epoch;
-    try {
-      change = await conversation.add([kp]);
-      epoch = await conversation.epoch() + BigInt.one;
-    } on Object {
-      // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
-      // failure here left a conversation of one in the key store).
-      await conversation.destroy();
-      rethrow;
-    }
-    // Kept with the held change, in the same save: an app that dies
-    // between the two would offer the add again after a restart with no
-    // welcome to follow, and the peer could never join (fourth fresh
-    // review 2026-12-27). Not sent until the server takes the commit
-    // ([_sendWelcome]).
-    // With no wait between this and _offer's save, which writes both
-    // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
-    // could keep the welcome without its held change).
-    _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
-    // And that this open is not finished, in that save too: kept only
-    // once the offer had failed, an app closed or killed during the offer
-    // started again knowing nothing of it, and the next open made a second
-    // conversation (thirty-third fresh review 2026-12-28, measured; the
-    // plan: "unfinished opens are now remembered, in the saved state,
-    // until the app has the conversation").
-    _opening[k] = peer;
-    final bool accepted;
-    var posted = false;
-    try {
-      accepted = await _offer(
-        conversation,
-        change,
-        epoch: epoch,
-        to: [peer],
-        posting: () => posted = true,
-      );
-    } on Object catch (e) {
-      if (!posted) {
-        // Failed before the add was sent (a store or sign-in failure):
-        // the server holds nothing, so nothing is left to finish. A kill
-        // between the save and the destroy leaves a conversation at epoch
-        // 0 that the server holds no add for, which the first catch-up
-        // drops.
+    final pair = [keys.identity.publicKey, peerKey];
+    String? refused;
+    while (true) {
+      // One chat for two phones: the id is worked out from the two Device
+      // ids, and the phone whose first commit the server keeps has made the
+      // chat (F01-STEP3-PLAN.md, "One chat for two phones"; Wire's kalium
+      // MLSOneOnOneConversationResolver.kt has the same shape, its server
+      // naming the conversation). Under a random id each, two people who
+      // both tapped Start chat had two chats (P3, P4, thirty-third fresh
+      // review 2026-12-28, measured).
+      final slot = await _pairSlot(peer, pair);
+      final k = conversationKey(slot.id);
+      if (slot.first != null || _conversations[k] != null) {
+        // The chat exists: this phone's, or the peer's, whose invitation
+        // may still be on its way. A copy held with no first commit on the
+        // server came by an invitation checked as this pair's.
+        final existing = await _awaitInvited(k, peerName);
+        report({'event': 'opened', 'conversation': k, 'peer': peer});
+        return existing;
+      }
+      final kp = await mailbox.takeKeyPackage(peer);
+      if (kp == null) {
+        throw MailboxError('$peerName has no key packages left');
+      }
+      final conversation = await keys.start(id: slot.id);
+      final Change change;
+      final BigInt epoch;
+      try {
+        change = await conversation.add([kp]);
+        epoch = await conversation.epoch() + BigInt.one;
+      } on Object {
+        // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
+        // failure here left a conversation of one in the key store).
+        await conversation.destroy();
+        rethrow;
+      }
+      // Kept with the held change, in the same save: an app that dies
+      // between the two would offer the add again after a restart with no
+      // welcome to follow, and the peer could never join (fourth fresh
+      // review 2026-12-27). Not sent until the server takes the commit
+      // ([_sendWelcome]).
+      // With no wait between this and _offer's save, which writes both
+      // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
+      // could keep the welcome without its held change).
+      _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+      // And that this open is not finished, in that save too: kept only
+      // once the offer had failed, an app closed or killed during the offer
+      // started again knowing nothing of it, and the next open made a second
+      // conversation (thirty-third fresh review 2026-12-28, measured; the
+      // plan: "unfinished opens are now remembered, in the saved state,
+      // until the app has the conversation").
+      _opening[k] = peer;
+      final bool accepted;
+      var posted = false;
+      try {
+        accepted = await _offer(
+          conversation,
+          change,
+          epoch: epoch,
+          to: [peer],
+          posting: () => posted = true,
+        );
+      } on Object catch (e) {
+        if (!posted) {
+          // Failed before the add was sent (a store or sign-in failure):
+          // the server holds nothing, so nothing is left to finish. A kill
+          // between the save and the destroy leaves a conversation at epoch
+          // 0 that the server holds no add for, which the first catch-up
+          // drops.
+          _unoffered.remove(k);
+          _unwelcomed.remove(k);
+          _opening.remove(k);
+          try {
+            _saveState();
+          } on MailboxError {
+            // The store failed: the saved state still names the held
+            // change; its conversation is gone, so nothing uses it.
+          }
+          await conversation.destroy();
+          rethrow;
+        }
+        // The server may hold the add (its answer lost). Left as a kill here
+        // leaves it, held change and welcome kept: the next catch-up applies
+        // the add and sends the welcome if the server holds it, and drops the
+        // conversation at epoch 0 if not. Given up here, the add was applied
+        // by that catch-up with no welcome left, and the peer never joined
+        // (twenty-second fresh review 2026-12-28, measured).
+        _conversations[k] = conversation;
+        _opening[k] = peer;
+        try {
+          _saveState();
+        } on MailboxError {
+          // Kept in memory; the state names the held change and welcome.
+        }
+        report({'event': 'open-unfinished', 'conversation': k, 'error': '$e'});
+        rethrow;
+      }
+      if (!accepted) {
+        // This phone never offered a commit for this new conversation
+        // before, so the one the server holds is not its own. Destroyed
+        // before the state forgets it: a kill between the two leaves
+        // entries for a conversation that is gone, which nothing uses.
+        await conversation.destroy();
         _unoffered.remove(k);
         _unwelcomed.remove(k);
         _opening.remove(k);
         try {
           _saveState();
         } on MailboxError {
-          // The store failed: the saved state still names the held
-          // change; its conversation is gone, so nothing uses it.
+          // The store failed: the saved state still names the held change;
+          // its conversation is gone, so nothing uses it.
         }
-        await conversation.destroy();
-        rethrow;
+        report({'event': 'open-lost', 'conversation': k, 'peer': peer});
+        if (refused == k) {
+          // Refused twice under one id, and the walk between found no
+          // first commit there: the server's two answers disagree.
+          throw MailboxError('the server already holds a commit for $k');
+        }
+        refused = k;
+        // The peer's commit was kept first (or a third phone's, and the
+        // walk skips that id): looked at again.
+        continue;
       }
-      // The server may hold the add (its answer lost). Left as a kill here
-      // leaves it, held change and welcome kept: the next catch-up applies
-      // the add and sends the welcome if the server holds it, and drops the
-      // conversation at epoch 0 if not. Given up here, the add was applied
-      // by that catch-up with no welcome left, and the peer never joined
-      // (twenty-second fresh review 2026-12-28, measured).
       _conversations[k] = conversation;
-      _opening[k] = peer;
+      // Kept until it goes: a welcome lost on the link goes again at the
+      // conversation's next catch-up, after a restart too (client state).
       try {
-        _saveState();
-      } on MailboxError {
-        // Kept in memory; the state names the held change and welcome.
+        await _sendWelcome(k);
+      } on MailboxError catch (e) {
+        report({
+          'event': 'welcome-failed',
+          'conversation': k,
+          'error': e.message,
+        });
       }
-      report({'event': 'open-unfinished', 'conversation': k, 'error': '$e'});
-      rethrow;
-    }
-    if (!accepted) {
-      // This phone never offered a commit for this new conversation
-      // before, so the one the server holds is not its own. Destroyed
-      // before the state forgets it: a kill between the two leaves
-      // entries for a conversation that is gone, which nothing uses.
-      await conversation.destroy();
-      _unoffered.remove(k);
-      _unwelcomed.remove(k);
+      // The app has it now. A save that fails leaves the entry in the saved
+      // state: after a restart the next open to this peer returns this
+      // conversation.
       _opening.remove(k);
       try {
         _saveState();
-      } on MailboxError {
-        // The store failed: the saved state still names the held change;
-        // its conversation is gone, so nothing uses it.
+      } on MailboxError catch (e) {
+        report({'event': 'state-save-failed', 'error': e.message});
       }
-      throw MailboxError('the server already holds a commit for $k');
-    }
-    _conversations[k] = conversation;
-    // Kept until it goes: a welcome lost on the link goes again at the
-    // conversation's next catch-up, after a restart too (client state).
-    try {
-      await _sendWelcome(k);
-    } on MailboxError catch (e) {
       report({
-        'event': 'welcome-failed',
-        'conversation': k,
-        'error': e.message,
+        'event': 'opened',
+        'conversation': conversationKey(conversation.id),
+        'peer': peer,
+        'commit-accepted': accepted,
       });
+      return conversation;
     }
-    // The app has it now. A save that fails leaves the entry in the saved
-    // state: after a restart the next open to this peer returns this
-    // conversation.
-    _opening.remove(k);
-    try {
-      _saveState();
-    } on MailboxError catch (e) {
-      report({'event': 'state-save-failed', 'error': e.message});
+  }
+
+  /// The id of the chat between this phone and Device [peer] as the server
+  /// shows it, and the first commit it holds there, if any. Ids are tried
+  /// in order of slot number. One whose first commit carries no snapshot
+  /// signed by one of the two ([pair]: their public signing keys, as the
+  /// server lists them until the signed roster, F26) was taken by someone
+  /// else, since anyone can work the id out: it is skipped, by both
+  /// phones alike, at one request each.
+  Future<({Uint8List id, Envelope? first})> _pairSlot(
+    String peer,
+    List<Uint8List> pair,
+  ) async {
+    for (var slot = 0; ; slot++) {
+      final id = oneToOneId(mailbox.device, peer, slot);
+      final first = await mailbox.commitAfter(id, BigInt.zero);
+      if (first == null) {
+        return (id: id, first: null);
+      }
+      try {
+        if (first.extra.isEmpty) {
+          throw const BytesRefused('no snapshot beside the commit');
+        }
+        await keys.verifySnapshot(
+          Snapshot(groupInfo: first.extra[0]),
+          id: id,
+          trusted: pair,
+          epoch: BigInt.one,
+        );
+        return (id: id, first: first);
+      } on BytesRefused catch (err) {
+        report({
+          'event': 'slot-skipped',
+          'conversation': conversationKey(id),
+          'slot': slot,
+          'error': err.message,
+        });
+      }
     }
-    report({
-      'event': 'opened',
-      'conversation': conversationKey(conversation.id),
-      'peer': peer,
-      'commit-accepted': accepted,
-    });
-    return conversation;
+  }
+
+  /// The conversation under [k], which the server holds a first commit
+  /// for: at once if this phone holds it, else once its invitation has
+  /// been collected. Collects now, and again every [collectRetry] for
+  /// [inviteWait]; then throws, and the next open looks again.
+  Future<Conversation> _awaitInvited(String k, String peerName) async {
+    final until = DateTime.now().add(inviteWait);
+    while (true) {
+      final held = _conversations[k];
+      if (held != null) {
+        if (await held.epoch() > BigInt.zero) {
+          return held;
+        }
+        // This phone's own copy, its first commit not kept: the catch-up
+        // drops it, and the invitation can then be joined.
+        await _catchUp(held);
+        if (identical(_conversations[k], held)) {
+          return held;
+        }
+        continue;
+      }
+      await collect();
+      if (_conversations[k] != null) {
+        continue;
+      }
+      if (_closed || !DateTime.now().isBefore(until)) {
+        throw MailboxError(
+          'the conversation with $peerName exists and its invitation has '
+          'not arrived',
+        );
+      }
+      await Future<void>.delayed(collectRetry);
+    }
   }
 
   /// Sends chat [text] to every other member of [conversation] and returns
@@ -2042,9 +2193,44 @@ class Client {
   Future<void> _handle(Envelope e, {bool locked = false}) async {
     switch (e.label) {
       case Label.welcome:
-        final Conversation c;
+        // Looked up before the welcome is joined, so that a link that
+        // fails leaves the welcome on the server, its key package unspent,
+        // and nothing is checked over the link after.
+        final from = e.from;
+        final fromKey = from == null ? null : await mailbox.signingKeyOf(from);
+        if (from == null || fromKey == null) {
+          report({
+            'event': 'welcome-refused',
+            'id': e.id,
+            'from': from,
+            'error': 'its sender lists no signing key',
+          });
+          return;
+        }
+        final pair = [keys.identity.publicKey, fromKey];
+        final slot = await _pairSlot(from, pair);
+        Conversation c;
         try {
-          c = await keys.join(e.bytes);
+          try {
+            c = await keys.join(e.bytes);
+          } on WelcomeForHeld catch (err) {
+            // Into an id this phone holds its own unsettled copy under
+            // (it opened to the sender as the sender opened to it): the
+            // copy is settled against the server first. If the server
+            // kept the sender's commit the copy goes and the welcome is
+            // joined. A catch-up that fails leaves the welcome on the
+            // server.
+            final k = conversationKey(err.id);
+            final held = _conversations[k];
+            if (held == null || await held.epoch() > BigInt.zero) {
+              rethrow;
+            }
+            await _catchUp(held);
+            if (_conversations[k] != null) {
+              rethrow;
+            }
+            c = await keys.join(e.bytes);
+          }
         } on WelcomeUnmatched catch (err) {
           // For no key package this phone holds: a second copy of a
           // welcome already used (its sender's answer was lost, and the
@@ -2077,15 +2263,23 @@ class Client {
         // first made the real welcome a second one, refused, and the
         // first messages unreadable (twenty-second fresh review
         // 2026-12-28, measured).
+        //
+        // And as the one chat of this phone and its sender: under the id
+        // worked out for the two, with those two and nobody else in it.
+        // Ids can be worked out by anyone, so without this a third phone
+        // holding a key package could put its own group on this phone
+        // under two other people's id.
+        final members = await c.members();
         final String? forged;
-        try {
-          forged = await _differsFromServer(c);
-        } on Object {
-          // Unchecked (the link failed): kept, since its key package is
-          // spent; every catch-up makes the same check and rejoins from the
-          // server's own if it differs.
-          _conversations[conversationKey(c.id)] = c;
-          rethrow;
+        if (!_sameBytes(c.id, slot.id)) {
+          forged = 'not the conversation id of this phone and its sender';
+        } else if (members.length != 2 ||
+            !members.every(
+              (m) => pair.any((p) => _sameBytes(p, m.publicKey)),
+            )) {
+          forged = 'its members are not this phone and its sender';
+        } else {
+          forged = await _differsFromServer(c, slot.first);
         }
         if (forged != null) {
           await c.destroy();
@@ -2516,8 +2710,13 @@ class Client {
         return applied;
       }
       // What the others wrote in this epoch is read before the phone
-      // leaves it, or it is unreadable after (see [_drain]).
-      await _drain(c);
+      // leaves it, or it is unreadable after (see [_drain]). Not at epoch
+      // 0: nobody else is in a conversation this phone has only started,
+      // and what waits under its id was written in the conversation that
+      // took it, to be read once this phone has joined that one.
+      if (epoch > BigInt.zero) {
+        await _drain(c);
+      }
       try {
         await c.receive(next.bytes);
         applied++;
@@ -2530,6 +2729,24 @@ class Client {
         if (await _applyOwn(c, next)) {
           applied++;
           continue;
+        }
+        if (epoch == BigInt.zero) {
+          // This phone started the conversation and another's first
+          // commit was kept under its id (the two phones opened to each
+          // other at once, and this one's answer was lost). Its own copy
+          // holds nobody else and no message: dropped, so the invitation
+          // into the one that was kept can be joined. Rejoined instead,
+          // the snapshot was refused (nobody this phone's copy knows
+          // signed it) and the copy stayed in the way for good.
+          await c.discard();
+          _offeredCommits.remove(k);
+          _conversations.remove(k);
+          _unwelcomed.remove(k);
+          _unoffered.remove(k);
+          _saveState();
+          await c.destroy();
+          report({'event': 'open-lost', 'conversation': k});
+          return applied;
         }
         report({
           'event': 'out-of-step',
@@ -2546,7 +2763,7 @@ class Client {
   /// its id: the confirmation tag beside the server's commit into its
   /// epoch is another (or unreadable). Null when they agree, or when the
   /// server holds no such commit: then nothing on the server is replaced.
-  Future<String?> _differsFromServer(Conversation c) async {
+  Future<String?> _differsFromServer(Conversation c, Envelope? theirs) async {
     final epoch = await c.epoch();
     if (epoch == BigInt.zero) {
       return null;
@@ -2560,7 +2777,6 @@ class Client {
       // fresh review 2026-12-28, measured). Revisit with adding members.
       return 'a welcome past epoch 1';
     }
-    final theirs = await mailbox.commitAfter(c.id, epoch - BigInt.one);
     if (theirs == null || theirs.extra.isEmpty) {
       return null;
     }

@@ -1039,8 +1039,8 @@ seconds).
   failed 3 times in 3 run alone straight after: its failure message
   names which of two Devices the server's search gave, so it still
   fails on purpose, and can pass by chance.
-  One chat for two phones (P3, P4). PROPOSED 2026-12-28, waiting for
-  Grey; not built.
+  One chat for two phones (P3, P4). Proposed 2026-12-28; Grey "yes"
+  2026-12-29; BUILT 2026-12-29 (see "As built" after the plan).
   The fault: each phone that starts a chat makes a conversation under a
   random id, so two people who each tap Start chat have two chats, and
   so does one who taps it before the other's invitation has arrived.
@@ -1073,6 +1073,51 @@ seconds).
   returns one conversation, which is a change for its callers.
   Limits: the other member's name is still whatever their phone claims
   until F26; a third phone can waste slots, one request each to skip.
+  As built (2026-12-29):
+  - `oneToOneId(a, b, slot)`: the first 16 bytes of the SHA-256 of a
+    label, the two Device ids in order, each after its length, and the
+    slot number.
+  - `Client.open` walks the slots (`_pairSlot`). A first commit counts if
+    the snapshot beside it passes `verifySnapshot` against the two
+    phones' signing keys (this phone's own and the one the server lists
+    for the peer's Device) at epoch 1; if not, `slot-skipped` and the
+    next. No first commit: the phone makes the conversation there and
+    offers it. Refused (`open-lost`): its copy goes and the walk runs
+    again. A first commit that counts: the conversation is returned if
+    held; if not, the phone collects, again every `collectRetry` for
+    `inviteWait` (10 s, a choice, unmeasured), then throws, and the next
+    open looks again.
+  - A phone whose offer got no answer keeps its copy at epoch 0. Its
+    catch-up, finding another's commit first under the id, drops the
+    copy (`open-lost`) and no longer tries to rejoin, which was refused
+    for good. At epoch 0 nothing is read from the mailbox before the
+    commit is applied: what waits under the id was written in the
+    conversation that was kept.
+  - A welcome into an id this phone holds an epoch-0 copy under settles
+    the copy first (a catch-up) and is then joined; if the catch-up
+    fails the welcome stays on the server.
+  - Every welcome is now checked as the one chat of this phone and its
+    sender: its id is the pair's slot as the server shows it, and its
+    members are exactly the two signing keys. The sender's key and the
+    slot are read before the welcome is joined, so a failed link leaves
+    the welcome on the server with its key package unspent, and nothing
+    is asked of the server after the join. Without this check a third
+    phone holding a key package could put its group on a phone under
+    two other people's id, with no commit on the server at all.
+  - Cost, counted in requests: an open asks for the peer's Device and
+    one commit for each slot looked at; a welcome the same.
+  - Tests: one_chat_test.dart (7; each of the welcome check, the epoch-0
+    drop and the slot skip switched off fails one or more of them), and
+    P3, P4. Measured 2026-12-29: keys 96 pass, calls unit 28, call
+    integration 31, client 386 pass and 6 fail: U11, D1, D2, D3 on
+    purpose, and two that passed 3 of 3 alone straight after (W10 a
+    30 s timeout, lab_cli a send 170 ms late; load average 23 in that
+    run). R4 (review12_order_test.dart) failed on the first build, "register()
+    first" on a phone started offline: open now registers before it
+    works out the id.
+  - Not built: joining a chat whose invitation is lost for good (the
+    phone would have to join from the server's snapshot); `open` throws
+    there each time.
 
 ## Proof
 

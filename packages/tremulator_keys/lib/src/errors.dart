@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Anything the encryption library refuses to do.
 ///
 /// The library reports failures as plain strings. They are wrapped here so a
@@ -53,8 +55,11 @@ class WelcomeUnmatched extends BytesRefused {
 /// conversation once), and openmls would replace the held one without a
 /// word (twenty-first fresh review 2026-12-28, measured).
 class WelcomeForHeld extends BytesRefused {
-  /// Wraps [message].
-  const WelcomeForHeld(super.message);
+  /// Wraps [message]; [id] is the conversation the welcome is into.
+  const WelcomeForHeld(super.message, {required this.id});
+
+  /// The conversation the welcome is into.
+  final Uint8List id;
 }
 
 /// A rejoin from a snapshot no member this phone knew signed: anyone who
