@@ -1240,7 +1240,14 @@ class Client {
         }
         continue;
       }
-      await collect();
+      // No longer than the wait: a collect goes round again for each
+      // wake-up folded into it, and awaited to its end, an open with a
+      // 3 s wait ended after 16 s of wake-ups (L1, thirty-eighth fresh
+      // review 2026-12-30, measured).
+      final left = until.difference(DateTime.now());
+      if (left > Duration.zero) {
+        await Future.any<void>([collect(), Future<void>.delayed(left)]);
+      }
       if (_conversations[k] != null) {
         continue;
       }
@@ -2585,10 +2592,20 @@ class Client {
             // (W1, thirty-seventh fresh review 2026-12-30, measured; the
             // plan: such an invitation "is left on the server until it is
             // settled").
-            for (var busy = _inHand[wk]; busy != null; busy = _inHand[wk]) {
-              await busy.future;
+            // Looked at again after each wait, so that nothing comes
+            // between the last look and taking the id in hand below.
+            while (true) {
+              final busy = _inHand[wk];
+              if (busy != null) {
+                await busy.future;
+                continue;
+              }
+              if (_unsettled.containsKey(wk)) {
+                await _settle(wk);
+                continue;
+              }
+              break;
             }
-            await _settle(wk);
             if (_conversations[wk] == null && wk != conversationKey(slot.id)) {
               // Not joined at all, its key package unspent.
               report({
@@ -2601,6 +2618,25 @@ class Client {
             }
             _inHand[wk] = Completer<void>();
             taken = wk;
+            if (_conversations[wk] != null &&
+                !await keys.holds(bytesOfHex(wk))) {
+              // A conversation of this phone's whose copy is gone, its
+              // rejoin written down: it comes back by the rejoin, from
+              // the server's snapshot, never by a welcome. Joined, a
+              // third phone's group under the id was this phone's copy
+              // until the check destroyed it, and a failure or a death
+              // at that destroy left it as the chat: what this phone
+              // then wrote went to the third phone (M1, M2,
+              // thirty-eighth fresh review 2026-12-30, measured). Not
+              // joined at all, its key package unspent.
+              report({
+                'event': 'welcome-refused',
+                'id': e.id,
+                'from': e.from,
+                'error': 'into a conversation this phone is rejoining',
+              });
+              return;
+            }
             try {
               c = await _joinUnsettled(e.bytes, wk, from);
             } on WelcomeForHeld catch (err) {
