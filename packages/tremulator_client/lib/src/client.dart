@@ -2951,12 +2951,22 @@ class Client {
     );
     final c = rejoined.conversation;
     _conversations[k] = c;
-    _rejoining.remove(k);
-    final accepted = await _offer(
-      c,
-      Change(commit: rejoined.commit, snapshot: await c.snapshot()),
-      epoch: await c.epoch(),
+    // Read before the entry goes: if the key store failed at either, the
+    // entry was gone with the commit neither kept nor offered, and every
+    // later catch-up took the empty answer for this phone's epoch as a
+    // wrong one (`commit-unanswered`) until the peer next changed its key
+    // (K6, K7, K8, thirty-fifth fresh review 2026-12-29, measured). With
+    // the entry still there the next catch-up finds the phone joined and
+    // its commit not kept, and rejoins from the server's newest.
+    final change = Change(
+      commit: rejoined.commit,
+      snapshot: await c.snapshot(),
     );
+    final epoch = await c.epoch();
+    // No wait between this and _offer's save, which keeps the commit to
+    // offer again in the save that drops the entry.
+    _rejoining.remove(k);
+    final accepted = await _offer(c, change, epoch: epoch);
     report({
       'event': 'rejoined',
       'conversation': conversationKey(c.id),
