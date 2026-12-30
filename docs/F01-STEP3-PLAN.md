@@ -1118,6 +1118,39 @@ seconds).
   - Not built: joining a chat whose invitation is lost for good (the
     phone would have to join from the server's snapshot); `open` throws
     there each time.
+- **Thirty-fifth fresh review (2026-12-29)**, on 7a69ad51 (before the
+  one-chat change): 34 new tests (review35_test.dart 31,
+  review35_keys_test.dart 3), 12 failing, 6 faults and one smaller; 10
+  of the 12 failed 3 runs in 3. All fixed 2026-12-29:
+  - K6, K7, K8 (and sweep K4): a key store failure reading the snapshot
+    or epoch just after a rejoin left the phone joined with its commit
+    neither kept nor offered and the rejoin entry gone; every catch-up
+    then failed (`commit-unanswered`) until the peer changed its key.
+    The entry now stays until the commit is ready to offer.
+  - C1, C5: one conversation whose catch-up fails every time (a commit
+    the server no longer gives; two commits posted under one epoch,
+    which the server answers 412) stopped every conversation's
+    messages. A collect now leaves what waits for the failing
+    conversation, in order, and reads the others. Limit: that one
+    conversation stays stuck; the test server takes a stranger's commit
+    unauthenticated (F26).
+  - A5 (and sweep K9): the app was not told of a row when a read back
+    from the store failed. It is told from what was written.
+  - A1: a purge racing a second loss left no row. `History.move` now
+    says whether it wrote; if not, the loss starts a row.
+  - G1, G2: a chat message under the call label threw a FormatException
+    out of the collect, and its bytes under the message label later made
+    a row. Reported (`call-unreadable`) and dropped; every blob read is
+    marked.
+  - K15: a key store failure sealing a message already in the outbox is
+    thrown as "not sent yet".
+  - G1's assertion compared a record holding a list, which is never
+    equal; corrected.
+  What held: 22 tests, among them kills and store failures at every
+  call in turn during a read, a send, a rejoin and a key change.
+  Not reached by the review: `_rejoinFromServer` with a non-member's or
+  an older snapshot; the web History in a browser; a state save failing
+  at the rejoin step; the one-chat code.
 
 ## Proof
 
