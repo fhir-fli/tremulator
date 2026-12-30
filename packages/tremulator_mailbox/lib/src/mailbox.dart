@@ -199,11 +199,22 @@ class Mailbox {
     return entries.isEmpty ? null : entries.first.resource?.id?.valueString;
   }
 
-  /// The public signing key of Device [deviceId], from its identifier.
+  /// The public signing key of Device [deviceId], from its identifier;
+  /// null if it lists none or the server holds no such Device.
   Future<Uint8List?> signingKeyOf(String deviceId) async {
     final r = await _send(
       (h) => _client.get(_uri('Device/$deviceId'), headers: h),
     );
+    // The server's own word that it holds no such Device (FHIR R4B
+    // http.html, read: 404 for one unknown, 410 for one deleted) is an
+    // answer, not a failed link: thrown like one, a welcome naming such a
+    // sender stopped every collect for good, and an unchecked join from
+    // one stopped every open too (D1, D2, D3, thirty-seventh fresh review
+    // 2026-12-30, measured). Only from the server: a portal's 404 page is
+    // still a failed link.
+    if ((r.statusCode == 404 || r.statusCode == 410) && _fromServer(r)) {
+      return null;
+    }
     _check(r, [200]);
     final d = _read(r, Device.fromJsonString);
     for (final i in d.identifier ?? const <Identifier>[]) {

@@ -153,7 +153,21 @@ class KeyStore {
 
   /// Starts a conversation with only this phone in it. Add others with
   /// [Conversation.add].
-  Future<Conversation> start({Uint8List? id}) => guarded(() async {
+  Future<Conversation> start({Uint8List? id}) =>
+      _oneAtATime(() => _start(id: id));
+
+  /// [start], [join] and [drop] one at a time: each lists and writes in
+  /// two steps, and a drop between the two steps of a start of the same
+  /// id left a group nothing lists (K1, thirty-seventh fresh review
+  /// 2026-12-30, measured: 20 rounds of 20).
+  Future<void> _last = Future<void>.value();
+  Future<T> _oneAtATime<T>(Future<T> Function() step) {
+    final done = _last.then((_) => step());
+    _last = done.then<void>((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  Future<Conversation> _start({Uint8List? id}) => guarded(() async {
     // Listed before openmls writes the group, so a kill between the two
     // leaves a listed id with no group, which [open] drops, never a group
     // nothing lists (nineteenth fresh review 2026-12-28). 16 random bytes,
@@ -205,12 +219,14 @@ class KeyStore {
   /// then refused the id until the store was next opened (thirty-sixth
   /// fresh review 2026-12-30: with ids worked out from the two phones,
   /// that id is the one the next open needs).
-  Future<void> drop(Uint8List id) => guarded(() async {
-    if (await holds(id)) {
-      await _engine.deleteGroup(groupIdBytes: id);
-    }
-    _ages.forget(id);
-  });
+  Future<void> drop(Uint8List id) => _oneAtATime(
+    () => guarded(() async {
+      if (await holds(id)) {
+        await _engine.deleteGroup(groupIdBytes: id);
+      }
+      _ages.forget(id);
+    }),
+  );
 
   /// The id of the conversation a [welcome] invites this phone into, read
   /// without joining: nothing is written and no key package is spent
@@ -242,6 +258,9 @@ class KeyStore {
   /// holds.
   /// Throws [WelcomeForHeld] for a welcome into a conversation it holds.
   Future<Conversation> join(Uint8List welcome) =>
+      _oneAtATime(() => _join(welcome));
+
+  Future<Conversation> _join(Uint8List welcome) =>
       guardedBytes(refusedWelcome, () async {
         // Listed before openmls joins, as in [start]: a kill after the join
         // and before the list lost the conversation for good, its key package
