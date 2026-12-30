@@ -9,7 +9,7 @@ import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
 
-import 'kept_test.dart' show Crash, CrashingHistory, Device;
+import 'kept_test.dart' show Crash, CrashingHistory, Device, writtenAhead;
 
 /// The app dies just after the next save of the client's state: that save
 /// is written, then nothing more runs.
@@ -24,7 +24,7 @@ class DyingHistory extends CrashingHistory {
       throw Crash();
     }
     super.setState(key, value);
-    if (armed && key == 'client-state') {
+    if (armed && key == 'client-state' && !writtenAhead(value)) {
       dead = true;
       throw Crash();
     }

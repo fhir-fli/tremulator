@@ -85,6 +85,20 @@ class Device {
 /// The app dying at a chosen step of keeping a message.
 class Crash implements Exception {}
 
+/// Whether the saved client state [value] is the note written ahead of a
+/// key store step (`unsettled`: before a conversation is made, joined or
+/// dropped). The harnesses that kill or picture the app at a save of an
+/// open were written before that note existed (thirty-sixth fresh review
+/// 2026-12-30) and mean the saves that follow it: counted, the note moved
+/// each of them to a point before the conversation was made.
+bool writtenAhead(Uint8List? value) {
+  if (value == null) {
+    return false;
+  }
+  final s = jsonDecode(utf8.decode(value)) as Map<String, Object?>;
+  return ((s['unsettled'] as Map?) ?? const <String, Object?>{}).isNotEmpty;
+}
+
 /// [inner], except that the step [crashAt] names dies: 'keep', 'handed'
 /// (its mark) or 'taken' (its mark). With [hold] set, the next taken mark
 /// waits for it, completing [reached] first.
@@ -250,7 +264,8 @@ class CrashingHistory implements History {
   @override
   void setState(String key, Uint8List? value) {
     // The client's own state only (the clock keeps its readings here too).
-    if (key == 'client-state') {
+    // Not the note written ahead of a key store step ([writtenAhead]).
+    if (key == 'client-state' && !writtenAhead(value)) {
       _step('state');
     } else if (key == 'server-clock') {
       _step('clock');

@@ -15,7 +15,7 @@ import 'package:tremulator_test_server/tremulator_test_server.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import 'kept_test.dart' show CrashingHistory, Device;
+import 'kept_test.dart' show CrashingHistory, Device, writtenAhead;
 
 /// Copies every file under [from] into [to], synchronously: a picture of
 /// the phone's disk at one instant, as a kill would leave it.
@@ -46,7 +46,11 @@ class SnapshotHistory extends CrashingHistory {
   @override
   void setState(String key, Uint8List? value) {
     super.setState(key, value);
-    if (armed && key == 'client-state' && ++saves == n && !taken) {
+    if (armed &&
+        key == 'client-state' &&
+        !writtenAhead(value) &&
+        ++saves == n &&
+        !taken) {
       taken = true;
       copyTree(dir, into);
     }

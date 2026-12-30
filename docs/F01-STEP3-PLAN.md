@@ -1208,6 +1208,21 @@ seconds).
   call integration 31. `drop` for an id listed with no group behind it
   (a destroy cut between its two steps) is not tested: nothing in the
   tests can cut a destroy there.
+  Whole client suite at 2109a368: 462 pass, 7 fail. Four on purpose
+  (U11, D1, D2, D3). Three new, each 3 of 3 alone: review 22's O1 and
+  review 5's F4 and F4b. Their harnesses kill the app at the first save
+  of an open; the note now written ahead of making the conversation is
+  a new first save, so the kill came before any conversation existed
+  and the tests found none to look at. Tests changed, the code not: the
+  four harnesses that kill, fail or picture the app at a save
+  (`CrashingHistory` 'state', `DyingHistory`, `DieAfterEmptySave`,
+  `SnapshotHistory`) pass over that note (`writtenAhead`,
+  kept_test.dart), which puts each back at the save it was written
+  for. Review 4's R4, review 17's S3 and S3b and review 18's R1 had
+  kept passing at the moved point; they are back at theirs too. A
+  failure or kill at the note's own save is what review 36's sweeps do.
+  The eight files using these harnesses after the change: 84 pass, 0
+  fail. The whole suite was not run again on it.
 
 ## Proof
 

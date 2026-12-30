@@ -12,7 +12,7 @@ import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
 import 'package:tremulator_test_server/tremulator_test_server.dart';
 
-import 'kept_test.dart' show Crash, CrashingHistory, Device;
+import 'kept_test.dart' show Crash, CrashingHistory, Device, writtenAhead;
 
 /// Dies (as the app being killed) right after the client's state is saved
 /// with no held change and no welcome, once [armed].
@@ -23,7 +23,10 @@ class DieAfterEmptySave extends CrashingHistory {
   @override
   void setState(String key, Uint8List? value) {
     super.setState(key, value);
-    if (!armed || key != 'client-state' || value == null) {
+    if (!armed ||
+        key != 'client-state' ||
+        value == null ||
+        writtenAhead(value)) {
       return;
     }
     final s = jsonDecode(utf8.decode(value)) as Map<String, Object?>;
