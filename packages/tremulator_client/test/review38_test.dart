@@ -792,6 +792,61 @@ void main() {
     });
   });
 
+  group('Start chat while wake-ups keep coming', () {
+    test('L1 Bob made the chat and his invitation waits. Alice is on a '
+        'slow link (0.3 s a request) and taps Start chat; wake-ups reach '
+        'her phone every 0.4 s for 14 s, each starting a collect as a '
+        'ping does. The plan: open collects "again every collectRetry for '
+        'inviteWait" (3 s here) "then throws": her open ends, with the '
+        'chat or an error, within 9 s', () async {
+      final a = phone('alice-phone');
+      final b = phone('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final cb = await bob.open(a.name);
+      await bob.send(cb, 'first');
+      a.wire.gate = (what, code) =>
+          Future<void>.delayed(const Duration(milliseconds: 300));
+      final clock = Stopwatch()..start();
+      Duration? ended;
+      Object? res;
+      final fa = alice
+          .open(b.name)
+          .then<void>(
+            (c) {
+              res = c;
+              ended = clock.elapsed;
+            },
+            onError: (Object e) {
+              res = e;
+              ended = clock.elapsed;
+            },
+          );
+      // The open's own collect is running before the first ping.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      var pings = 0;
+      while (clock.elapsed < const Duration(seconds: 14)) {
+        pings++;
+        unawaited(
+          alice.collect().then<void>((_) {}, onError: (Object _) {}),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+      await fa.timeout(const Duration(seconds: 60));
+      a.wire.gate = null;
+      // ignore: avoid_print
+      print('L1: open ended after $ended with $res; $pings pings');
+      expect(
+        ended,
+        lessThan(const Duration(seconds: 9)),
+        reason:
+            'open gave ${res is Conversation ? 'the chat' : res} after '
+            '$ended, $pings pings\nalice: ${a.events}\n'
+            'requests: ${a.wire.made.length}',
+      );
+    });
+  });
+
   group('a third phone takes the id with a commit that cannot be read', () {
     for (final what in [
       'no bytes',
@@ -897,7 +952,9 @@ void main() {
                   (_) {},
                   onError: (Object _) {},
                 );
-                await Future<void>.delayed(const Duration(milliseconds: 40));
+                // Not oftener: three phones collecting every 40 ms were
+                // answered 429 by the test server (600 requests a minute).
+                await Future<void>.delayed(const Duration(seconds: 2));
               }
             }());
           }
