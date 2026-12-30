@@ -1886,6 +1886,15 @@ class Client {
       // Every page first, then in write order: a millisecond split across
       // pages arrives by random id, and handling one page alone made the
       // next page's early messages too old (seventh review: 20 of 120).
+      // Conversations a blob could not be handled for in this run. What
+      // else waits for one of them is left, in its order, for the retry;
+      // the other conversations' blobs are still read. Broken off at the
+      // first such blob, one conversation whose catch-up fails every time
+      // (a commit the server no longer gives, C1; two commits posted
+      // under one epoch, C5) stopped every other conversation's messages
+      // for good (thirty-fifth fresh review 2026-12-29, measured). A link
+      // that is down costs one failed blob for each conversation waiting.
+      final broken = <String>{};
       for (final e in await _readWaiting()) {
         // A message is claimed under its conversation's lock, the lock a
         // catch-up's drain holds: claimed outside it, a drain running
@@ -1893,10 +1902,19 @@ class Client {
         // claim the drain made was acknowledged while the drain was still
         // keeping it (eighth fresh review 2026-12-27).
         final k = _lockKeyOf(e);
+        if (k != null && broken.contains(k)) {
+          continue;
+        }
         final got = k == null
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
+        if (got == null && k != null) {
+          broken.add(k);
+          continue;
+        }
         if (got == null) {
+          // A welcome: which conversation it is for is not known without
+          // it, so nothing after it is read.
           // Retried whoever started this collect (twelfth fresh review
           // 2026-12-28: a collect the app started broke off with nobody
           // retrying it), and a wake-up folded into it meanwhile goes with
@@ -1907,6 +1925,11 @@ class Client {
           return handled;
         }
         handled += got;
+      }
+      if (broken.isNotEmpty) {
+        _brokeOff = true;
+        _again = false;
+        _retryCollect();
       }
       for (final c in _conversations.values.toList()) {
         try {
