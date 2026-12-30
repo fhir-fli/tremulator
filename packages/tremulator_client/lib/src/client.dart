@@ -1940,6 +1940,10 @@ class Client {
         _retryCollect();
       }
       for (final c in _conversations.values.toList()) {
+        if (broken.contains(conversationKey(c.id))) {
+          // Its blob has just failed: left for the retry.
+          continue;
+        }
         try {
           handled += await _catchUp(c);
         } on MailboxError catch (err) {
@@ -3429,11 +3433,12 @@ class Client {
         due: due,
         record: shown.record,
       );
-      _setPurgeTimer();
     }
-    // Nothing is read back from the store before the app is told: a read
-    // that failed here broke the collect off, and its retry, finding the
-    // blob in the row, told nobody (A5, same review, measured).
+    // Nothing is read from the store between the write and telling the
+    // app: a read that failed there (the row read back; the earliest
+    // hour, for the purge timer) broke the collect off, and its retry,
+    // finding the blob in the row, told nobody (A5, K9, same review,
+    // measured).
     // Told once the row is written: the mark below can fail, and the
     // blob is then found in the row and not told again.
     report({
@@ -3443,6 +3448,9 @@ class Client {
       'count': shown.unreadable,
     });
     _unreadableRows.add(shown);
+    if (!moved) {
+      _setPurgeTimer();
+    }
     // After the row. Only so that a copy of the blob met once the row has
     // been purged is not counted again.
     await history.mark(MarkKind.blob, mark, markUntil.add(limit));
