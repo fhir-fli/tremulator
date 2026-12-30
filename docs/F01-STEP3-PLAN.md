@@ -1201,6 +1201,13 @@ seconds).
   is missing; a welcome with a forged sender posted raw; a welcome at
   epoch 2; faults on both phones in one round; both phones rejoining;
   an open during wake-up collects; the web History.
+  Run at 453482a8: review 36's file with the one-chat tests, 53 pass
+  (every sweep 0 bad; O6 alone 38 steps, O6 at once 76, F1 2, F2 12, R3
+  45). F4 fails 2 of 2 with the write-down before a join switched off.
+  Keys 101 (two new tests for `drop` and `inspect`); calls unit 28;
+  call integration 31. `drop` for an id listed with no group behind it
+  (a destroy cut between its two steps) is not tested: nothing in the
+  tests can cut a destroy there.
 
 ## Proof
 
