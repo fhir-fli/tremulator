@@ -1151,6 +1151,15 @@ seconds).
   Not reached by the review: `_rejoinFromServer` with a non-member's or
   an older snapshot; the web History in a browser; a state save failing
   at the rejoin step; the one-chat code.
+  Suites at b7d46c85 (2026-12-30): client 419 pass, 4 fail (U11, D1,
+  D2, D3, all on purpose); keys 99; calls unit 28; call integration 31.
+  Mailbox not rerun (not changed since 28 passed at 24c977a0). K9 was
+  fixed after the first try: the read of the earliest hour for the
+  purge timer sat between the row's write and telling the app. After a
+  blob fails, that conversation's catch-up is left to the retry; with
+  that, sweeps A6, K12, C1 and C5 passed twice with no 429 from the
+  test server (A6 and K12 had each met one before). Requests per round
+  before and after were not counted.
 
 ## Proof
 
