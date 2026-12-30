@@ -87,7 +87,7 @@ class _MemoryHistory implements History {
   }
 
   @override
-  Future<void> move(
+  Future<bool> move(
     Kept kept, {
     required DateTime time,
     required DateTime due,
@@ -96,7 +96,7 @@ class _MemoryHistory implements History {
     final from = _rows[kept.hour];
     if (from == null ||
         !from.any((k) => k.row == kept.row && _same(k.id, kept.id))) {
-      return;
+      return false;
     }
     final hour = hourOf(due);
     for (final rows in _rows.values) {
@@ -115,6 +115,7 @@ class _MemoryHistory implements History {
             record: record,
           ),
         );
+    return true;
   }
 
   @override

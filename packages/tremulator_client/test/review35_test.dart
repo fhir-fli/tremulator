@@ -2022,11 +2022,11 @@ void main() {
         } on Object catch (e) {
           threw = e;
         }
-        expect(
-          (threw, d.got),
-          (null, ['zero', 'next']),
-          reason: '${d.events}',
-        );
+        // Compared one by one: as a record, (threw, d.got) never equals
+        // (null, [...]), since two lists are equal only if identical, and
+        // the test failed with "Expected" and "Actual" printed alike.
+        expect(threw, isNull, reason: '${d.events}');
+        expect(d.got, ['zero', 'next'], reason: '${d.events}');
       },
     );
 

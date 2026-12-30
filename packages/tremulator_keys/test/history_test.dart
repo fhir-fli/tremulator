@@ -236,11 +236,14 @@ void main() {
       await keepRow('one', at(base, 10));
       await keepText(h, 'other', at(base, 20));
       // In its hour.
-      await h.move(
-        h.findId(id)!,
-        time: at(base, 5),
-        due: at(base, 40),
-        record: bytes('two'),
+      expect(
+        await h.move(
+          h.findId(id)!,
+          time: at(base, 5),
+          due: at(base, 40),
+          record: bytes('two'),
+        ),
+        isTrue,
       );
       var k = all().single;
       expect(utf8.decode(k.record), 'two');
@@ -294,11 +297,14 @@ void main() {
       final stale = all().single;
       await h.purge(at(base + 8));
       expect(all(), isEmpty);
-      await h.move(
-        stale,
-        time: at(base + 9),
-        due: at(base + 12),
-        record: bytes('five'),
+      expect(
+        await h.move(
+          stale,
+          time: at(base + 9),
+          due: at(base + 12),
+          record: bytes('five'),
+        ),
+        isFalse,
       );
       expect(all(), isEmpty);
       expect(h.findId(id), isNull);

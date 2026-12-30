@@ -973,7 +973,15 @@ class Client {
       // is down.
       throw MailboxError('not sent yet: rejoining (${e.message})');
     }
-    await _seal(o, conversation);
+    try {
+      await _seal(o, conversation);
+    } on KeysError catch (e) {
+      // In the outbox, and not sent, as on a dead link: [resendOutbox]
+      // seals it again. Thrown as the key store's own error, an app that
+      // took that for "failed" and let the person send again delivered
+      // the message twice (K15, thirty-fifth fresh review 2026-12-29).
+      throw MailboxError('not sent yet: the key store (${e.message})');
+    }
     // Its sender's until [deliver] ends: not resent by [resendOutbox]
     // meanwhile.
     _prepared.add(hexOf(o.messageId));
@@ -2399,20 +2407,21 @@ class Client {
         throw const BytesRefused('not a message: a change or a proposal');
       }
       handOn = await _keep(c, e, seen, date);
-      // Before the taken mark: a blob marked taken is never looked at
-      // again, and a second copy of it met in a later epoch must not be
-      // counted unreadable ([_lost]). Whatever its label: a message read
-      // under the status label had no mark, and its bytes sent again
-      // under the message label made a row for a message that was read
-      // (U15b, thirty-fourth fresh review 2026-12-28, measured).
-      await _stored(
-        () => history.mark(
-          MarkKind.blob,
-          _blobMark(e.bytes),
-          date.add(limit).add(limit),
-        ),
-      );
     }
+    // Before the taken mark: a blob marked taken is never looked at
+    // again, and a second copy of it met in a later epoch must not be
+    // counted unreadable ([_lost]). Whatever its label: a message read
+    // under the status label had no mark, and its bytes sent again
+    // under the message label made a row for a message that was read
+    // (U15b, thirty-fourth fresh review 2026-12-28, measured); the call
+    // label the same (G2, thirty-fifth, measured).
+    await _stored(
+      () => history.mark(
+        MarkKind.blob,
+        _blobMark(e.bytes),
+        date.add(limit).add(limit),
+      ),
+    );
     await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
     );
@@ -2444,11 +2453,27 @@ class Client {
         // added, so a slow link does not make a fresh offer look old.
         final stored = _storedAt(e);
         final now = clock.confirmed ?? date;
+        final String text;
+        try {
+          text = utf8.decode(r.bytes);
+        } on FormatException catch (err) {
+          // Not call signalling (a chat message labelled a call by its
+          // sender): it is nothing to hand on. Uncaught, the collect
+          // threw and the next message was not read (G1, thirty-fifth
+          // fresh review 2026-12-29, measured).
+          report({
+            'event': 'call-unreadable',
+            'id': e.id,
+            'from': e.from,
+            'error': err.message,
+          });
+          return;
+        }
         _incoming.add(
           Incoming(
             conversation: id,
             from: e.from,
-            text: utf8.decode(r.bytes),
+            text: text,
             label: e.label,
             age: stored == null
                 ? null
@@ -3368,39 +3393,47 @@ class Client {
         ? time
         : before.time;
     final rowDue = before == null || due.isAfter(before.due) ? due : before.due;
-    var shown = ChatMessage(
+    ChatMessage rowOf(ChatMessage? on, DateTime t, DateTime d) => ChatMessage(
       conversation: id,
       id: rowId,
-      time: rowTime,
-      due: rowDue,
+      time: t,
+      due: d,
       outgoing: false,
       senderName: '',
       contentType: '',
       text: '',
-      unreadable: (before?.unreadable ?? 0) + 1,
-      lost: [...?before?.lost, markHex],
+      unreadable: (on?.unreadable ?? 0) + 1,
+      lost: [...?on?.lost, markHex],
     );
-    if (row == null) {
+    var shown = rowOf(before, rowTime, rowDue);
+    var markUntil = rowDue;
+    // False if the row went in a purge while the move waited its turn:
+    // its losses were all due, and this one starts a row of its own.
+    // Taken as moved, the app was told of a row that was in no hour of
+    // the history (A1, thirty-fifth fresh review 2026-12-29, measured).
+    final moved =
+        row != null &&
+        await history.move(
+          row,
+          time: rowTime,
+          due: rowDue,
+          record: shown.record,
+        );
+    if (!moved) {
+      shown = rowOf(null, time, due);
+      markUntil = due;
       await history.keep(
         conversation: id,
         id: rowId,
-        time: rowTime,
-        due: rowDue,
+        time: time,
+        due: due,
         record: shown.record,
       );
       _setPurgeTimer();
-    } else {
-      await history.move(
-        row,
-        time: rowTime,
-        due: rowDue,
-        record: shown.record,
-      );
     }
-    final now = history.findId(rowId);
-    if (now != null) {
-      shown = ChatMessage.fromKept(now);
-    }
+    // Nothing is read back from the store before the app is told: a read
+    // that failed here broke the collect off, and its retry, finding the
+    // blob in the row, told nobody (A5, same review, measured).
     // Told once the row is written: the mark below can fail, and the
     // blob is then found in the row and not told again.
     report({
@@ -3412,7 +3445,7 @@ class Client {
     _unreadableRows.add(shown);
     // After the row. Only so that a copy of the blob met once the row has
     // been purged is not counted again.
-    await history.mark(MarkKind.blob, mark, rowDue.add(limit));
+    await history.mark(MarkKind.blob, mark, markUntil.add(limit));
   }
 
   /// Messages kept in this run and not yet handed on (a later step's store

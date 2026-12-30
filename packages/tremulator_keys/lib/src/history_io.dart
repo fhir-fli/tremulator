@@ -499,7 +499,7 @@ class _History implements History {
   });
 
   @override
-  Future<void> move(
+  Future<bool> move(
     Kept kept, {
     required DateTime time,
     required DateTime due,
@@ -508,20 +508,20 @@ class _History implements History {
     _checkOpen();
     if (!_keys.containsKey(kept.hour)) {
       // Purged meanwhile: nothing to move.
-      return;
+      return false;
     }
     final hour = hourOf(due);
     final t = time.microsecondsSinceEpoch;
     final d = due.microsecondsSinceEpoch;
     await _ensureHour(hour);
-    _guard(() {
+    return _guard(() {
       final here = _hour(kept.hour).select(
         'SELECT 1 FROM message WHERE row = ? AND id = ?',
         [kept.row, kept.id],
       );
       if (here.isEmpty) {
         // A stale Kept: its hour was purged and kept in again.
-        return;
+        return false;
       }
       final db = _hour(hour);
       final have = db.select('SELECT row FROM message WHERE id = ?', [
@@ -548,6 +548,7 @@ class _History implements History {
           _hour(other).execute('DELETE FROM message WHERE id = ?', [kept.id]);
         }
       }
+      return true;
     });
   });
 

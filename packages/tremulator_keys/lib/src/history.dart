@@ -192,7 +192,8 @@ abstract class History {
 
   /// Gives a kept row a new [time], [due] time and [record], under the
   /// same id: for a row that stands for more than one thing and must last
-  /// as long as the latest of them. Does nothing if it has been purged.
+  /// as long as the latest of them. False, with nothing written, if it
+  /// has been purged (while the move waited its turn, too).
   ///
   /// A row is filed by the hour it is due in. If that hour changes, the
   /// row is written in the new hour first and then deleted from the old,
@@ -200,7 +201,7 @@ abstract class History {
   /// [findId] gives the one in the later hour, [messages] gives both until
   /// the next move of that id, which deletes every other copy whether or
   /// not the hour changes, or until the earlier hour is purged.
-  Future<void> move(
+  Future<bool> move(
     Kept kept, {
     required DateTime time,
     required DateTime due,

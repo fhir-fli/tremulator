@@ -183,7 +183,7 @@ class CrashingHistory implements History {
   }
 
   @override
-  Future<void> move(
+  Future<bool> move(
     Kept kept, {
     required DateTime time,
     required DateTime due,
