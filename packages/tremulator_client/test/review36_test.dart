@@ -1347,7 +1347,14 @@ void main() {
         }
       };
       await finish(bob);
-      expect(failed, 1);
+      // Changed with the fix: this was 1. The welcome's id is now read
+      // before it is joined, and one that is not the id of Bob's chat
+      // with its sender is never joined, so the failure after the join is
+      // not reached. F4 below reaches it with a welcome that passes that
+      // check. Switched off here, or it would fail the join of Alice's
+      // real welcome below, which is another case (review 35 has it).
+      expect(failed, 0);
+      b.faults.on = null;
       final held = [
         for (final c in b.realKeys.conversations())
           for (final x in await c.members()) x.name,
@@ -1355,9 +1362,65 @@ void main() {
       final hers = await alice.open(b.name);
       await alice.send(hers, 'hello');
       await finish(bob);
-      expect(b.got, ['hello'], reason: 'told ${b.told}; ${b.events}');
+      expect(b.got, ['hello'], reason: 'told ${b.told}; ${b.log}');
       expect(held, isEmpty, reason: '${b.events}');
     });
+
+    for (final kill in [false, true]) {
+      test(
+        'F4 (${kill ? 'the app is killed' : 'the key store fails once'}) '
+        'just after openmls has joined a welcome under the id of '
+        "Bob's chat with its sender, a third member in it: Bob never "
+        'keeps its group, and the real chat with that sender opens',
+        () async {
+          final a = phone('alice-phone');
+          final b = phone('bob-phone');
+          final m = phone('mallory-phone');
+          final alice = await a.start();
+          var bob = await b.start();
+          final mallory = await m.start();
+          final id = oneToOneId(bob.device, mallory.device, 0);
+          final kpB = await mallory.mailbox.takeKeyPackage(bob.device);
+          final kpA = await mallory.mailbox.takeKeyPackage(alice.device);
+          final fake = await m.realKeys.start(id: id);
+          final change = await fake.add([kpB!, kpA!]);
+          await fake.confirm();
+          await mallory.mailbox.send(
+            to: bob.device,
+            label: Label.welcome,
+            bytes: change.welcome!,
+          );
+          await fake.destroy();
+          var failed = 0;
+          b.faults.on = (call, inv) {
+            if (call == 'k:join:after' && failed == 0) {
+              failed++;
+              if (kill) {
+                b.faults.die(call);
+              }
+              throw const KeysError('the key store failed after the join');
+            }
+          };
+          try {
+            await bob.collect();
+          } on Object {
+            // The failure, or the death.
+          }
+          expect(failed, 1, reason: '${b.events}');
+          expect(b.realKeys.conversations(), hasLength(1));
+          b.faults.on = null;
+          if (kill) {
+            bob = await b.restart();
+          }
+          await finish(bob);
+          expect(b.realKeys.conversations(), isEmpty, reason: '${b.events}');
+          final hers = await mallory.open(b.name);
+          await mallory.send(hers, 'hello');
+          await finish(bob);
+          expect(b.got, ['hello'], reason: '${b.events}');
+        },
+      );
+    }
   });
 
   group('a collect that skips a broken conversation', () {

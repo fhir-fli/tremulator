@@ -199,6 +199,39 @@ class KeyStore {
     }
   });
 
+  /// Destroys whatever is held or listed under [id], and does nothing if
+  /// nothing is. Safe to repeat: a [Conversation.destroy] that failed
+  /// between its two steps left the id listed with no group, and [start]
+  /// then refused the id until the store was next opened (thirty-sixth
+  /// fresh review 2026-12-30: with ids worked out from the two phones,
+  /// that id is the one the next open needs).
+  Future<void> drop(Uint8List id) => guarded(() async {
+    if (await holds(id)) {
+      await _engine.deleteGroup(groupIdBytes: id);
+    }
+    _ages.forget(id);
+  });
+
+  /// The id of the conversation a [welcome] invites this phone into, read
+  /// without joining: nothing is written and no key package is spent
+  /// (openmls inspectWelcome).
+  /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
+  /// holds.
+  Future<Uint8List> inspect(Uint8List welcome) =>
+      guardedBytes(refusedWelcome, () async {
+        try {
+          return (await _engine.inspectWelcome(
+            config: _config(),
+            welcomeBytes: welcome,
+          )).groupId;
+        } on Object catch (e) {
+          if (_unmatched(e)) {
+            throw WelcomeUnmatched('$e');
+          }
+          rethrow;
+        }
+      });
+
   static Uint8List _randomId() {
     final r = Random.secure();
     return Uint8List.fromList([for (var i = 0; i < 16; i++) r.nextInt(256)]);

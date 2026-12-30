@@ -1160,6 +1160,47 @@ seconds).
   that, sweeps A6, K12, C1 and C5 passed twice with no 429 from the
   test server (A6 and K12 had each met one before). Requests per round
   before and after were not counted.
+- **Thirty-sixth fresh review (2026-12-30)**, on b7d46c85: 44 new tests
+  (`review36_test.dart`), 17 failing, each 3 runs in 3. Fixed:
+  - F1, F2, F3 (a forged invitation kept): a third phone's welcome under
+    two other people's id was joined before it was checked, and a key
+    store failure or a death just after the join left its group on the
+    phone (3 of 5 key store calls, 5 of 15 deaths). Now the welcome's id
+    is read first (openmls inspectWelcome, which writes nothing) and one
+    that is not the id of this phone's chat with its sender is never
+    joined. One that passes is written down before the join (the
+    client's state, `unsettled`) and is not a conversation until checked;
+    left unchecked, it is checked or dropped before the next collect or
+    open, after a restart too.
+  - O17, O18, O20, O6 (a copy nothing listed): the same list names a
+    conversation being made until its add is kept, and a copy being
+    dropped until it is gone. A key store that failed after making the
+    conversation, or at the destroy, left a copy that made every later
+    open throw and had the peer's invitation refused and deleted.
+    `KeyStore.drop` can be repeated.
+  - O7: a held copy at epoch 0 is caught up and the walk made again; it
+    was sent to wait 10 s for an invitation nobody sent.
+  - O8, O9: `open` first gives the chat the phone already holds with the
+    peer's signing key and nobody else, under whatever id (one made
+    before ids were worked out; one under a later id whose earlier id
+    has since come free).
+  - O11: with the link down, `open` gives the chat held with the key the
+    server listed for that name at an earlier open (kept in the state).
+    Not by the name in a member's credential, which nothing checks yet.
+  - O12: `open` to the phone itself is refused before anything is made.
+  - L1, L2, R3: a row written by a history that then failed is told to
+    the app at the retry, once.
+  Tests changed: F3 expected the failure after the join to be reached
+  once; with the id read first it is not reached (now 0), and F4, new,
+  reaches it with a welcome under the right id that holds a third
+  member, with a failure and with a death.
+  What held: 27 tests (failure at every step of an open on one phone in
+  three scenarios, 15 sweeps; third phone taking ids; collect past a
+  broken conversation; kills in a rejoin).
+  Not reached by the review: a peer whose listed signing key changes or
+  is missing; a welcome with a forged sender posted raw; a welcome at
+  epoch 2; faults on both phones in one round; both phones rejoining;
+  an open during wake-up collects; the web History.
 
 ## Proof
 

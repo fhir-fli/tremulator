@@ -447,6 +447,8 @@ class Client {
       client._conversations[conversationKey(c.id)] = c;
     }
     client._loadState();
+    // Not this client's until settled ([_unsettled]).
+    client._unsettled.keys.forEach(client._conversations.remove);
     await client._writeLoadedEarly();
     // Messages that fell due while the app was closed, if the time is
     // confirmed (a reading from this boot), before anything is shown.
@@ -643,7 +645,22 @@ class Client {
   /// welcome fails, the conversation stands and the welcome goes again at
   /// its next catch-up (`welcome-failed`, then `welcome-sent`).
   Future<Conversation> open(String peerName) async {
-    final peer = await mailbox.findDevice(peerName);
+    final String? peer;
+    try {
+      peer = await mailbox.findDevice(peerName);
+    } on MailboxError {
+      // The link is down: the chat on the phone is given, if this name
+      // was opened before and its chat is held (O11, thirty-sixth fresh
+      // review 2026-12-30). By the signing key the server listed for the
+      // name then, not by the name a member's credential carries, which
+      // nothing checks (the signed roster, F26).
+      final known = _peers[peerName];
+      final held = known == null ? null : await _heldWith(bytesOfHex(known));
+      if (held == null) {
+        rethrow;
+      }
+      return held;
+    }
     if (peer == null) {
       throw MailboxError('no device named $peerName');
     }
@@ -696,11 +713,36 @@ class Client {
     // The id is worked out from this phone's Device id: a phone started
     // offline has none yet (R4, review12_order_test: "register() first").
     await _register();
+    if (peer == mailbox.device) {
+      // Refused before one of this phone's own key packages is taken and
+      // a conversation made for it (O12, thirty-sixth fresh review
+      // 2026-12-30, measured: a key error "Duplicate signature key").
+      throw const MailboxError('this phone cannot open a chat with itself');
+    }
     final peerKey = await mailbox.signingKeyOf(peer);
     if (peerKey == null) {
       throw MailboxError('$peerName lists no signing key');
     }
     final pair = [keys.identity.publicKey, peerKey];
+    // Written with the next save: a missing entry only costs the chat
+    // being given with the link down.
+    _peers[peerName] = hexOf(peerKey);
+    await _settleAll();
+    // The chat this phone already holds with the peer, under whatever id:
+    // one made before ids were worked out has a random one (O8), and one
+    // made under a later id, an earlier one taken by a third phone, is
+    // not found by the walk once that phone's commit is gone (O9). Each
+    // time the two then got a second chat (thirty-sixth fresh review
+    // 2026-12-30, measured).
+    final already = await _heldWith(peerKey);
+    if (already != null) {
+      report({
+        'event': 'opened',
+        'conversation': conversationKey(already.id),
+        'peer': peer,
+      });
+      return already;
+    }
     String? refused;
     while (true) {
       // One chat for two phones: the id is worked out from the two Device
@@ -712,30 +754,67 @@ class Client {
       // review 2026-12-28, measured).
       final slot = await _pairSlot(peer, pair);
       final k = conversationKey(slot.id);
-      if (slot.first != null || _conversations[k] != null) {
-        // The chat exists: this phone's, or the peer's, whose invitation
-        // may still be on its way. A copy held with no first commit on the
-        // server came by an invitation checked as this pair's.
+      final held = _conversations[k];
+      if (held != null) {
+        if (await held.epoch() == BigInt.zero) {
+          // This phone's own copy, nothing of it known to be kept: the
+          // catch-up offers its add again, or drops the copy if the
+          // server holds none or another's. Dropped, the walk is made
+          // again: sent to wait for an invitation, an open after a death
+          // just after the conversation was made waited 10.3 s and failed
+          // with nothing on the server (O7, thirty-sixth fresh review
+          // 2026-12-30, measured).
+          await _catchUp(held);
+          if (!identical(_conversations[k], held)) {
+            continue;
+          }
+        }
+        report({'event': 'opened', 'conversation': k, 'peer': peer});
+        return held;
+      }
+      if (slot.first != null) {
+        // The peer made the chat: its invitation may still be on its way.
         final existing = await _awaitInvited(k, peerName);
         report({'event': 'opened', 'conversation': k, 'peer': peer});
         return existing;
       }
-      final kp = await mailbox.takeKeyPackage(peer);
-      if (kp == null) {
-        throw MailboxError('$peerName has no key packages left');
+      // Written before the key store makes the conversation, and gone in
+      // the save that keeps its add ([_offer]'s): a copy the key store
+      // holds between the two is dropped ([_settle]). With nothing
+      // written, a key store that failed just after making it, or a
+      // death there, left a copy no list of this client's named: the next
+      // open threw "already held", and the peer's invitation into that id
+      // was refused and deleted (O17, O18, thirty-sixth fresh review
+      // 2026-12-30, measured).
+      _unsettled[k] = null;
+      try {
+        _saveState();
+      } on Object {
+        _unsettled.remove(k);
+        rethrow;
       }
-      final conversation = await keys.start(id: slot.id);
+      final Conversation conversation;
       final Change change;
       final BigInt epoch;
       try {
+        final kp = await mailbox.takeKeyPackage(peer);
+        if (kp == null) {
+          throw MailboxError('$peerName has no key packages left');
+        }
+        conversation = await keys.start(id: slot.id);
+        // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
+        // failure here left a conversation of one in the key store).
         change = await conversation.add([kp]);
         epoch = await conversation.epoch() + BigInt.one;
       } on Object {
-        // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
-        // failure here left a conversation of one in the key store).
-        await conversation.destroy();
+        try {
+          await _settle(k);
+        } on Object {
+          // Still written down: dropped before the next open or collect.
+        }
         rethrow;
       }
+      _unsettled.remove(k);
       // Kept with the held change, in the same save: an app that dies
       // between the two would offer the add again after a restart with no
       // welcome to follow, and the peer could never join (fourth fresh
@@ -769,16 +848,8 @@ class Client {
           // between the save and the destroy leaves a conversation at epoch
           // 0 that the server holds no add for, which the first catch-up
           // drops.
-          _unoffered.remove(k);
-          _unwelcomed.remove(k);
           _opening.remove(k);
-          try {
-            _saveState();
-          } on MailboxError {
-            // The store failed: the saved state still names the held
-            // change; its conversation is gone, so nothing uses it.
-          }
-          await conversation.destroy();
+          await _dropCopy(conversation, k);
           rethrow;
         }
         // The server may hold the add (its answer lost). Left as a kill here
@@ -799,19 +870,9 @@ class Client {
       }
       if (!accepted) {
         // This phone never offered a commit for this new conversation
-        // before, so the one the server holds is not its own. Destroyed
-        // before the state forgets it: a kill between the two leaves
-        // entries for a conversation that is gone, which nothing uses.
-        await conversation.destroy();
-        _unoffered.remove(k);
-        _unwelcomed.remove(k);
+        // before, so the one the server holds is not its own.
         _opening.remove(k);
-        try {
-          _saveState();
-        } on MailboxError {
-          // The store failed: the saved state still names the held change;
-          // its conversation is gone, so nothing uses it.
-        }
+        await _dropCopy(conversation, k);
         report({'event': 'open-lost', 'conversation': k, 'peer': peer});
         if (refused == k) {
           // Refused twice under one id, and the walk between found no
@@ -890,6 +951,208 @@ class Client {
           'error': err.message,
         });
       }
+    }
+  }
+
+  /// Conversations the key store may hold that are not this client's, by
+  /// conversation key, kept with the client's state. Null: a copy to drop
+  /// (a conversation being made whose add is not kept yet, or one the
+  /// server refused). A Device id: joined from that Device's welcome and
+  /// not yet checked as the one chat with it. Written before the key store
+  /// is, so that a failure or a death between the key store's step and
+  /// this client's leaves the copy named here: it is not taken as a
+  /// conversation at start, and is settled ([_settle]) before the next
+  /// collect or open.
+  final Map<String, String?> _unsettled = {};
+
+  /// The signing key the server listed for each name opened, in hex.
+  final Map<String, String> _peers = {};
+
+  /// Settles every copy in [_unsettled].
+  Future<void> _settleAll() async {
+    for (final k in _unsettled.keys.toList()) {
+      await _settle(k);
+    }
+  }
+
+  /// Settles the copy under [k], if [_unsettled] names one: one joined
+  /// from a welcome is checked as that welcome is ([_notThePairs]) and
+  /// taken as a conversation if it passes; any other is dropped.
+  Future<void> _settle(String k) async {
+    if (!_unsettled.containsKey(k)) {
+      return;
+    }
+    final from = _unsettled[k];
+    final id = bytesOfHex(k);
+    if (from != null && _conversations[k] == null && await keys.holds(id)) {
+      final c = keys.conversation(id);
+      final fromKey = await mailbox.signingKeyOf(from);
+      var forged = fromKey == null ? 'its sender lists no signing key' : null;
+      if (fromKey != null) {
+        final pair = [keys.identity.publicKey, fromKey];
+        forged = await _notThePairs(c, pair, await _pairSlot(from, pair));
+      }
+      if (forged == null) {
+        _takeSettled(k, c);
+        report({'event': 'joined', 'conversation': k, 'from': from});
+        return;
+      }
+      report({
+        'event': 'welcome-forged',
+        'conversation': k,
+        'from': from,
+        'error': forged,
+      });
+    }
+    if (_conversations[k] == null) {
+      await keys.drop(id);
+    }
+    _forgetUnsettled(k);
+  }
+
+  /// Takes [c], checked, as conversation [k]: its [_unsettled] entry goes
+  /// in a save that must succeed first, or the entry, still saved, had the
+  /// conversation checked again after some later start against a server
+  /// that may no longer hold its first commit.
+  void _takeSettled(String k, Conversation c) {
+    final from = _unsettled.remove(k);
+    try {
+      _saveState();
+    } on Object {
+      _unsettled[k] = from;
+      rethrow;
+    }
+    _conversations[k] = c;
+  }
+
+  /// Forgets the [_unsettled] entry for [k], its copy gone. A save that
+  /// fails leaves the entry saved until the next save that succeeds, and
+  /// a conversation is taken under [k] only through one ([_takeSettled],
+  /// [_offer]).
+  void _forgetUnsettled(String k) {
+    _unsettled.remove(k);
+    try {
+      _saveState();
+    } on MailboxError {
+      // See above.
+    }
+  }
+
+  /// Drops [c], this phone's own copy of conversation [k] that the server
+  /// did not keep the first commit of. Named in [_unsettled] before the
+  /// key store is asked: a destroy that failed left the copy held and in
+  /// no list, and the invitation into the chat the server did keep was
+  /// refused and deleted (O20, thirty-sixth fresh review 2026-12-30,
+  /// measured).
+  Future<void> _dropCopy(Conversation c, String k) async {
+    _unsettled[k] = null;
+    _offeredCommits.remove(k);
+    _conversations.remove(k);
+    _unwelcomed.remove(k);
+    _unoffered.remove(k);
+    try {
+      _saveState();
+    } on MailboxError {
+      // The store failed: the saved state still names the held change;
+      // its conversation goes below, so nothing uses it.
+    }
+    await c.destroy();
+    _forgetUnsettled(k);
+  }
+
+  /// The conversation this phone holds with the phone whose signing key
+  /// is [peerKey] and nobody else, past its first epoch; null if none.
+  Future<Conversation?> _heldWith(Uint8List peerKey) async {
+    final me = keys.identity.publicKey;
+    for (final MapEntry(key: k, value: c) in _conversations.entries.toList()) {
+      final List<Uint8List> who;
+      final rejoining = _rejoining[k];
+      if (rejoining != null) {
+        // Not in the key store until its rejoin is finished.
+        who = rejoining.trusted;
+      } else {
+        try {
+          if (await c.epoch() == BigInt.zero) {
+            continue;
+          }
+          who = [for (final m in await c.members()) m.publicKey];
+        } on NotHeld {
+          continue;
+        }
+      }
+      if (who.length == 2 &&
+          who.any((w) => _sameBytes(w, me)) &&
+          who.any((w) => _sameBytes(w, peerKey))) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// Why [c], joined from a welcome, is not the one chat of this phone and
+  /// the welcome's sender ([pair]: their signing keys; [slot]: the id and
+  /// first commit the server shows for the two); null if it is.
+  ///
+  /// A welcome is checked against the commit the server holds for its
+  /// epoch, as a catch-up checks a conversation: anyone holding one of
+  /// this phone's key packages can make a group under a conversation's
+  /// id, seen on the server, and a forgery joined first made the real
+  /// welcome a second one, refused, and the first messages unreadable
+  /// (twenty-second fresh review 2026-12-28, measured).
+  ///
+  /// And as the one chat of this phone and its sender: under the id
+  /// worked out for the two, with those two and nobody else in it. Ids
+  /// can be worked out by anyone, so without this a third phone holding a
+  /// key package could put its own group on this phone under two other
+  /// people's id.
+  Future<String?> _notThePairs(
+    Conversation c,
+    List<Uint8List> pair,
+    ({Uint8List id, Envelope? first}) slot,
+  ) async {
+    if (!_sameBytes(c.id, slot.id)) {
+      return 'not the conversation id of this phone and its sender';
+    }
+    final members = await c.members();
+    if (members.length != 2 ||
+        !members.every((m) => pair.any((p) => _sameBytes(p, m.publicKey)))) {
+      return 'its members are not this phone and its sender';
+    }
+    return _differsFromServer(c, slot.first);
+  }
+
+  /// Joins [welcome], which is into conversation [k], from Device [from].
+  /// Named in [_unsettled] first: the key store joins before this client
+  /// can check the conversation, and one that failed just after the join,
+  /// or an app that died there, kept a third phone's group under two
+  /// other people's id; the real invitation was then refused and deleted,
+  /// and after a restart `open` gave that group (F1, F2, F3, thirty-sixth
+  /// fresh review 2026-12-30, measured: 3 of 5 key store calls, 5 of 15
+  /// deaths). Not named while this phone holds a copy of its own under
+  /// [k]: the key store then refuses the welcome and joins nothing.
+  Future<Conversation> _joinUnsettled(
+    Uint8List welcome,
+    String k,
+    String from,
+  ) async {
+    if (_conversations[k] != null) {
+      return keys.join(welcome);
+    }
+    _unsettled[k] = from;
+    try {
+      _saveState();
+    } on Object {
+      _unsettled.remove(k);
+      rethrow;
+    }
+    try {
+      return await keys.join(welcome);
+    } on WelcomeUnmatched {
+      _forgetUnsettled(k);
+      rethrow;
+    } on WelcomeForHeld {
+      _forgetUnsettled(k);
+      rethrow;
     }
   }
 
@@ -1890,6 +2153,7 @@ class Client {
     try {
       // A start without the server left this undone.
       await _register();
+      await _settleAll();
       var handled = 0;
       // Every page first, then in write order: a millisecond split across
       // pages arrives by random id, and handling one page alone made the
@@ -2246,8 +2510,21 @@ class Client {
         final slot = await _pairSlot(from, pair);
         Conversation c;
         try {
+          // The id is read first; nothing is written by it.
+          final wk = conversationKey(await keys.inspect(e.bytes));
+          await _settle(wk);
+          if (_conversations[wk] == null && wk != conversationKey(slot.id)) {
+            // Not joined at all, its key package unspent.
+            report({
+              'event': 'welcome-forged',
+              'id': e.id,
+              'from': e.from,
+              'error': 'not the conversation id of this phone and its sender',
+            });
+            return;
+          }
           try {
-            c = await keys.join(e.bytes);
+            c = await _joinUnsettled(e.bytes, wk, from);
           } on WelcomeForHeld catch (err) {
             // Into an id this phone holds its own unsettled copy under
             // (it opened to the sender as the sender opened to it): the
@@ -2264,7 +2541,7 @@ class Client {
             if (_conversations[k] != null) {
               rethrow;
             }
-            c = await keys.join(e.bytes);
+            c = await _joinUnsettled(e.bytes, wk, from);
           }
         } on WelcomeUnmatched catch (err) {
           // For no key package this phone holds: a second copy of a
@@ -2291,33 +2568,11 @@ class Client {
           });
           return;
         }
-        // A welcome is checked against the commit the server holds for
-        // its epoch, as a catch-up checks a conversation: anyone holding
-        // one of this phone's key packages can make a group under a
-        // conversation's id, seen on the server, and a forgery joined
-        // first made the real welcome a second one, refused, and the
-        // first messages unreadable (twenty-second fresh review
-        // 2026-12-28, measured).
-        //
-        // And as the one chat of this phone and its sender: under the id
-        // worked out for the two, with those two and nobody else in it.
-        // Ids can be worked out by anyone, so without this a third phone
-        // holding a key package could put its own group on this phone
-        // under two other people's id.
-        final members = await c.members();
-        final String? forged;
-        if (!_sameBytes(c.id, slot.id)) {
-          forged = 'not the conversation id of this phone and its sender';
-        } else if (members.length != 2 ||
-            !members.every(
-              (m) => pair.any((p) => _sameBytes(p, m.publicKey)),
-            )) {
-          forged = 'its members are not this phone and its sender';
-        } else {
-          forged = await _differsFromServer(c, slot.first);
-        }
+        final joined = conversationKey(c.id);
+        final forged = await _notThePairs(c, pair, slot);
         if (forged != null) {
           await c.destroy();
+          _forgetUnsettled(joined);
           report({
             'event': 'welcome-forged',
             'id': e.id,
@@ -2326,7 +2581,7 @@ class Client {
           });
           return;
         }
-        _conversations[conversationKey(c.id)] = c;
+        _takeSettled(joined, c);
         report({
           'event': 'joined',
           'conversation': conversationKey(c.id),
@@ -2374,7 +2629,10 @@ class Client {
       // not ours at all: the caller reports the blob as undecryptable.
       // The store failing to answer is not "not ours" (N5, thirty-fourth
       // fresh review 2026-12-28): only [NotHeld] is.
-      c = keys.conversation(id);
+      // One not settled is settled first: taken as it stood, a third
+      // phone's group joined and not yet checked became a conversation.
+      await _settle(conversationKey(id));
+      c = _conversations[conversationKey(id)] ?? keys.conversation(id);
       await c.epoch();
       _conversations[conversationKey(id)] = c;
     }
@@ -2791,12 +3049,7 @@ class Client {
           // the snapshot was refused (nobody this phone's copy knows
           // signed it) and the copy stayed in the way for good.
           await c.discard();
-          _offeredCommits.remove(k);
-          _conversations.remove(k);
-          _unwelcomed.remove(k);
-          _unoffered.remove(k);
-          _saveState();
-          await c.destroy();
+          await _dropCopy(c, k);
           report({'event': 'open-lost', 'conversation': k});
           return applied;
         }
@@ -3385,6 +3638,21 @@ class Client {
     // (U2, U2b, thirty-fourth fresh review 2026-12-28, measured: 2 after
     // one refusal of the mark, 6 after five).
     if (before != null && before.lost.contains(markHex)) {
+      // Told now if the write was made in this run and the app not told
+      // of it: a history that wrote the row and then failed broke the
+      // collect off before the telling, and this, its retry, told nobody
+      // (L1, L2, R3, thirty-sixth fresh review 2026-12-30, measured: told
+      // [2], not [1, 2]). After a restart the app reads the row from the
+      // history.
+      if (_lostUntold.remove(markHex)) {
+        report({
+          'event': 'unreadable-row',
+          'conversation': conversationKey(id),
+          'epoch': '$at',
+          'count': before.unreadable,
+        });
+        _unreadableRows.add(before);
+      }
       await history.mark(MarkKind.blob, mark, before.due.add(limit));
       return;
     }
@@ -3411,6 +3679,7 @@ class Client {
     );
     var shown = rowOf(before, rowTime, rowDue);
     var markUntil = rowDue;
+    _lostUntold.add(markHex);
     // False if the row went in a purge while the move waited its turn:
     // its losses were all due, and this one starts a row of its own.
     // Taken as moved, the app was told of a row that was in no hour of
@@ -3448,6 +3717,7 @@ class Client {
       'count': shown.unreadable,
     });
     _unreadableRows.add(shown);
+    _lostUntold.remove(markHex);
     if (!moved) {
       _setPurgeTimer();
     }
@@ -3455,6 +3725,10 @@ class Client {
     // been purged is not counted again.
     await history.mark(MarkKind.blob, mark, markUntil.add(limit));
   }
+
+  /// Lost blobs (hash, hex) whose row's write was begun in this run and
+  /// the app not yet told of.
+  final Set<String> _lostUntold = {};
 
   /// Messages kept in this run and not yet handed on (a later step's store
   /// failure left their blob for the next collect), by conversation and
@@ -4098,6 +4372,8 @@ class Client {
           key: {'peer': value.peer, 'welcome': hexOf(value.welcome)},
       },
       'opening': _opening,
+      'unsettled': _unsettled,
+      'peers': _peers,
       'rejoining': {
         for (final MapEntry(:key, :value) in _rejoining.entries)
           key: {
@@ -4196,6 +4472,12 @@ class Client {
     }
     for (final MapEntry(:key, :value) in part('opening').entries) {
       _opening[key] = value! as String;
+    }
+    for (final MapEntry(:key, :value) in part('unsettled').entries) {
+      _unsettled[key] = value as String?;
+    }
+    for (final MapEntry(:key, :value) in part('peers').entries) {
+      _peers[key] = value! as String;
     }
     for (final MapEntry(:key, :value) in part('rejoining').entries) {
       final r = value! as Map<String, Object?>;
