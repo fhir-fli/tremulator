@@ -202,8 +202,11 @@ class TestWire extends Wire {
     }
     final q = request.url.queryParameters;
     final segments = request.url.pathSegments;
+    final device =
+        segments.length > 1 && segments[segments.length - 2] == 'Device';
     made.add(
-      '${request.method} ${segments.length > 1 && segments[segments.length - 2] == 'Device' ? 'Device/id' : segments.last}'
+      '${request.method} '
+      '${device ? 'Device/id' : segments.last}'
       '${q.containsKey('identifier') ? ' by identifier' : ''}'
       '${q.containsKey('recipient') ? ' by recipient' : ''}',
     );
@@ -1190,7 +1193,7 @@ void main() {
       expect(await oneChat(a, b), isEmpty, reason: '${a.events}');
     });
 
-    test('O20 both open at once, the server keeps the other phone\'s '
+    test("O20 both open at once, the server keeps the other phone's "
         'commit, and the key store fails once as this phone drops its own '
         'copy: it still joins the chat that was kept and reads what was '
         'written in it', () async {
@@ -1785,7 +1788,7 @@ void main() {
           final f = await historyFailsAfterWriting()(
             d,
             fail,
-            () => dana.collect(),
+            dana.collect,
           );
           await settle(dana);
           final problems = <String>[];
