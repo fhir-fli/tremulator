@@ -1430,7 +1430,10 @@ void main() {
               (k) => k,
               onError: (Object e) => 'threw',
             ),
-        'threw',
+        // Null since the fix: the server's 410 for a deleted Device is
+        // read as "no such Device". The review wrote 'threw' here, the
+        // fault itself (a missing Device thrown like a dead link).
+        isNull,
         reason: 'the harness: the Device is still on the server',
       );
       await alice.send(c, 'two');

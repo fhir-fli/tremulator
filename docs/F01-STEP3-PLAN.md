@@ -1224,6 +1224,48 @@ seconds).
   The eight files using these harnesses after the change: 84 pass, 0
   fail. The whole suite was not run again on it.
 
+- **Thirty-seventh fresh review (2026-12-30)**, on 2109a368: 36 new tests
+  (review37_test.dart 34, review37_keys_test.dart 2), 12 failing, each 3
+  of 3 alone. Three faults, all fixed (10acd794).
+  1. Settling dropped a copy an open was still making (W2 alone 7 bad of
+     38 steps, at once 5 of 76; X1 open 9 or 10 of 38; W4 at three
+     calls; W6; K1 in the key store, 20 rounds of 20). A wake-up collect
+     or a Start chat with someone else took the entry written ahead of
+     making the conversation for a leftover. Fix: a step has its copy in
+     hand (`_inHand`, in memory); `_settle` leaves such a copy to its
+     step, and an open into an id in hand waits and looks again. In the
+     key store, `start`, `join` and `drop` run one at a time.
+  2. An invitation refused and deleted while this phone's own offer was
+     unanswered (W1). Fix: the welcome waits for the open that has the
+     id in hand; a message into such an id is left on the server.
+  3. A welcome whose sender's Device the server does not hold stopped
+     every collect, and after an unchecked join every open (D1, D2, D3).
+     Fix: `signingKeyOf` gives null for the server's own 404 or 410
+     (FHIR R4B http.html, read), so the welcome is refused and the copy
+     dropped; a 404 that is not the server's (a portal page) is still a
+     failed link.
+  Test changed: D2's harness check that the Device is gone expected
+  `signingKeyOf` to throw, which was the fault; it now expects null.
+  What held (24 tests): the history writing then failing or the app
+  killed at every history call of an open (S1, S2: 29, 53, 43 steps);
+  the same store call failing or killing on both phones (B1, B2: 76
+  each; B3 13); collects run as each request leaves (W3, X2, Y2); an
+  open beside a join (X1 join 51, Y1 51); both phones rejoining (R5,
+  R6 54, R7 8); two old random-id chats (H1); `drop` beside `join`
+  (K2).
+  Not reached by the review: a peer whose listed signing key changes,
+  or a reinstall under the same name; a welcome at epoch 2, a second
+  welcome into a healthy chat, a welcome into a chat mid-rejoin, a raw
+  welcome under the right id with a forged sender; an entry settled
+  after the server lost the first commit; two Devices under one name
+  for `_peers`; faults at different steps on the two phones; the web
+  History. Not checked: whether fhirant lets anyone delete a Device,
+  as the test server does (D2: DELETE answered 204).
+  Run at 10acd794: review 37's, review 36's and the one-chat tests
+  together, 86 pass, 1 fail (D2, its harness check; with the check
+  corrected D1, D2, D3 pass 3 of 3). Every sweep 0 bad: W2 38, 76, 67
+  steps; X1 open 38; O5 and O6 as before. Keys 103, mailbox 28.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
