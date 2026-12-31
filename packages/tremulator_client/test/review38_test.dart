@@ -898,7 +898,11 @@ void main() {
         final alice = await a.start();
         final bob = await b.start();
         final mallory = await m.start();
-        final id = oneToOneId(alice.device, bob.device, 0);
+        final id = pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          0,
+        );
         final kp = await mallory.mailbox.takeKeyPackage(bob.device);
         final other = await m.realKeys.start();
         final otherChange = await other.add([kp!]);

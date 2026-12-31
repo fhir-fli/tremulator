@@ -842,7 +842,11 @@ void main() {
         final alice = await a.start();
         final bob = await b.start();
         final mallory = await m.start();
-        final taken = oneToOneId(alice.device, bob.device, 0);
+        final taken = pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          0,
+        );
         final fake = await m.realKeys.start(id: taken);
         final change = await fake.refreshKeys();
         expect(
@@ -857,7 +861,14 @@ void main() {
         );
         final hers = await alice.open(b.name);
         await finish(bob);
-        expect(hers.id, oneToOneId(alice.device, bob.device, 1));
+        expect(
+          hers.id,
+          pairChatId(
+            alice.keys.identity.publicKey,
+            bob.keys.identity.publicKey,
+            1,
+          ),
+        );
         await alice.send(hers, 'one');
         await finish(bob);
         expect(b.got, ['one']);
@@ -1050,7 +1061,11 @@ void main() {
       final bob = await b.start();
       final mallory = await m.start();
       for (var slot = 0; slot < 5; slot++) {
-        final id = oneToOneId(alice.device, bob.device, slot);
+        final id = pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          slot,
+        );
         final fake = await m.realKeys.start(id: id);
         final change = await fake.refreshKeys();
         await mallory.mailbox.sendCommit(
@@ -1064,7 +1079,11 @@ void main() {
       expect(await oneChat(a, b), isEmpty);
       expect(
         a.realKeys.conversations().single.id,
-        oneToOneId(alice.device, bob.device, 5),
+        pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          5,
+        ),
       );
     });
 
@@ -1086,7 +1105,11 @@ void main() {
         withCarol.id,
         BigInt.zero,
       ))!;
-      final taken = oneToOneId(alice.device, bob.device, 0);
+      final taken = pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        0,
+      );
       await mallory.mailbox.sendCommit(
         to: [bob.device],
         conversation: taken,
@@ -1100,7 +1123,11 @@ void main() {
       expect(a.count('slot-skipped'), greaterThan(0));
       expect(
         b.realKeys.conversations().single.id,
-        oneToOneId(alice.device, bob.device, 1),
+        pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          1,
+        ),
       );
     });
 
@@ -1163,7 +1190,11 @@ void main() {
       final alice = await a.start();
       final bob = await b.start();
       final mallory = await m.start();
-      final taken = oneToOneId(alice.device, bob.device, 0);
+      final taken = pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        0,
+      );
       final fake = await m.realKeys.start(id: taken);
       final change = await fake.refreshKeys();
       final release = a.wire.hangPosts();
@@ -1188,7 +1219,11 @@ void main() {
       expect(got, isA<Conversation>(), reason: '$got; ${a.events}');
       expect(
         (got as Conversation).id,
-        oneToOneId(alice.device, bob.device, 1),
+        pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          1,
+        ),
       );
       expect(await oneChat(a, b), isEmpty, reason: '${a.events}');
     });
@@ -1259,7 +1294,11 @@ void main() {
         final alice = await a.start();
         var bob = await b.start();
         final mallory = await m.start();
-        final id = oneToOneId(alice.device, bob.device, 0);
+        final id = pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          0,
+        );
         await mallory.mailbox.send(
           to: bob.device,
           label: Label.welcome,
@@ -1338,7 +1377,11 @@ void main() {
         bytes: await forgedWelcome(
           m,
           mallory,
-          oneToOneId(alice.device, bob.device, 0),
+          pairChatId(
+            alice.keys.identity.publicKey,
+            bob.keys.identity.publicKey,
+            0,
+          ),
           bob.device,
         ),
       );
@@ -1382,7 +1425,11 @@ void main() {
           final alice = await a.start();
           var bob = await b.start();
           final mallory = await m.start();
-          final id = oneToOneId(bob.device, mallory.device, 0);
+          final id = pairChatId(
+            bob.keys.identity.publicKey,
+            mallory.keys.identity.publicKey,
+            0,
+          );
           final kpB = await mallory.mailbox.takeKeyPackage(bob.device);
           final kpA = await mallory.mailbox.takeKeyPackage(alice.device);
           final fake = await m.realKeys.start(id: id);

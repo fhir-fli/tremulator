@@ -66,7 +66,11 @@ void main() {
     expect(conversationKey(his.id), conversationKey(first.id));
     expect(
       first.id,
-      oneToOneId(alice.mailbox.device, bob.mailbox.device, 0),
+      pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        0,
+      ),
     );
     expect(alice.keys.conversations(), hasLength(1));
     expect(bob.keys.conversations(), hasLength(1));
@@ -88,9 +92,12 @@ void main() {
     final alice = await a.start();
     final bob = await b.start();
     final mallory = await m.start();
-    final aliceId = alice.mailbox.device;
     final bobId = bob.mailbox.device;
-    final taken = oneToOneId(aliceId, bobId, 0);
+    final taken = pairChatId(
+      alice.keys.identity.publicKey,
+      bob.keys.identity.publicKey,
+      0,
+    );
     final change = await forgery(mallory, taken, bobId);
     expect(
       await mallory.mailbox.sendCommit(
@@ -112,7 +119,14 @@ void main() {
     expect(events(b), contains('welcome-forged'));
     final hers = await alice.open('bob-phone');
     final his = await bob.open('alice-phone');
-    expect(hers.id, oneToOneId(aliceId, bobId, 1));
+    expect(
+      hers.id,
+      pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        1,
+      ),
+    );
     expect(conversationKey(his.id), conversationKey(hers.id));
     expect(events(a), contains('slot-skipped'));
     expect(events(b), contains('slot-skipped'));
@@ -143,9 +157,12 @@ void main() {
       final alice = await a.start();
       final bob = await b.start();
       final mallory = await m.start();
-      final aliceId = alice.mailbox.device;
       final bobId = bob.mailbox.device;
-      final id = oneToOneId(aliceId, bobId, 0);
+      final id = pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        0,
+      );
       final change = await forgery(mallory, id, bobId);
       await mallory.mailbox.send(
         to: bobId,

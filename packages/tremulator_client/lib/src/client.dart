@@ -176,12 +176,23 @@ class Outgoing {
   bool _needsSeal = false;
 }
 
-/// The id of the one conversation between Devices [a] and [b], in either
-/// order: the first 16 bytes (the length of the random ids before it) of
-/// the SHA-256 of a label, the two Device ids in order, each after its
-/// length, and [slot]. Both phones reach the same id with no word from
-/// the server. [slot] is 0 unless someone else took that id first (see
-/// [Client.open]).
+/// The id of the one conversation between the phones whose signing keys
+/// are [a] and [b] (hex), in either order: the first 16 bytes (the length
+/// of the random ids before it) of the SHA-256 of a label, the two keys
+/// in order, each after its length, and [slot]. Both phones reach the
+/// same id with no word from the server. [slot] is 0 unless someone else
+/// took that id first (see [Client.open]).
+///
+/// By the signing keys, not the Device ids as at first: a Device id is
+/// the server's, and a phone whose Device the server no longer held
+/// registered again under a new one, worked out another id, and the two
+/// people had two chats (V2, V3, V4, thirty-ninth fresh review
+/// 2026-12-30, measured). The key is the phone's own (DECISIONS.md D7:
+/// phones trust the signature, not the server).
+Uint8List pairChatId(Uint8List a, Uint8List b, int slot) =>
+    oneToOneId(hexOf(a), hexOf(b), slot);
+
+/// [pairChatId] of two names: the hash itself.
 Uint8List oneToOneId(String a, String b, int slot) {
   final ids = [utf8.encode(a), utf8.encode(b)]
     ..sort((x, y) {
@@ -334,10 +345,6 @@ class Client {
   final Map<String, int> _tickKeyFailures = {};
   Timer? _tickRetry;
   Future<bool>? _flushing;
-
-  /// Server ids by device name. A device's id never changes (registration
-  /// is a conditional create), so one lookup per peer is enough.
-  final Map<String, String?> _deviceIds = {};
 
   Wakeup? _wakeup;
   bool _collecting = false;
@@ -777,7 +784,7 @@ class Client {
       }
       if (slot.first != null) {
         // The peer made the chat: its invitation may still be on its way.
-        final existing = await _awaitInvited(k, peerName);
+        final existing = await _awaitInvited(k, peerName, pair);
         report({'event': 'opened', 'conversation': k, 'peer': peer});
         return existing;
       }
@@ -947,7 +954,7 @@ class Client {
     List<Uint8List> pair,
   ) async {
     for (var slot = 0; ; slot++) {
-      final id = oneToOneId(mailbox.device, peer, slot);
+      final id = pairChatId(pair[0], pair[1], slot);
       final first = await mailbox.commitAfter(id, BigInt.zero);
       if (first == null) {
         return (id: id, first: null);
@@ -1241,8 +1248,13 @@ class Client {
   /// for: at once if this phone holds it, else once its invitation has
   /// been collected. Collects now, and again every [collectRetry] for
   /// [inviteWait]; then throws, and the next open looks again.
-  Future<Conversation> _awaitInvited(String k, String peerName) async {
+  Future<Conversation> _awaitInvited(
+    String k,
+    String peerName,
+    List<Uint8List> pair,
+  ) async {
     final until = DateTime.now().add(inviteWait);
+    var fromSnapshot = false;
     while (true) {
       final held = _conversations[k];
       if (held != null) {
@@ -1268,6 +1280,14 @@ class Client {
       if (_conversations[k] != null) {
         continue;
       }
+      if (!_closed && !DateTime.now().isBefore(until) && !fromSnapshot) {
+        // The invitation has not come in the wait: it may never come.
+        fromSnapshot = true;
+        await _joinFromSnapshot(k, pair);
+        if (_conversations[k] != null) {
+          continue;
+        }
+      }
       if (_closed || !DateTime.now().isBefore(until)) {
         throw MailboxError(
           'the conversation with $peerName exists and its invitation has '
@@ -1275,6 +1295,76 @@ class Client {
         );
       }
       await Future<void>.delayed(collectRetry);
+    }
+  }
+
+  /// Joins conversation [k], which the peer made and whose invitation has
+  /// not come, from the snapshot beside the newest commit the server holds
+  /// for it (RFC 9420 section 12.4.3.2, an external commit, as a rejoin
+  /// is). The snapshot must be signed by one of [pair], this phone's and
+  /// the peer's signing keys, and the conversation joined must hold those
+  /// two and nobody else, or it is dropped. Does nothing if the server
+  /// holds no such snapshot.
+  ///
+  /// An invitation is sent to a Device, once. One sent to a Device the
+  /// server no longer holds, or refused and deleted because its sender's
+  /// Device was gone when it was collected, never comes, and every open
+  /// then failed for good while the peer held a chat this phone was never
+  /// in (V2, V3, V4, thirty-ninth fresh review 2026-12-30, measured).
+  ///
+  /// Written down as a rejoin before the key store is touched, so a
+  /// failure or a death part way is finished by the next catch-up.
+  Future<void> _joinFromSnapshot(String k, List<Uint8List> pair) async {
+    for (var busy = _inHand[k]; busy != null; busy = _inHand[k]) {
+      await busy.future;
+    }
+    if (_conversations[k] != null || _unsettled.containsKey(k)) {
+      return;
+    }
+    _inHand[k] = Completer<void>();
+    try {
+      final id = bytesOfHex(k);
+      final first = await mailbox.commitAfter(id, BigInt.zero);
+      if (first == null || first.extra.isEmpty) {
+        return;
+      }
+      void undo() {
+        _rejoining.remove(k);
+        _conversations.remove(k);
+      }
+
+      _rejoining[k] = (
+        snapshot: Snapshot(groupInfo: first.extra[0]),
+        trusted: pair,
+      );
+      _conversations[k] = keys.conversation(id);
+      try {
+        _saveState();
+      } on Object {
+        undo();
+        rethrow;
+      }
+      if (!await _locked(k, () => _rejoinFromServer(k))) {
+        // No snapshot there that one of the two signed.
+        undo();
+        _saveState();
+        return;
+      }
+      final c = _conversations[k]!;
+      final members = await c.members();
+      if (members.length != 2 ||
+          !members.every((m) => pair.any((p) => _sameBytes(p, m.publicKey)))) {
+        await _dropCopy(c, k);
+        report({
+          'event': 'snapshot-join-dropped',
+          'conversation': k,
+          'error': 'its members are not this phone and its peer',
+        });
+        return;
+      }
+      report({'event': 'joined-from-snapshot', 'conversation': k});
+    } finally {
+      _release(k);
     }
   }
 
@@ -5045,7 +5135,12 @@ class Client {
     final others = <String>[];
     for (final m in await c.members()) {
       if (m.index != me) {
-        final d = _deviceIds[m.name] ??= await mailbox.findDevice(m.name);
+        // Asked each time, never remembered: a member whose Device the
+        // server no longer held, and who had registered again under a new
+        // id, was sent to at the old one, and what was sent was filed as
+        // sent and reached nobody (V1, thirty-ninth fresh review
+        // 2026-12-30, measured).
+        final d = await mailbox.findDevice(m.name);
         if (d == null) {
           report({'event': 'member-not-registered', 'name': m.name});
           if (all) {

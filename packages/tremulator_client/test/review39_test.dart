@@ -259,7 +259,13 @@ void main() {
         );
       }
       expect(
-        await a.realKeys.holds(oneToOneId(alice.device, bob.device, 0)),
+        await a.realKeys.holds(
+          pairChatId(
+            alice.keys.identity.publicKey,
+            bob.keys.identity.publicKey,
+            0,
+          ),
+        ),
         isTrue,
         reason: "the harness: Alice's own copy is not held",
       );
@@ -967,7 +973,11 @@ void main() {
       final resA = await fa.timeout(const Duration(seconds: 30));
       a.faults.on = null;
       a.wire.gate = null;
-      final id = oneToOneId(alice.device, bob.device, 0);
+      final id = pairChatId(
+        alice.keys.identity.publicKey,
+        bob.keys.identity.publicKey,
+        0,
+      );
       expect(cut, 1, reason: 'the harness: no destroy: $resA: ${told(a)}');
       await deleteGroupOnly(a.realKeys, id);
       expect(
@@ -1084,7 +1094,11 @@ void main() {
     ) async {
       final kp = await mallory.mailbox.takeKeyPackage(bob.device);
       final fake = await m.realKeys.start(
-        id: oneToOneId(alice.device, bob.device, 0),
+        id: pairChatId(
+          alice.keys.identity.publicKey,
+          bob.keys.identity.publicKey,
+          0,
+        ),
       );
       final change = await fake.add([kp!]);
       await fake.confirm();
