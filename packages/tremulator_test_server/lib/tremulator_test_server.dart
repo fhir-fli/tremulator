@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:drift/native.dart';
 import 'package:fhirant_db/fhirant_db.dart';
 import 'package:fhirant_server/fhirant_server.dart';
@@ -34,14 +32,15 @@ class TestServer {
       devMode: devMode,
       maxRequests: 1 << 30,
     );
-    var chosen = port;
-    if (chosen == 0) {
-      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      chosen = probe.port;
-      await probe.close();
-    }
-    await server.startHttp(chosen);
-    return TestServer._(server, db, Uri.parse('http://127.0.0.1:$chosen'));
+    // Port 0 is bound as it is and the port read back: found first with a
+    // probe and then bound, another process took it in between ("Address
+    // already in use", 2026-12-31, with ten suites running).
+    await server.startHttp(port);
+    return TestServer._(
+      server,
+      db,
+      Uri.parse('http://127.0.0.1:${server.port}'),
+    );
   }
 
   /// Stops the server and closes the store.
