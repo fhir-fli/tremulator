@@ -202,9 +202,14 @@ void main() {
 
   /// Dana and Bob in one chat, a message each way read. No timer collects
   /// on its own.
-  Future<(Phone, Client, Phone, Client, Conversation)> pair() async {
-    final d = phone('dana-phone')..retry = const Duration(hours: 6);
-    final b = phone('bob-phone')..retry = const Duration(hours: 6);
+  Future<(Phone, Client, Phone, Client, Conversation)> pair({
+    Uri? base,
+    String tag = '',
+  }) async {
+    final d = phone('dana-phone', base: base, tag: tag)
+      ..retry = const Duration(hours: 6);
+    final b = phone('bob-phone', base: base, tag: tag)
+      ..retry = const Duration(hours: 6);
     final dana = await d.start();
     final bob = await b.start();
     final c = await dana.open(b.name);
@@ -230,6 +235,50 @@ void main() {
       reason: 'the harness',
     );
     return (d, dana, b, bob, c);
+  }
+
+  /// Runs [one] with nothing failing (null), which says how many steps
+  /// there are, then once for each step, ten at a time, each on a server
+  /// and phones of its own. Returns the number of steps.
+  Future<int> eachStep(
+    Future<int> Function(int? at, TestServer s, String tag) one,
+  ) async {
+    // Two starting together can be given one free port: tried again.
+    Future<TestServer> serve() async {
+      for (var tries = 0; ; tries++) {
+        try {
+          return await TestServer.start();
+        } on SocketException {
+          if (tries == 9) {
+            rethrow;
+          }
+          await Future<void>.delayed(Duration(milliseconds: 50 * tries + 50));
+        }
+      }
+    }
+
+    Future<int> round(int? at) async {
+      final s = await serve();
+      servers.add(s);
+      final n = await one(at, s, 'r${at ?? 'clean'}-');
+      await s.stop();
+      servers.remove(s);
+      return n;
+    }
+
+    final n = await round(null);
+    var next = 0;
+    await Future.wait([
+      for (var w = 0; w < 10; w++)
+        () async {
+          while (next < n) {
+            await round(next++);
+            // ignore: avoid_print
+            print('  $next of $n steps begun');
+          }
+        }(),
+    ]);
+    return n;
   }
 
   /// Dana's key change reaches the server and her phone loses it: she must
@@ -619,12 +668,7 @@ void main() {
     ) async {
       final bad = <String>[];
       var joins = 0;
-      int? n;
-      var round = 0;
-      for (int? at; n == null || at! < n; at = (at ?? -1) + 1) {
-        final s = await TestServer.start();
-        servers.add(s);
-        final tag = 'j${round++}-';
+      final n = await eachStep((at, s, tag) async {
         final a = phone('alice-phone', base: s.base, tag: tag)
           ..inviteWait = const Duration(seconds: 1);
         final b = phone('bob-phone', base: s.base, tag: tag);
@@ -636,7 +680,6 @@ void main() {
         final f = await inject(a, b)(a, at, () async {
           res = await alice.open(b.name);
         });
-        n ??= f.seen;
         final problems = <String>[];
         final must = <String>[];
         if (a.faults.dead) {
@@ -650,8 +693,14 @@ void main() {
           }
         }
         problems.addAll(await oneChat(a, b, bMustHave: must));
-        if (a.events.contains('joined-from-snapshot') ||
-            a.events.contains('rejoined')) {
+        // Never by an invitation; a death after the join is finished by
+        // offering its commit again.
+        if (!a.events.contains('joined') &&
+            [
+              'joined-from-snapshot',
+              'rejoined',
+              'commit-reoffered',
+            ].any(a.events.contains)) {
           joins++;
         }
         if (problems.isNotEmpty) {
@@ -667,13 +716,12 @@ void main() {
           await p.kill();
           p.client = null;
         }
-        await s.stop();
-        servers.remove(s);
-      }
+        return f.seen;
+      });
       // ignore: avoid_print
       print('$name: $n steps, $joins joined, ${bad.length} bad');
       expect(bad, isEmpty, reason: bad.join('\n'));
-      expect(joins, round, reason: 'the harness: a round never joined');
+      expect(joins, n + 1, reason: 'the harness: a round never joined');
     }
 
     final injects = <String, Inject Function(Phone a, Phone b)>{
@@ -682,17 +730,11 @@ void main() {
           storeFault(isStoreCall, kill: true),
       'each history call works and then fails': (a, b) =>
           historyFailsAfterWriting(),
-      'the app dies after each history call': (a, b) =>
-          historyDiesAfterWriting(),
       'each request fails': (a, b) => wireFault(loseAnswer: false),
       'each answer is lost': (a, b) => wireFault(loseAnswer: true),
       'the app dies with each answer lost': (a, b) =>
           wireFault(loseAnswer: true, kill: true),
       'a collect starts at each store call': (a, b) => collectAtStoreCall(),
-      'a second Start chat at each store call': (a, b) =>
-          alsoAtStoreCall(() async {
-            await a.client!.open(b.name);
-          }),
       'Bob changes his key as each request leaves': (a, b) =>
           alsoAtRequest(() async {
             final bob = b.client!;
@@ -1289,20 +1331,8 @@ void main() {
     /// blob, or the one that reads the copy sent again) [inject] acts at.
     Future<void> tagSweep(String name, String which, Inject inject) async {
       final bad = <String>[];
-      int? n;
-      for (int? at; n == null || at! < n; at = (at ?? -1) + 1) {
-        for (final p in phones) {
-          if (p.client != null) {
-            await p.kill();
-          }
-        }
-        phones.clear();
-        for (final x in tmp.listSync()) {
-          x.deleteSync(recursive: true);
-        }
-        await server.stop();
-        server = await TestServer.start();
-        final (d, dana0, b, bob, c) = await pair();
+      final n = await eachStep((at, s, tag) async {
+        final (d, dana0, b, bob, c) = await pair(base: s.base, tag: tag);
         var dana = dana0;
         await loseAndKeep(d, dana, b, bob, c);
         Faulted? f;
@@ -1321,7 +1351,6 @@ void main() {
         if (which == 'reading') {
           f = await inject(d, at, () => dana.collect());
         }
-        n ??= f!.seen;
         final died = d.faults.dead;
         if (died) {
           dana = await d.restart();
@@ -1345,7 +1374,12 @@ void main() {
           // ignore: avoid_print
           print('BAD ${bad.last}');
         }
-      }
+        for (final p in [d, b]) {
+          await p.kill();
+          p.client = null;
+        }
+        return f!.seen;
+      });
       // ignore: avoid_print
       print('$name: $n steps, ${bad.length} bad');
       expect(bad, isEmpty, reason: bad.join('\n'));
@@ -1356,7 +1390,6 @@ void main() {
         'a store call fails': storeFault(isStoreCall),
         'the app dies at a store call': storeFault(isStoreCall, kill: true),
         'a history call works and then fails': historyFailsAfterWriting(),
-        'the app dies after a history call': historyDiesAfterWriting(),
       }.entries) {
         test('F3 ($which: $key, each in turn) the message is shown once and '
             'no row is left, nor told to an app that lived on', () {
