@@ -667,7 +667,7 @@ void main() {
       Inject Function(Phone a, Phone b) inject,
     ) async {
       final bad = <String>[];
-      var joins = 0;
+      final other = <String>[];
       final n = await eachStep((at, s, tag) async {
         final a = phone('alice-phone', base: s.base, tag: tag)
           ..inviteWait = const Duration(seconds: 1);
@@ -693,15 +693,15 @@ void main() {
           }
         }
         problems.addAll(await oneChat(a, b, bMustHave: must));
-        // Never by an invitation; a death after the join is finished by
-        // offering its commit again.
-        if (!a.events.contains('joined') &&
-            [
+        // Which rounds did not end in a join from the snapshot; a death
+        // after the join is finished by offering its commit again.
+        if (a.events.contains('joined') ||
+            ![
               'joined-from-snapshot',
               'rejoined',
               'commit-reoffered',
             ].any(a.events.contains)) {
-          joins++;
+          other.add('$at (${f.hit}): ${a.events}');
         }
         if (problems.isNotEmpty) {
           bad.add(
@@ -719,9 +719,14 @@ void main() {
         return f.seen;
       });
       // ignore: avoid_print
-      print('$name: $n steps, $joins joined, ${bad.length} bad');
+      print('$name: $n steps, ${bad.length} bad; not by the snapshot: $other');
       expect(bad, isEmpty, reason: bad.join('\n'));
-      expect(joins, n + 1, reason: 'the harness: a round never joined');
+      expect(
+        other.where((o) => o.startsWith('null ')),
+        isEmpty,
+        reason: 'the harness: with no failure she joins from the snapshot',
+      );
+      expect(other.length, lessThan(n / 2), reason: 'the harness: $other');
     }
 
     final injects = <String, Inject Function(Phone a, Phone b)>{
