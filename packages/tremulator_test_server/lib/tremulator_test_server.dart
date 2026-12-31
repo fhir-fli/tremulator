@@ -19,6 +19,12 @@ class TestServer {
 
   /// Starts one. [devMode] true turns authentication off. [port] 0 picks a
   /// free one.
+  ///
+  /// The limit on requests a minute from one address is lifted out of the
+  /// way: every phone of a test is at one address, and a sweep of a few
+  /// hundred rounds passes the server's own 600 a minute once the disk does
+  /// not slow it (five tests failed on "429 Too many requests", 2026-12-31,
+  /// with their files in memory).
   static Future<TestServer> start({bool devMode = true, int port = 0}) async {
     final db = FhirAntDb(NativeDatabase.memory());
     await db.initialize();
@@ -26,6 +32,7 @@ class TestServer {
       db,
       jwtSecret: 'tremulator-test-secret-0123456789abcdef0123456789abcdef',
       devMode: devMode,
+      maxRequests: 1 << 30,
     );
     var chosen = port;
     if (chosen == 0) {
