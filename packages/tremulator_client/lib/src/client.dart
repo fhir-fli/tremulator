@@ -1254,14 +1254,14 @@ class Client {
         }
         continue;
       }
-      // No longer than the wait: a collect goes round again for each
-      // wake-up folded into it, and awaited to its end, an open with a
-      // 3 s wait ended after 16 s of wake-ups (L1, thirty-eighth fresh
-      // review 2026-12-30, measured).
-      final left = until.difference(DateTime.now());
-      if (left > Duration.zero) {
-        await Future.any<void>([collect(), Future<void>.delayed(left)]);
-      }
+      // One pass of a collect, to its end. Not the whole collect: it goes
+      // round again for each wake-up folded into it, and awaited to its
+      // end, an open with a 3 s wait ended after 16 s of wake-ups (L1,
+      // thirty-eighth fresh review 2026-12-30, measured). Not cut off at
+      // the wait either: cut off, an open threw while its own collect was
+      // fetching the invitation (L2, 2026-12-30, measured on a link of
+      // 1 s a request; in the whole suite at a 0.2 s and a 3 s wait).
+      await _collectOnePass();
       if (_conversations[k] != null) {
         continue;
       }
@@ -2233,8 +2233,29 @@ class Client {
     return _inFlight = _collectNow();
   }
 
+  /// Starts a collect and completes when its first pass has ended, with
+  /// that pass's error if it threw; the rounds it then goes for wake-ups
+  /// folded into it are not waited for. With a collect already running,
+  /// makes it go round again and completes at once, as [collect] does.
+  Future<void> _collectOnePass() {
+    if (_collecting) {
+      _again = true;
+      return Future.value();
+    }
+    // What a later round throws is the retry timer's to mend (the catch
+    // in [_collectNow]); nobody waits on it here.
+    collect().ignore();
+    return _pass.future;
+  }
+
+  /// Completes when the pass of [_collectNow] running now ends.
+  late Completer<void> _pass;
+
   Future<int> _collectNow() async {
     _brokeOff = false;
+    final pass = _pass = Completer<void>();
+    // Mostly nobody listens.
+    pass.future.ignore();
     try {
       // A start without the server left this undone.
       await _register();
@@ -2324,10 +2345,14 @@ class Client {
       _resendOnItsOwn();
       if (_again) {
         _again = false;
+        pass.complete();
         return handled + await _collectNow();
       }
       return handled;
-    } on Object {
+    } on Object catch (e, at) {
+      if (!pass.isCompleted) {
+        pass.completeError(e, at);
+      }
       // A wake-up folded into this collect got 0 back and waits on it: a
       // collect that throws (an acknowledgement the server refused) goes
       // again on the retry timer, as one that breaks off does. The caller
@@ -2340,6 +2365,9 @@ class Client {
       }
       rethrow;
     } finally {
+      if (!pass.isCompleted) {
+        pass.complete();
+      }
       _collecting = false;
     }
   }

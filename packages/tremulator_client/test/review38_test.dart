@@ -847,6 +847,37 @@ void main() {
     });
   });
 
+  group('Start chat on a link slower than the wait', () {
+    // Added with the fix of what the whole suite showed on 2026-12-30:
+    // an open that cut its own collect off at the wait threw while that
+    // collect was fetching the invitation.
+    test('L2 Bob made the chat and his invitation waits on the server. '
+        'Alice is on a slow link (1 s a request) and taps Start chat, her '
+        'wait for an invitation 3 s: the collect her open starts is '
+        'fetching that invitation, and her open gives the chat', () async {
+      final a = phone('alice-phone');
+      final b = phone('bob-phone');
+      final alice = await a.start();
+      final bob = await b.start();
+      final cb = await bob.open(a.name);
+      await bob.send(cb, 'first');
+      a.wire.gate = (what, code) =>
+          Future<void>.delayed(const Duration(seconds: 1));
+      Object? res;
+      try {
+        res = await alice.open(b.name);
+      } on MailboxError catch (e) {
+        res = e;
+      }
+      a.wire.gate = null;
+      expect(
+        res,
+        isA<Conversation>(),
+        reason: 'open gave $res\nalice: ${a.events}',
+      );
+    });
+  });
+
   group('a third phone takes the id with a commit that cannot be read', () {
     for (final what in [
       'no bytes',
