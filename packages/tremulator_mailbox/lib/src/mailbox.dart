@@ -199,10 +199,20 @@ class Mailbox {
     return entries.isEmpty ? null : entries.first.resource?.id?.valueString;
   }
 
+  static final _fhirId = RegExp(r'^[A-Za-z0-9\-.]{1,64}$');
+
   /// The public signing key of Device [deviceId], from its identifier;
   /// null if it lists none or the server holds no such Device. One
   /// listed that is not base64url is a [KeyUnreadable].
   Future<Uint8List?> signingKeyOf(String deviceId) async {
+    // A sender is whatever its writer wrote. One that is no id (FHIR R4B
+    // datatypes.html, id: letters, digits, '-' and '.', at most 64) names
+    // no Device; asked for, the server answers 400 or "Route not found",
+    // no word on a Device, and a welcome from one stopped every collect
+    // for good (E1, fortieth fresh review 2026-12-31, measured).
+    if (!_fhirId.hasMatch(deviceId) || deviceId == '.' || deviceId == '..') {
+      return null;
+    }
     final r = await _send(
       (h) => _client.get(_uri('Device/$deviceId'), headers: h),
     );

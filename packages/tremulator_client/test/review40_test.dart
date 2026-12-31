@@ -1106,12 +1106,14 @@ void main() {
           threw = e;
         }
         d.wire.gate = null;
+        // The first rejoin's answer: fixed 2026-12-31, a refused one is
+        // followed by another before the message is written.
         expect(
           [
             for (final e in d.log)
               if (e['event'] == 'rejoined') e['commit-accepted'],
-          ],
-          [!race],
+          ].first,
+          !race,
           reason: 'the harness: ${told(d)}',
         );
         for (var i = 0; i < 3; i++) {
@@ -1265,8 +1267,18 @@ void main() {
       );
     }
 
-    for (final fails in ['nothing', 'the tag mark', 'the app']) {
-      test('F1 ($fails fails just after the row is written) a message is '
+    // The tag mark came just after the row; since the fix (2026-12-31) it
+    // comes before it and the blob's mark just after. Both places fail here.
+    for (final (fails, at) in [
+      ('nothing', MarkKind.blob),
+      ('the mark', MarkKind.blob),
+      ('the app', MarkKind.blob),
+      ('the mark', MarkKind.frank),
+      ('the app', MarkKind.frank),
+    ]) {
+      test('F1 ($fails fails just '
+          '${at == MarkKind.blob ? 'after' : 'before'} the row is written) '
+          'a message is '
           'lost to a rejoin; Bob sends it again, and Dana reads the new '
           'copy inside a key change, before the lost blob is handled '
           'again. The plan: "every blob in the conversation\'s rows that '
@@ -1277,7 +1289,7 @@ void main() {
         var hit = 0;
         if (fails != 'nothing') {
           d.faults.on = (call, inv) {
-            if (marks(call, inv, MarkKind.frank) && hit++ == 0) {
+            if (marks(call, inv, at) && hit++ == 0) {
               if (fails == 'the app') {
                 d.faults.die(call);
               }
@@ -1295,7 +1307,11 @@ void main() {
         if (d.faults.dead) {
           dana = await d.restart();
         }
-        expect(rows(dana, c), hasLength(1), reason: 'the harness');
+        expect(
+          rows(dana, c),
+          hasLength(at == MarkKind.blob ? 1 : 0),
+          reason: 'the harness',
+        );
         await bob.collect();
         await bob.resendOutbox();
         await dana.refreshKeys(dana.keys.conversation(c.id));

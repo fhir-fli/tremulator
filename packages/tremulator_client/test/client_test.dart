@@ -185,7 +185,13 @@ void main() {
   // A message costs one read (is there a commit beyond this phone's epoch?
   // D9) plus one request per peer. The read is what keeps a message from
   // being written in an epoch the others have left.
-  test('sending costs one commit check plus one request per peer', () async {
+  // Changed 2026-12-31. It said "one commit check plus one request per
+  // peer", 10 requests for 5 messages. Since the thirty-ninth fresh review
+  // (V1) a member's Device is asked for at each send, never remembered: a
+  // remembered one that its member had left took the message and nobody
+  // read it. One more request for each peer.
+  test('sending costs one commit check plus two requests per peer: its '
+      'Device, and the message', () async {
     final counter = _Counting();
     final carol = await Client.start(
       history: memoryHistory(),
@@ -203,7 +209,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await carol.send(c, 'm$i');
     }
-    expect(counter.count, 10);
+    expect(counter.count, 15);
   });
 
   test(

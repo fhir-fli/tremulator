@@ -142,10 +142,10 @@ class Outgoing {
   Uint8List get blob => _blob;
   late Uint8List _blob;
 
-  /// The Device ids it goes to: the other members when it was last
-  /// encrypted.
+  /// The Device ids it goes to: the other members' when it was prepared
+  /// or last delivered. Asked for again at each delivery.
   List<String> get recipients => _recipients;
-  late List<String> _recipients;
+  List<String> _recipients = const [];
 
   /// SHA-256 of [blob], hex: the server can work it out itself, so it says
   /// nothing the blob does not.
@@ -1154,6 +1154,19 @@ class Client {
     final me = keys.identity.publicKey;
     for (final MapEntry(key: k, value: c) in _conversations.entries.toList()) {
       final List<Uint8List> who;
+      if (_rejoining[k]?.first ?? false) {
+        // A first join cut short: finished or given up now, or this open
+        // would answer with a conversation the key store does not hold.
+        await _catchUp(c, ifHeld: true);
+        final joined = _conversations[k];
+        if (joined != null && _rejoining[k] == null) {
+          who = [for (final m in await joined.members()) m.publicKey];
+          if (who.length == 2 && who.any((w) => _sameBytes(w, peerKey))) {
+            return joined;
+          }
+        }
+        continue;
+      }
       final rejoining = _rejoining[k];
       if (rejoining != null) {
         // Not in the key store until its rejoin is finished.
@@ -1279,26 +1292,44 @@ class Client {
       // open looks again (L2 to L5, thirty-ninth fresh review, measured
       // on 2026-12-31 with the pass awaited to its end: no answer in
       // 30 s). The pass left behind goes on and its error is its own.
-      final left = until.difference(DateTime.now());
+      final began = DateTime.now();
+      final left = until.difference(began);
       if (left > Duration.zero) {
         await Future.any<void>([
-          _collectOnePass(),
+          // One already running is waited for, not folded into: its end
+          // is looked for below. Its error is its own caller's.
+          if (_collecting)
+            _pass.future.then((_) {}, onError: (_) {})
+          else
+            _collectOnePass(),
           Future<void>.delayed(left),
         ]);
       }
       if (_conversations[k] != null) {
         continue;
       }
+      final now = DateTime.now();
+      // Kept back from the wait for one more collect: three times what the
+      // last took, so that one that finds the link a little slower still
+      // ends in time.
+      final took = now.difference(began) * 3;
+      final reserve = took > _leastReserve ? took : _leastReserve;
+      final rest = until.difference(now) - reserve;
       if (!_closed &&
-          !DateTime.now().isBefore(until) &&
+          rest <= Duration.zero &&
           !fromSnapshot &&
-          _lastPassDone > passesBefore) {
-        // The invitation has not come in the wait, and a collect begun
-        // since the open began has read all that waits for this phone
-        // and found none: it may never come. Only then: a phone that
-        // joins from the snapshot cannot read what the peer wrote before
-        // it joined, which an invitation still waiting on the server (a
-        // slow link) would have let it read.
+          _lastPassDone > passesBefore &&
+          _lastPassDone == _passesStarted) {
+        // The invitation has not come, no time is left for another look,
+        // and the last collect, begun since the open began, has read all
+        // that waits for this phone and found none: it may never come.
+        // Only then: a phone that joins from the snapshot cannot read what
+        // the peer wrote before it joined, which an invitation still
+        // waiting on the server would have let it read. The last collect,
+        // not any since the open began: one before it had found nothing,
+        // the invitation came, the next was held by the link, and this
+        // phone joined past it (B2, fortieth fresh review 2026-12-31,
+        // measured).
         fromSnapshot = true;
         await _joinFromSnapshot(k, pair);
         if (_conversations[k] != null) {
@@ -1311,9 +1342,17 @@ class Client {
           'not arrived',
         );
       }
-      await Future<void>.delayed(collectRetry);
+      // The last look falls near the end of the wait, whatever the retry.
+      final pause = rest > Duration.zero && rest < collectRetry
+          ? rest
+          : collectRetry;
+      final still = until.difference(DateTime.now());
+      await Future<void>.delayed(pause < still ? pause : still);
     }
   }
+
+  /// The least time [_awaitInvited] keeps back for its last collect.
+  static const _leastReserve = Duration(milliseconds: 500);
 
   /// Joins conversation [k], which the peer made and whose invitation has
   /// not come, from the snapshot beside the newest commit the server holds
@@ -1345,38 +1384,28 @@ class Client {
       if (first == null || first.extra.isEmpty) {
         return;
       }
-      void undo() {
-        _rejoining.remove(k);
-        _conversations.remove(k);
-      }
-
-      _rejoining[k] = (
-        snapshot: Snapshot(groupInfo: first.extra[0]),
-        trusted: pair,
-      );
-      _conversations[k] = keys.conversation(id);
-      try {
-        _saveState();
-      } on Object {
-        undo();
-        rethrow;
-      }
-      if (!await _locked(k, () => _rejoinFromServer(k))) {
-        // No snapshot there that one of the two signed.
-        undo();
-        _saveState();
-        return;
-      }
-      final c = _conversations[k]!;
-      final members = await c.members();
-      if (members.length != 2 ||
-          !members.every((m) => pair.any((p) => _sameBytes(p, m.publicKey)))) {
-        await _dropCopy(c, k);
-        report({
-          'event': 'snapshot-join-dropped',
-          'conversation': k,
-          'error': 'its members are not this phone and its peer',
-        });
+      // The note and the join under one hold of the lock: a catch-up
+      // between them would finish the join, or give it up, first.
+      await _locked(k, () async {
+        _rejoining[k] = (
+          snapshot: Snapshot(groupInfo: first.extra[0]),
+          trusted: pair,
+          first: true,
+        );
+        _conversations[k] = keys.conversation(id);
+        try {
+          _saveState();
+        } on Object {
+          _rejoining.remove(k);
+          _conversations.remove(k);
+          rethrow;
+        }
+        if (!await _rejoinFromServer(k)) {
+          // No snapshot there that one of the two signed.
+          _giveUpFirstJoin(k);
+        }
+      });
+      if (_conversations[k] == null) {
         return;
       }
       report({'event': 'joined-from-snapshot', 'conversation': k});
@@ -1385,12 +1414,39 @@ class Client {
     }
   }
 
+  /// Forgets the first join of [k] noted in [_rejoining], of which the key
+  /// store holds nothing: the next open looks at the server again.
+  void _giveUpFirstJoin(String k) {
+    _rejoining.remove(k);
+    _conversations.remove(k);
+    _saveState();
+  }
+
+  /// Whether [c], joined for the first time from a snapshot, holds [pair]
+  /// and nobody else; if not it is dropped, nothing of it offered.
+  Future<bool> _holdsOnly(Conversation c, List<Uint8List> pair) async {
+    final members = await c.members();
+    if (members.length == 2 &&
+        members.every((m) => pair.any((p) => _sameBytes(p, m.publicKey)))) {
+      return true;
+    }
+    final k = conversationKey(c.id);
+    _rejoining.remove(k);
+    await _dropCopy(c, k);
+    report({
+      'event': 'snapshot-join-dropped',
+      'conversation': k,
+      'error': 'its members are not this phone and its peer',
+    });
+    return false;
+  }
+
   /// Sends chat [text] to every other member of [conversation] and returns
   /// its message id. The message is in the outbox first ([prepare]): after
   /// a failure, [deliver] sends it again, and so does [resendOutbox], after
   /// a restart too.
   Future<Uint8List> send(Conversation conversation, String text) async {
-    final o = await prepare(conversation, text);
+    final o = await _prepareRow(conversation, text);
     await deliver(o);
     return o.messageId;
   }
@@ -1401,7 +1457,20 @@ class Client {
   /// boot, the time since boot): it stays there, shown as not sent, until
   /// the server has taken it for every recipient.
   Future<Outgoing> prepare(Conversation conversation, String text) async {
-    // Kept before anything that needs the server: sealing looks the
+    final o = await _prepareRow(conversation, text);
+    try {
+      o._recipients = await _others(conversation, all: true);
+    } on Object {
+      // In the outbox, and given to nobody to deliver: [resendOutbox]'s.
+      _prepared.remove(hexOf(o.messageId));
+      rethrow;
+    }
+    return o;
+  }
+
+  /// [prepare] without looking the recipients up: [_deliverNow] does.
+  Future<Outgoing> _prepareRow(Conversation conversation, String text) async {
+    // Kept before anything that needs the server: preparing looks the
     // recipients' Devices up, and a phone started offline knows none yet,
     // so the message was lost before it reached the outbox (measured
     // 2026-12-28, proof_test: two messages written offline after a
@@ -1543,13 +1612,7 @@ class Client {
       // change of this phone's own has not reached the server, and once
       // per conversation after start (a change lost before a restart: its
       // self-check finds it).
-      if (!_checked.contains(k) ||
-          _rejoining.containsKey(k) ||
-          _unoffered.containsKey(k) ||
-          await mailbox.commitAfter(c.id, await c.epoch()) != null) {
-        await _catchUpNow(c);
-        c = _conversations[k] ?? c;
-      }
+      c = await _inStep(c);
       final epoch = await c.epoch();
       if (o._needsSeal) {
         await _seal(o, c);
@@ -1576,6 +1639,11 @@ class Client {
       if (_unwelcomed.containsKey(k)) {
         throw MailboxError('the welcome for $k has not gone yet');
       }
+      // At each delivery, a retry too: sent to the Devices remembered from
+      // the first try, a message or a read tick went to one its member had
+      // left meanwhile, was filed as sent and reached nobody (C2, fortieth
+      // fresh review 2026-12-31, measured).
+      o._recipients = await _others(c, all: true);
       sealedIn = c;
     });
     final sending = _sendToAll(o);
@@ -1609,6 +1677,42 @@ class Client {
       _keyChangeIfDue(sealedIn);
     }
   }
+
+  /// Conversations (hex) whose last rejoin the server refused, another
+  /// commit having taken its epoch: this phone is in an epoch nobody else
+  /// is in until it has rejoined again. In memory only: after a start the
+  /// first use checks the epoch anyway ([_checked]).
+  final Set<String> _refusedRejoin = {};
+
+  /// [c] brought up to date with the server if anything says it is not,
+  /// before something is encrypted in it. The caller holds its lock.
+  ///
+  /// Again while the rejoin a catch-up made was refused: a message sealed
+  /// after such a one was in an epoch the server had refused, and was
+  /// filed as sent where nobody could read it (C3, fortieth fresh review
+  /// 2026-12-31, measured). Given up after [_rejoinTries], the message
+  /// not sent, rather than for as long as others keep getting in first.
+  Future<Conversation> _inStep(Conversation given) async {
+    final k = conversationKey(given.id);
+    var c = given;
+    if (!_checked.contains(k) ||
+        _rejoining.containsKey(k) ||
+        _unoffered.containsKey(k) ||
+        _refusedRejoin.contains(k) ||
+        await mailbox.commitAfter(c.id, await c.epoch()) != null) {
+      await _catchUpNow(c);
+      for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
+        await _catchUpNow(_conversations[k] ?? c);
+      }
+      if (_refusedRejoin.contains(k)) {
+        throw MailboxError('not in step with the others in $k yet');
+      }
+      c = _conversations[k] ?? c;
+    }
+    return c;
+  }
+
+  static const _rejoinTries = 5;
 
   Future<void> _sendToAll(Outgoing o) async {
     for (final to in o.recipients) {
@@ -1992,7 +2096,10 @@ class Client {
   }
 
   /// Encrypts [o]'s MIMI content for the members now in [conversation], in
-  /// its current epoch.
+  /// its current epoch. All of [o] or nothing of it is changed: the
+  /// recipients looked up in between, one failed lookup left a new blob
+  /// under the old one's upload key, and the server answered the next try
+  /// with the old copy (C1, fortieth fresh review 2026-12-31, measured).
   Future<void> _seal(Outgoing o, Conversation conversation) async {
     // The epoch first: encrypting does not move it, so the blob is in it.
     final epoch = await conversation.epoch();
@@ -2005,7 +2112,6 @@ class Client {
       .._epoch = epoch
       .._tag = tag
       .._blob = blob
-      .._recipients = await _others(conversation, all: true)
       .._uploadKey = sha256.convert(blob).toString();
   }
 
@@ -2076,7 +2182,9 @@ class Client {
           );
           for (final kept in page) {
             final m = _recordOf(kept.record);
-            if (!m.containsKey('franks') || _leftBehind(kept)) {
+            final rowHex = hexOf(kept.id);
+            final untold = _emptiedUntold.contains(rowHex);
+            if ((!m.containsKey('franks') && !untold) || _leftBehind(kept)) {
               continue;
             }
             final row = ChatMessage.fromKept(kept);
@@ -2085,6 +2193,16 @@ class Client {
                 if (e.value == hex) e.key,
             };
             if (gone.isEmpty) {
+              if (untold) {
+                // Taken down in this run by a history that then failed.
+                report({
+                  'event': 'unreadable-row',
+                  'conversation': k,
+                  'count': row.unreadable,
+                });
+                _unreadableRows.add(row);
+                _emptiedUntold.remove(rowHex);
+              }
               continue;
             }
             final lost = [
@@ -2109,6 +2227,7 @@ class Client {
               },
               emptied: lost.isEmpty,
             );
+            _emptiedUntold.add(rowHex);
             await history.update(kept, now.record);
             report({
               'event': 'unreadable-row',
@@ -2117,6 +2236,7 @@ class Client {
               'read-since': gone.length,
             });
             _unreadableRows.add(now);
+            _emptiedUntold.remove(rowHex);
           }
           if (page.length < 200) {
             return;
@@ -2312,13 +2432,7 @@ class Client {
     // (twenty-sixth fresh review 2026-12-28, measured).
     await _locked(k, () async {
       c = _conversations[k] ?? conversation;
-      if (!_checked.contains(k) ||
-          _rejoining.containsKey(k) ||
-          _unoffered.containsKey(k) ||
-          await mailbox.commitAfter(c.id, await c.epoch()) != null) {
-        await _catchUpNow(c);
-        c = _conversations[k] ?? c;
-      }
+      c = await _inStep(c);
       if (_unwelcomed.containsKey(k)) {
         await _sendWelcome(k);
       }
@@ -2483,7 +2597,7 @@ class Client {
   late Completer<void> _pass;
 
   /// Passes of a collect begun, and the number of the last one that read
-  /// and handled everything waiting without breaking off.
+  /// everything waiting and handled every welcome in it.
   int _passesStarted = 0;
   int _lastPassDone = 0;
 
@@ -2541,6 +2655,12 @@ class Client {
         }
         handled += got;
       }
+      // Every welcome that waited has been handled: one that could not be
+      // broke the collect off above. A conversation left for the retry
+      // does not count: with one stuck for good, no chat whose invitation
+      // was lost could be started (B1, fortieth fresh review 2026-12-31,
+      // measured).
+      _lastPassDone = passNumber;
       if (broken.isNotEmpty) {
         _brokeOff = true;
         _again = false;
@@ -2580,9 +2700,6 @@ class Client {
       // them gone wait on [flushTicks].
       unawaited(flushTicks());
       _resendOnItsOwn();
-      if (!_brokeOff) {
-        _lastPassDone = passNumber;
-      }
       if (_again) {
         _again = false;
         pass.complete();
@@ -3260,8 +3377,24 @@ class Client {
       // step failed leaves the conversation listed and gone (thirty-third
       // fresh review 2026-12-28, measured: the entry was dropped and the
       // conversation lost at the next restart).
+      final kept = _rejoining[k]!;
       if (await keys.holds(held.id)) {
+        if (kept.first &&
+            !await _holdsOnly(keys.conversation(held.id), kept.trusted)) {
+          return applied;
+        }
         unoffered = true;
+      } else if (kept.first) {
+        if (!await _rejoinFromServer(k)) {
+          _giveUpFirstJoin(k);
+          return applied;
+        }
+        final joined = _conversations[k];
+        if (joined == null) {
+          return applied;
+        }
+        applied++;
+        c = joined;
       } else {
         try {
           applied += await _finishRejoin(k);
@@ -3422,6 +3555,8 @@ class Client {
         }
       }
     }
+    // Its epoch's commit is the server's, by the look above.
+    _refusedRejoin.remove(k);
     if (rejoinUnoffered) {
       // In step, or with nothing on the server to rejoin from: the rejoin
       // is over.
@@ -3600,7 +3735,7 @@ class Client {
     // up again (thirty-second fresh review 2026-12-28, measured: no
     // message in or out after it).
     final k = conversationKey(stale.id);
-    _rejoining[k] = (snapshot: snapshot, trusted: trusted);
+    _rejoining[k] = (snapshot: snapshot, trusted: trusted, first: false);
     try {
       _saveState();
     } on Object {
@@ -3616,8 +3751,17 @@ class Client {
   /// known to be done, per conversation (hex): the snapshot, verified, and
   /// the members' signature keys read before the delete. Kept with the
   /// client's state.
-  final Map<String, ({Snapshot snapshot, List<Uint8List> trusted})> _rejoining =
-      {};
+  ///
+  /// [first]: no rejoin but this phone's first join of the chat with one
+  /// other, from the server's snapshot ([_joinFromSnapshot]). Whoever
+  /// finishes it, it is made from the newest snapshot and only if one of
+  /// the two signed that, and nothing is offered unless the conversation
+  /// holds the two and nobody else. Checked by the first try alone, one
+  /// failed request gave this phone a chat a third phone was in, or one
+  /// from an old snapshot that the peer was not in (J1, J2, fortieth fresh
+  /// review 2026-12-31, measured).
+  final Map<String, ({Snapshot snapshot, List<Uint8List> trusted, bool first})>
+  _rejoining = {};
 
   /// Finishes a rejoin of conversation [k] that was cut short, if one
   /// waits: called before anything encrypts in [k] outside a catch-up.
@@ -3678,7 +3822,11 @@ class Client {
       });
       return false;
     }
-    _rejoining[k] = (snapshot: snapshot, trusted: kept.trusted);
+    _rejoining[k] = (
+      snapshot: snapshot,
+      trusted: kept.trusted,
+      first: kept.first,
+    );
     try {
       _saveState();
     } on Object {
@@ -3702,6 +3850,9 @@ class Client {
     );
     final c = rejoined.conversation;
     _conversations[k] = c;
+    if (kept.first && !await _holdsOnly(c, kept.trusted)) {
+      return 0;
+    }
     // Read before the entry goes: if the key store failed at either, the
     // entry was gone with the commit neither kept nor offered, and every
     // later catch-up took the empty answer for this phone's epoch as a
@@ -3718,6 +3869,11 @@ class Client {
     // offer again in the save that drops the entry.
     _rejoining.remove(k);
     final accepted = await _offer(c, change, epoch: epoch);
+    if (accepted) {
+      _refusedRejoin.remove(k);
+    } else {
+      _refusedRejoin.add(k);
+    }
     report({
       'event': 'rejoined',
       'conversation': conversationKey(c.id),
@@ -4053,10 +4209,28 @@ class Client {
       return;
     }
     final k = conversationKey(id);
-    if (!_rejoining.containsKey(k) && !_conversations.containsKey(k)) {
+    if (!_rejoining.containsKey(k) &&
+        !_conversations.containsKey(k) &&
+        !await _chatWithSender(e, k)) {
       return;
     }
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
+  }
+
+  /// Whether [k], a conversation this phone is not in, is the one chat of
+  /// this phone and [e]'s sender as the server shows it: the sender made
+  /// it and wrote there, and this phone's invitation is lost or not here.
+  /// What was written before this phone joins can never be read; with no
+  /// row it was gone from the server with nothing shown to either (J3,
+  /// fortieth fresh review 2026-12-31, measured).
+  Future<bool> _chatWithSender(Envelope e, String k) async {
+    final from = e.from;
+    final fromKey = from == null ? null : await _keyOf(from);
+    if (from == null || fromKey == null) {
+      return false;
+    }
+    final slot = await _pairSlot(from, [keys.identity.publicKey, fromKey]);
+    return slot.first != null && conversationKey(slot.id) == k;
   }
 
   /// Whether a message of [conversation] kept here gave the franking tag
@@ -4162,6 +4336,19 @@ class Client {
       lost: [...?on?.lost, markHex],
       franks: {...?on?.franks, markHex: ?frank},
     );
+    // Before the row, so that a message read later with this tag looks for
+    // the row ([_takeDown]) whatever stops this step part way; with no row
+    // yet it finds none, and the blob, met again, is an older copy (above).
+    // Marked after it, a store that failed or a death between the two left
+    // the row beside the message for good (F1, fortieth fresh review
+    // 2026-12-31, measured).
+    if (frank != null) {
+      await history.mark(
+        MarkKind.frank,
+        _frankMark(id, frank),
+        rowDue.add(limit),
+      );
+    }
     var shown = rowOf(before, rowTime, rowDue);
     var markUntil = rowDue;
     _lostUntold.add(markHex);
@@ -4206,20 +4393,16 @@ class Client {
     if (!moved) {
       _setPurgeTimer();
     }
-    // After the row, so that a message read later with this tag looks for
-    // the row ([_takeDown]); a blob whose mark failed or was cut off is
-    // found in the row at the retry and marked there.
-    if (frank != null) {
-      await history.mark(
-        MarkKind.frank,
-        _frankMark(id, frank),
-        markUntil.add(limit),
-      );
-    }
     // After the row. Only so that a copy of the blob met once the row has
     // been purged is not counted again.
     await history.mark(MarkKind.blob, mark, markUntil.add(limit));
   }
+
+  /// Rows (id, hex) whose take-down's write was begun in this run and the
+  /// app not yet told of: a history that wrote it and then failed left the
+  /// app showing a row that was gone (F2, fortieth fresh review
+  /// 2026-12-31, measured). After a restart the app reads the history.
+  final Set<String> _emptiedUntold = {};
 
   /// Lost blobs (hash, hex) whose row's write was begun in this run and
   /// the app not yet told of.
@@ -4535,6 +4718,13 @@ class Client {
           inReplyTo: content.inReplyTo,
           frank: hexOf(frankingTag(content.salt, r.bytes)),
         );
+        // Noted before the write: a history that kept the message and then
+        // failed left the retry to take it for a copy, and nothing was
+        // handed on (F8, fortieth fresh review 2026-12-31, measured).
+        final unseen = await _stored(() => history.findId(mid)) == null;
+        if (unseen) {
+          _keptToHandOn.add(key);
+        }
         final fresh = await _stored(
           () => history.keep(
             conversation: c.id,
@@ -4546,9 +4736,12 @@ class Client {
         );
         // Handed on by this copy if this run kept it (now, or in an
         // attempt a store failure cut short).
-        final handOn = fresh || _keptToHandOn.contains(key);
+        if (unseen && !fresh) {
+          // No row and none made: the history had it before, and let it go.
+          _keptToHandOn.remove(key);
+        }
+        final handOn = _keptToHandOn.contains(key);
         if (fresh) {
-          _keptToHandOn.add(key);
           // A row may be the earliest now: the timer follows it, so an
           // idle client deletes it on time (eighth fresh review
           // 2026-12-27: set only on a reading, which came before it).
@@ -4882,6 +5075,7 @@ class Client {
           key: {
             'groupInfo': hexOf(value.snapshot.groupInfo),
             'trusted': [for (final t in value.trusted) hexOf(t)],
+            'first': value.first,
           },
       },
       'offered': {
@@ -4990,6 +5184,7 @@ class Client {
           for (final t in r['trusted']! as List<Object?>)
             bytesOfHex(t! as String),
         ],
+        first: r['first'] as bool? ?? false,
       );
       // Not in the key store, so not listed at start: caught up with the
       // rest, where its rejoin is finished.
