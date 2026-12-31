@@ -1265,6 +1265,52 @@ seconds).
   together, 86 pass, 1 fail (D2, its harness check; with the check
   corrected D1, D2, D3 pass 3 of 3). Every sweep 0 bad: W2 38, 76, 67
   steps; X1 open 38; O5 and O6 as before. Keys 103, mailbox 28.
+  Whole client suite at d526b1a7: 499 pass, 4 fail (U11, D1, D2, D3,
+  all on purpose). Calls unit 28, call integration 31, app analyze
+  clean.
+
+- **Thirty-eighth fresh review (2026-12-30)**, on d526b1a7: 32 new tests
+  (review38_test.dart 29, review38_keys_test.dart 3), 8 failing, each 3
+  of 3 alone. Review 37's copy-in-hand fix held under every sweep aimed
+  at it (W7 to W11: 91, 91, 14, 14, 77 steps, 0 bad).
+  1. A welcome under the id of a conversation waiting to be rejoined
+     was joined and then destroyed (M1); a key store failure at that
+     destroy, or a death just after the join, left the third phone's
+     group as the chat, and what the phone then wrote went to the third
+     phone (M2, two cases). Fixed: a conversation this client lists and
+     the key store does not hold comes back by its rejoin only; such a
+     welcome is refused, not joined, its key package unspent.
+  2. A welcome from a Device whose listed signing key is not base64url
+     stopped every collect, and after an unchecked join every open (N1,
+     N2). Fixed: `signingKeyOf` gives null for it, as for a missing
+     Device.
+  3. A phone replaced under the same name can never chat (S1 a
+     reinstall before any chat, S2 a new key listed after one). NOT
+     fixed, on purpose: which key is a phone's is the signed roster's
+     to say (F26; F01-PLAN.md, "Revision 2026-12-25: identity first",
+     withdrew trusting the server's list). S1 and S2 stay failing, with
+     review 33's D1, D2, D3.
+  Smaller, fixed: Start chat with a 3 s invitation wait ended after 16
+  s while wake-ups kept coming (L1); `_awaitInvited` now waits for a
+  collect no longer than its limit. And the welcome handler looks again
+  after each wait before it takes an id in hand (a gap the review read
+  and could not reach).
+  What held (24 tests): close while a collect waits on an open (C1); a
+  second invitation into a healthy chat (E1, E2: 40 steps each); seven
+  kinds of unreadable snapshot beside a third phone's commit (G1);
+  three phones opening to each other at once (T1, T2); faults at
+  different steps on the two phones, a sample of 462 pairs each of
+  about 3,300 (B4, B5, B6); a refused key store step not blocking the
+  next, and destroy beside start or join (K1 to K3).
+  Not reached: the full two-phone fault table; a welcome at epoch 2; a
+  raw welcome under the right id with a forged sender; an entry settled
+  after the server lost the first commit; two Devices under one name
+  for `_peers`; a sender registered again under a new Device id; the
+  web History. Not checked: whether fhirant lets a phone give its own
+  Device an unreadable key.
+  Run on the fixes (79a39d44, in the review's worktree): M0, M1, M2
+  (two cases), N1, N2, L1, C1, E1, E2 pass (E1 and E2 41 steps, 0
+  bad); S1 and S2 fail as said.
 
 ## Proof
 
