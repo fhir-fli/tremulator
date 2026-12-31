@@ -998,6 +998,20 @@ class Client {
 
   void _release(String k) => _inHand.remove(k)?.complete();
 
+  /// The signing key Device [device] lists, or null if it lists none
+  /// that can be used: the server holds no such Device, or its key
+  /// cannot be read. Thrown as a failed link, a welcome from a Device
+  /// with an unreadable key stopped every collect for good, and an
+  /// unchecked join from one every open (N1, N2, thirty-eighth fresh
+  /// review 2026-12-30, measured).
+  Future<Uint8List?> _keyOf(String device) async {
+    try {
+      return await mailbox.signingKeyOf(device);
+    } on KeyUnreadable {
+      return null;
+    }
+  }
+
   /// Settles every copy in [_unsettled].
   Future<void> _settleAll() async {
     for (final k in _unsettled.keys.toList()) {
@@ -1037,7 +1051,7 @@ class Client {
     final id = bytesOfHex(k);
     if (from != null && _conversations[k] == null && await keys.holds(id)) {
       final c = keys.conversation(id);
-      final fromKey = await mailbox.signingKeyOf(from);
+      final fromKey = await _keyOf(from);
       var forged = fromKey == null ? 'its sender lists no signing key' : null;
       if (fromKey != null) {
         final pair = [keys.identity.publicKey, fromKey];
@@ -2567,7 +2581,7 @@ class Client {
         // fails leaves the welcome on the server, its key package unspent,
         // and nothing is checked over the link after.
         final from = e.from;
-        final fromKey = from == null ? null : await mailbox.signingKeyOf(from);
+        final fromKey = from == null ? null : await _keyOf(from);
         if (from == null || fromKey == null) {
           report({
             'event': 'welcome-refused',

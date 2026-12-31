@@ -223,7 +223,13 @@ void main() {
   test('an open that fails leaves no file of it open', () async {
     // What this process holds open, by the kernel's own list.
     List<String> held() => [
-      for (final fd in Directory('/proc/self/fd').listSync()) ?_target(fd.path),
+      // Links not followed: followed, the listing itself threw when a
+      // descriptor another test file had open closed meanwhile (2 runs
+      // of 4, 2026-12-30); [_target] already allows for that.
+      for (final fd in Directory(
+        '/proc/self/fd',
+      ).listSync(followLinks: false))
+        ?_target(fd.path),
     ];
     final dir = Directory('${Directory.current.path}/build/keys_test')
       ..createSync(recursive: true);

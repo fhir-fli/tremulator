@@ -1282,8 +1282,10 @@ seconds).
      welcome is refused, not joined, its key package unspent.
   2. A welcome from a Device whose listed signing key is not base64url
      stopped every collect, and after an unchecked join every open (N1,
-     N2). Fixed: `signingKeyOf` gives null for it, as for a missing
-     Device.
+     N2). Fixed: `signingKeyOf` throws it as its own kind
+     (`KeyUnreadable`), and the client refuses what such a Device sent,
+     as for a missing Device. (Returned as null at first, which broke
+     review 18's M4, "is a MailboxError"; it still is one.)
   3. A phone replaced under the same name can never chat (S1 a
      reinstall before any chat, S2 a new key listed after one). NOT
      fixed, on purpose: which key is a phone's is the signed roster's
@@ -1311,6 +1313,11 @@ seconds).
   Run on the fixes (79a39d44, in the review's worktree): M0, M1, M2
   (two cases), N1, N2, L1, C1, E1, E2 pass (E1 and E2 41 steps, 0
   bad); S1 and S2 fail as said.
+  Keys 106, mailbox 28, calls unit 28, app analyze clean. The keys
+  suite failed 2 runs of 4 first, at "an open that fails leaves no file
+  of it open": its listing of the process's open files followed links
+  and threw when a file of another test closed meanwhile. Links are no
+  longer followed there: 5 runs of 5 pass.
 
 ## Proof
 

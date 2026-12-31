@@ -200,8 +200,8 @@ class Mailbox {
   }
 
   /// The public signing key of Device [deviceId], from its identifier;
-  /// null if it lists none, lists one that is not base64url, or the
-  /// server holds no such Device.
+  /// null if it lists none or the server holds no such Device. One
+  /// listed that is not base64url is a [KeyUnreadable].
   Future<Uint8List?> signingKeyOf(String deviceId) async {
     final r = await _send(
       (h) => _client.get(_uri('Device/$deviceId'), headers: h),
@@ -223,12 +223,11 @@ class Mailbox {
           i.value?.valueString != null) {
         try {
           return base64Url.decode(i.value!.valueString!);
-        } on FormatException {
-          // The server's answer, and it lists no key that can be used:
-          // thrown as a failed link, a welcome from such a Device stopped
-          // every collect for good, as one from a missing Device did (N1,
-          // N2, thirty-eighth fresh review 2026-12-30, measured).
-          return null;
+        } on FormatException catch (e) {
+          // The server's answer, not a failed link, so of its own kind:
+          // told apart, a caller can refuse what such a Device sent and
+          // go on (N1, N2, thirty-eighth fresh review 2026-12-30).
+          throw KeyUnreadable('Device/$deviceId signing key unreadable: $e');
         }
       }
     }

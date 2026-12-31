@@ -74,6 +74,13 @@ class MailboxError implements Exception {
   String toString() => 'MailboxError: $message';
 }
 
+/// The server answered, and the signing key its Device lists cannot be
+/// read. Not a failed link: asking again gives the same answer.
+class KeyUnreadable extends MailboxError {
+  /// Wraps [message].
+  const KeyUnreadable(super.message);
+}
+
 /// What a [TokenSource] throws when the person will not get a token until
 /// someone acts: they signed out, or the main server refused them, has them
 /// deactivated, or does not know the phone. Only the source can tell a
