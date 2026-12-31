@@ -1038,19 +1038,65 @@ seconds).
   Communication would show the server which blobs are the same message.
   The note below ties them by the hash of the first blob, which the
   receiver already holds, and the server learns nothing from it.
-  DECIDED 2026-12-30: build the note. Grey was asked and answered "I have
-  no idea"; the choice is Claude's, on the Signal reading above.
-  The proposal: when a phone seals a message again, it also sends, in
-  the same epoch and under the status label, a short encrypted note
-  listing the SHA-256 of each earlier blob of that message. A phone
-  whose row counts one of those hashes takes it out of the row once the
-  message itself is kept, and the row goes when it counts none. The note
-  cannot go inside the message: the message id is a hash of the content
-  bytes (content-10 section 3.3), so adding to them changes the id. It
-  would use a private-use key or content type (content-10 section 4.3:
-  "Negative integer and text string keys are only for private use").
-  The same note is what a machine request to send again would need.
-  Until then U11 fails on purpose.
+  DECIDED 2026-12-30. Grey was asked and answered "I have no idea"; the
+  choice is Claude's. Not the note first proposed (a phone that seals a
+  message again also sends an encrypted note listing the SHA-256 of its
+  earlier blobs): the MIMI protocol draft already gives each message a
+  name both copies carry, so nothing new is defined.
+  BUILT 2026-12-30 (branch u11-frank). Sources read that day, full
+  sections: draft-ietf-mimi-protocol-05 section 5.4.1.1, "the client
+  calculates the franking_tag, as the HMAC SHA256 of the
+  application_data ... using the salt in the MIMI content format",
+  "franking_tag = HMAC_SHA256( salt, application_data)", "The client
+  includes the franking_tag in the Additional Authenticated Data of the
+  MLS PrivateMessage using the frank_aad Safe AAD component";
+  draft-ietf-mls-extensions-08 section 4.9 (SafeAAD, SafeAADItem, items
+  "sorted in increasing numerical order of the component_id") and
+  section 7.5 ("0x8000 0000 to 0xFFFF FFFF are for private use"); RFC
+  9420 section 6.3 (PrivateMessage carries authenticated_data outside
+  the encrypted parts) and 6.3.1 (it is in PrivateContentAAD, the AAD of
+  the content's encryption; "It is up to the application to decide what
+  authenticated_data to provide").
+  - Every message this client seals (chat or report) carries its
+    franking tag in the authenticated data, as one Safe AAD item. The
+    same content sealed again gives the same tag.
+  - A blob that cannot be read and is counted in a row has its tag kept
+    in the row beside its hash, and the tag is marked (a new mark kind,
+    frank).
+  - A message that is read has its tag worked out from its content and
+    salt and kept in its record. If that tag is marked, every blob in
+    the conversation's rows that carried it is taken out of its row. A
+    row left counting none is kept with a count of zero, hidden from
+    the message list, and told to the app once with the count zero.
+  - A blob that cannot be read whose tag is that of a message already
+    read (an older copy that reached the server late) makes no row.
+  Departures, each for a stated reason:
+  - The component id is 0x80000001, private use: the draft's frank_aad
+    is not assigned ("Value: TBD1", section 10.1).
+  - The GroupContext does not announce Safe AAD (the safe_aad component
+    of section 4.9): openmls_dart 3.3.0 has no app_data_dictionary
+    extension.
+  - No server franks anything and no room has a franking_agent: only
+    the tag is used.
+  What the server can now see: that two blobs are the same message (the
+  tags match). Signal's server sees the same from the sent timestamp.
+  Without the salt, which is inside the message, the tag says nothing of
+  the content.
+  What a third party can do: a blob put on the server with a tag copied
+  from a real message makes a row, as any unreadable blob does, and the
+  row goes when that real message is read. It cannot take down a row
+  for a blob that carried another tag.
+  Not built: a history has no way to delete one row, so an emptied row
+  stays, hidden, until its hour is purged.
+  Tests: U11 passes. New in review34_test.dart: U11b (the app is told 1
+  then 0), U11c (two lost, one sent again: the row counts 1; told 1, 2,
+  1), U11d (the app closed and started between), U11e (an older copy
+  arriving after the message was read makes no row). U11c and U11e seen
+  failing with their rule switched off. New in the keys package,
+  authenticated_data_test.dart, 7 tests: the SafeAAD framing against
+  bytes built by hand from the draft, the authenticated data read from a
+  real blob without its keys, a message sent without any carries none,
+  and a blob whose authenticated data was changed does not open.
   Measured after the fixes (2026-12-29, 24c977a0): keys 96 pass, mailbox
   28, calls unit 28, call integration 31, client 380 pass and 5 fail: U11
   and review33_test.dart D1, D3, P3, P4. D2 passed in that run and
