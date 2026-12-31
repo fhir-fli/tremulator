@@ -878,6 +878,15 @@ void main() {
       }
       a.wire.gate = null;
       await finish(alice, times: 2);
+      // Start chat gives the chat once the invitation is joined, with the
+      // collect still reading; a collect asked for meanwhile is folded into
+      // it and returns at once, so finish can end first. Measured
+      // 2026-12-31 at twelve link speeds: read in all twelve, up to 2.2 s
+      // after finish in six of them.
+      final patience = Stopwatch()..start();
+      while (a.got.isEmpty && patience.elapsed.inSeconds < 20) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
       final events = a.events;
       expect(
         [
