@@ -1327,6 +1327,46 @@ void main() {
       settledRow(d, dana, c);
     });
 
+    for (final written in [false, true]) {
+      test('F8 (the history ${written ? 'keeps the message and then fails' : //
+                'fails before it keeps the message'}, once) an ordinary '
+          'message is handed to the app when the collect is tried again, '
+          'and is shown once', () async {
+        final (d, dana, _, bob, c) = await pair();
+        await bob.send(bob.keys.conversations().single, 'plain');
+        var hit = 0;
+        void fail(String call) {
+          if (call == 'h:keep' && hit++ == 0) {
+            throw const KeysError('the store failed once');
+          }
+        }
+
+        if (written) {
+          d.faults.after = fail;
+        } else {
+          d.faults.on = (call, _) => fail(call);
+        }
+        try {
+          await dana.collect();
+        } on Object {
+          // The failure.
+        }
+        d.faults
+          ..after = null
+          ..on = null;
+        expect(hit, greaterThan(0), reason: 'the harness');
+        await finish(dana);
+        expect(
+          [
+            shownTo(dana, c, 'plain'),
+            d.got.where((t) => t == 'plain').length,
+          ],
+          [1, 1],
+          reason: '[times shown, times handed on]\n${told(d)}',
+        );
+      });
+    }
+
     /// For each step of the collect ([which]: the one that counts the lost
     /// blob, or the one that reads the copy sent again) [inject] acts at.
     Future<void> tagSweep(String name, String which, Inject inject) async {
