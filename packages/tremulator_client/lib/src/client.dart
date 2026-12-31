@@ -697,7 +697,7 @@ class Client {
       }
       final held = _conversations[key];
       if (held != null) {
-        await _catchUp(held);
+        await _catchUp(held, ifHeld: true);
       }
       if (_conversations[key] != null && !_unoffered.containsKey(key)) {
         _forgetOpening(key, value);
@@ -1251,7 +1251,7 @@ class Client {
         }
         // This phone's own copy, its first commit not kept: the catch-up
         // drops it, and the invitation can then be joined.
-        await _catchUp(held);
+        await _catchUp(held, ifHeld: true);
         if (identical(_conversations[k], held)) {
           return held;
         }
@@ -1949,7 +1949,9 @@ class Client {
   /// when the message it was copied from is read, and had said nothing.
   Future<void> _takeDown(Uint8List conversation, Uint8List tag) async {
     final hex = hexOf(tag);
-    if (!history.marked(MarkKind.frank, _frankMark(conversation, hex))) {
+    if (!await _stored(
+      () => history.marked(MarkKind.frank, _frankMark(conversation, hex)),
+    )) {
       return;
     }
     final k = conversationKey(conversation);
@@ -2812,10 +2814,25 @@ class Client {
               // server.
               final k = conversationKey(err.id);
               final held = _conversations[k];
-              if (held == null || await held.epoch() > BigInt.zero) {
+              if (held == null) {
                 rethrow;
               }
-              await _catchUp(held);
+              final BigInt at;
+              try {
+                at = await held.epoch();
+              } on NotHeld {
+                // Dropped since the join was refused, by an open's
+                // catch-up that held the lock: the welcome is not one
+                // that cannot be read. Left on the server, and joined at
+                // the retry.
+                throw const MailboxError(
+                  'the copy this welcome met has just been dropped',
+                );
+              }
+              if (at > BigInt.zero) {
+                rethrow;
+              }
+              await _catchUp(held, ifHeld: true);
               if (_conversations[k] != null) {
                 rethrow;
               }
@@ -3051,9 +3068,24 @@ class Client {
   /// (a rejoin replaces it).
   ///
   /// With [upTo], the walk stops once the phone is in that epoch.
-  Future<int> _catchUp(Conversation c, {BigInt? upTo}) {
+  ///
+  /// [ifHeld]: for a caller that read [c] from this phone's conversations
+  /// and looks afterwards at whether it is still one. If it was dropped
+  /// while this catch-up waited its turn, nothing is done. Run on the
+  /// handle of the copy that had gone, the key store answered that it
+  /// holds no such group, which a welcome's handler took for a welcome
+  /// that cannot be read and deleted it, and an open threw to the app
+  /// (U1, U3, U5, U6, W12, thirty-ninth fresh review 2026-12-30,
+  /// measured: the chat could never be opened again).
+  Future<int> _catchUp(Conversation c, {BigInt? upTo, bool ifHeld = false}) {
     final k = conversationKey(c.id);
-    return _locked(k, () => _catchUpNow(_conversations[k] ?? c, upTo: upTo));
+    return _locked(k, () async {
+      final now = _conversations[k];
+      if (ifHeld && now == null) {
+        return 0;
+      }
+      return _catchUpNow(now ?? c, upTo: upTo);
+    });
   }
 
   /// Runs [body] once every earlier holder of conversation [k]'s lock has
@@ -4388,9 +4420,6 @@ class Client {
             record: kept.record,
           ),
         );
-        // Whether fresh or kept before: an attempt cut short after the
-        // row may not have got here.
-        await _takeDown(c.id, frankingTag(content.salt, r.bytes));
         // Handed on by this copy if this run kept it (now, or in an
         // attempt a store failure cut short).
         final handOn = fresh || _keptToHandOn.contains(key);
@@ -4401,6 +4430,13 @@ class Client {
           // 2026-12-27: set only on a reading, which came before it).
           _setPurgeTimer();
         }
+        // Whether fresh or kept before: an attempt cut short after the
+        // row may not have got here. After the note that this run kept
+        // the row: a store failure here before it left the retry to take
+        // the message for a copy and hand nothing on (K2 of review 35 in
+        // the whole suite, 2026-12-30, measured: handed on [b7], expected
+        // [a7, b7]).
+        await _takeDown(c.id, frankingTag(content.salt, r.bytes));
         // The delivered tick once the message is kept, never before: a
         // store that refused the row must not report it delivered (fourth
         // fresh review 2026-12-27). Queued, and kept with the client's
