@@ -2815,7 +2815,15 @@ class Client {
               final k = conversationKey(err.id);
               final held = _conversations[k];
               if (held == null) {
-                rethrow;
+                // The key store holds a copy this phone no longer lists:
+                // one being dropped now (the list is cleared before the
+                // key store's delete). Refused here, the welcome was
+                // deleted and the chat could not be opened again (U4,
+                // thirty-ninth fresh review, 1 round of 10 on 2026-12-30,
+                // measured). Left on the server, and joined at the retry.
+                throw const MailboxError(
+                  'the copy this welcome met is being dropped',
+                );
               }
               final BigInt at;
               try {
