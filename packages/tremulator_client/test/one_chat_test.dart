@@ -233,9 +233,15 @@ void main() {
     });
   }
 
+  // Changed 2026-12-30 with the fix of review 39's V2 to V4. It said: the
+  // open "fails after the wait, makes no second chat, and works once the
+  // invitation is sent". An invitation is sent once, to a Device; one
+  // that never comes left the chat closed to this phone for good. The
+  // open now joins from the server's snapshot when the wait ends.
   test('an open to a peer who made the chat and whose invitation never '
-      'comes fails after the wait, makes no second chat, and works once '
-      'the invitation is sent', () async {
+      "comes joins the peer's chat from the server's snapshot after the "
+      'wait, makes no second chat, a message goes each way, and the '
+      'invitation sent later changes nothing', () async {
     final a = device('alice-phone');
     final b = device('bob-phone');
     final alice = await a.start();
@@ -252,14 +258,71 @@ void main() {
     a.wire.failOtherPosts = true;
     final hers = await alice.open('bob-phone');
     expect(events(a), contains('welcome-failed'));
-    await expectLater(bob.open('alice-phone'), throwsA(isA<MailboxError>()));
-    expect(bob.keys.conversations(), isEmpty);
-    a.wire.failOtherPosts = false;
-    await alice.collect();
     final his = await bob.open('alice-phone');
     expect(conversationKey(his.id), conversationKey(hers.id));
+    expect(events(b), contains('joined-from-snapshot'));
     expect(bob.keys.conversations(), hasLength(1));
+    a.wire.failOtherPosts = false;
+    final toAlice = <String>[];
+    final toBob = <String>[];
+    alice.incoming.listen((x) => toAlice.add(x.text));
+    bob.incoming.listen((x) => toBob.add(x.text));
+    await alice.collect();
+    await bob.send(his, 'from bob');
+    await alice.collect();
+    expect(toAlice, ['from bob'], reason: '${events(a)}');
+    await alice.send(alice.keys.conversation(hers.id), 'from alice');
+    await bob.collect();
+    await bob.collect();
+    expect(toBob, ['from alice'], reason: '${events(b)}');
+    expect(events(b), isNot(contains('undecryptable')));
+    expect(bob.keys.conversations(), hasLength(1));
+    expect(alice.keys.conversations(), hasLength(1));
     await alice.close();
     await bob.close();
+  });
+
+  test('the invitation never comes and the newest snapshot the server '
+      'holds for the chat was signed by neither of the two: it is not '
+      'joined from, and the open fails as it did', () async {
+    final a = device('alice-phone');
+    final b = device('bob-phone');
+    final m = device('mallory-phone');
+    final alice = await a.start();
+    final mallory = await m.start();
+    final bob = await Client.start(
+      keys: await b.keys(),
+      history: await b.history(),
+      mailbox: Mailbox(base: b.base, client: b.wire, uptime: b.uptime),
+      report: b.log.add,
+      bootCount: () => b.boots,
+      collectRetry: const Duration(milliseconds: 50),
+      inviteWait: const Duration(milliseconds: 200),
+    );
+    a.wire.failOtherPosts = true;
+    final hers = await alice.open('bob-phone');
+    // A third phone's own group under the id, posted as the next commit.
+    final change = await forgery(mallory, hers.id, bob.mailbox.device);
+    expect(
+      await mallory.mailbox.sendCommit(
+        to: [bob.mailbox.device],
+        conversation: hers.id,
+        epoch: BigInt.two,
+        commit: change.commit,
+        groupInfo: change.snapshot.groupInfo,
+      ),
+      isTrue,
+      reason: 'the harness',
+    );
+    await expectLater(bob.open('alice-phone'), throwsA(isA<MailboxError>()));
+    expect(bob.keys.conversations(), isEmpty, reason: '${events(b)}');
+    expect(events(b), contains('rejoin-refused'));
+    expect(events(b), isNot(contains('joined-from-snapshot')));
+    // Nothing is left half done: a second open fails the same way.
+    await expectLater(bob.open('alice-phone'), throwsA(isA<MailboxError>()));
+    expect(bob.keys.conversations(), isEmpty, reason: '${events(b)}');
+    await alice.close();
+    await bob.close();
+    await mallory.close();
   });
 }

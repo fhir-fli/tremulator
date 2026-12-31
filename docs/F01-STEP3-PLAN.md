@@ -1119,6 +1119,8 @@ seconds).
   epoch, the first kept" as the judge:
   - The conversation's id is worked out from the two phones' Device ids
     and a slot number, starting at 0, so both phones reach the same id.
+    (Changed 2026-12-30 to the two phones' signing keys: see the
+    thirty-ninth fresh review.)
   - The phone whose first commit the server keeps has made the chat. The
     other drops its own copy, collects, and joins by the invitation.
     Opening a chat that exists returns it.
@@ -1181,7 +1183,8 @@ seconds).
     works out the id.
   - Not built: joining a chat whose invitation is lost for good (the
     phone would have to join from the server's snapshot); `open` throws
-    there each time.
+    there each time. (Built 2026-12-30: see the thirty-ninth fresh
+    review.)
 - **Thirty-fifth fresh review (2026-12-29)**, on 7a69ad51 (before the
   one-chat change): 34 new tests (review35_test.dart 31,
   review35_keys_test.dart 3), 12 failing, 6 faults and one smaller; 10
@@ -1382,6 +1385,83 @@ seconds).
   of it open": its listing of the process's open files followed links
   and threw when a file of another test closed meanwhile. Links are no
   longer followed there: 5 runs of 5 pass.
+- **Thirty-ninth fresh review (2026-12-30)**, on c852a1bc: 30 new tests
+  (review39_test.dart), 9 failing, each 3 of 3 alone; two faults.
+  Before it, the whole client suite on c852a1bc (stopped at 259 tests)
+  showed that review 38's fix of L1 cut an open off at the wait while
+  its own collect was fetching the invitation (review 37 W2 at step 64,
+  one_chat_test's lost-invitation test). Fixed: the open waits for one
+  pass of a collect, to its end, and not for the rounds wake-ups add
+  (`_collectOnePass`). New test L2 in review38_test.dart (a link of 1 s
+  a request, a 3 s wait), red before; L1 ends at 5.5, 5.5 and 7.0 s
+  against its 9 s.
+  1. A real invitation was deleted and the chat could never be opened
+     (U1, U3, U5, U6, W12). Both tap Start chat, the loser's answer is
+     lost, and she taps again while her phone collects the invitation.
+     The second open's catch-up dropped her copy while the welcome's
+     handler waited its turn for the same lock; the handler's catch-up
+     then ran on the handle of the copy that had gone, the key store
+     answered that it holds no such group, and that was taken for a
+     welcome that cannot be read. Fixed: a catch-up asked for by a
+     caller that looks afterwards at whether the conversation is still
+     held does nothing if it went meanwhile (`ifHeld`, three callers),
+     and the handler leaves the welcome on the server when the copy it
+     met has gone or is going. On the fix: U1 0 bad of 12 steps, U3 0
+     of 12, U5 0 of 12 rounds, U6 0 of 5, W12 0 of 5. U4, which passed
+     in the review, then gave 1 bad round of 10: the list of
+     conversations is cleared before the key store's delete, and a
+     welcome joined between the two was refused as into a held
+     conversation. Fixed the same way (left on the server).
+  2. A phone whose Device the server no longer held registered again,
+     with the same keys, under a new Device id (V1 to V4). Its peer went
+     on sending to the old id (V1); the two worked out different chat
+     ids and held different chats (V2); an invitation from the old id
+     was refused and deleted, or the joined copy dropped at the settle,
+     because the sender's Device was gone (V3, V4). Read in fhirant's
+     source (smart_scopes.dart, defaultScopesForRole): a clinician
+     account holds `user/*.*`, so any clinician account can delete any
+     Device. Fixed, three parts:
+     - The chat id is worked out from the two signing keys
+       (`pairChatId`), not the Device ids. The key is the phone's own
+       (DECISIONS.md D7); the Device id is the server's. Tests that
+       worked the id out from Device ids now use the keys (one_chat,
+       review 36, 38, 39).
+     - A member's Device id is asked for at each use, never remembered.
+       One more request for each member at each send.
+     - An invitation that has not come when the wait ends is replaced by
+       a join from the snapshot beside the newest commit the server
+       holds (`_joinFromSnapshot`; RFC 9420 section 12.4.3.2, as a
+       rejoin is). The snapshot must be signed by one of the two, and
+       the conversation joined must hold the two and nobody else, or it
+       is dropped. Written down as a rejoin first, so a failure or a
+       death part way is finished by the next catch-up. This closes the
+       limit recorded with the one-chat build.
+     V1 (both cases), V2, V3, V4 pass.
+     One older test changed, with the reason in the file: one_chat_test
+     expected an open to fail when no invitation comes; it now expects
+     the join from the snapshot, a message each way, and the late
+     invitation to change nothing. New beside it: a newest snapshot
+     signed by neither of the two is not joined from, and the open
+     fails as before.
+     Limits: a third phone that posts a commit under the id stops the
+     join from the snapshot (the newest snapshot is then not signed by
+     either), as it already stops key changes. A death between the note
+     and the join is finished by the next catch-up without the check
+     that the members are the two.
+  U11's code, in the whole suite on 8afa8b31 (stopped at 171 tests):
+  review 35's K2 failed. The take-down of a row ran before the note
+  that this run kept the message, so a store failure there left the
+  retry to take the message for a copy and hand nothing on (handed on
+  [b7], expected [a7, b7]). Moved after the note: K2 passes.
+  What held in review 39 (21 tests): a destroy cut half way (A1, A2);
+  the collect an open leaves running (L2 to L6); the wait on a copy in
+  hand (W13 65 steps, W14 14 steps, 0 bad); a forged sender (F5, three
+  cases); a first commit lost after an unchecked join (S3); an old
+  invitation (E3); 1,155 pairs of faults on two phones (B7 to B9), 0
+  bad.
+  Not reached by it: the rest of the two-phone table; a Device deleted
+  with no re-registration; a forged welcome at epoch 2 from the peer
+  itself; the web History; a true mid-call cut of a destroy.
 
 ## Proof
 
