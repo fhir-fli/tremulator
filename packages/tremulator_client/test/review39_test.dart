@@ -196,7 +196,11 @@ void main() {
   /// The events of [p] with their errors, for a failure's reason.
   String told(Phone p) => [
     for (final e in p.log)
-      '${e['event']}${e['error'] == null ? '' : ' (${e['error']})'}',
+      [
+        '${e['event']}',
+        if (e['label'] != null) ' [label ${e['label']}]',
+        if (e['error'] != null) ' (${e['error']})',
+      ].join(),
   ].join(', ');
 
   const long = Timeout(Duration(minutes: 40));
