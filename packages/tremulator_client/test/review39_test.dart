@@ -482,6 +482,209 @@ void main() {
     }, timeout: long);
   });
 
+  group('an invitation that waits for an open of this phone (the welcome '
+      "handler's wait on a copy in hand)", () {
+    /// Review 38's waitSweep, unchanged but for the events printed: both
+    /// tap Start chat. Alice's offer is held on its way while Bob's commit
+    /// is kept and his invitation and first message arrive; a wake-up
+    /// collect on Alice then meets the invitation and waits for her open.
+    /// [inject] makes one thing fail on Alice in that round. However it
+    /// ends, the two must end in one chat with Bob's message read once.
+    Future<void> waitSweep(String name, Inject inject) async {
+      final bad = <String>[];
+      var n = -1;
+      var round = 0;
+      for (int? at; n < 0 || at! < n + 2; at = (at ?? -1) + 1) {
+        final s = await TestServer.start();
+        servers.add(s);
+        final tag = 'w${round++}-';
+        final a = phone('alice-phone', base: s.base, tag: tag);
+        final b = phone('bob-phone', base: s.base, tag: tag);
+        var alice = await a.start();
+        final bob = await b.start();
+        final held = Completer<void>();
+        final release = Completer<void>();
+        a.wire.gate = (what, code) async {
+          if (code == Label.commit.code && !held.isCompleted) {
+            held.complete();
+            await release.future;
+          }
+        };
+        Object? resA;
+        final problems = <String>[];
+        var waited = false;
+        final f = await inject(a, at, () async {
+          final fa = alice
+              .open(b.name)
+              .then<Object>((c) => c, onError: (Object e) => e);
+          await Future.any([
+            held.future,
+            fa,
+          ]).timeout(const Duration(seconds: 20));
+          waited = held.isCompleted;
+          try {
+            final cb = await bob.open(a.name);
+            await bob.send(cb, 'first');
+          } on Object catch (e) {
+            problems.add(
+              'nothing failed on Bob and his open or send threw: $e',
+            );
+          }
+          final collected = alice.collect().then<void>(
+            (_) {},
+            onError: (Object _) {},
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          if (!release.isCompleted) {
+            release.complete();
+          }
+          resA = await fa.timeout(const Duration(seconds: 40));
+          await collected.timeout(const Duration(seconds: 40));
+        });
+        a.wire.gate = null;
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        if (at == null) {
+          n = f.seen;
+          if (!waited || f.threw != null) {
+            problems.add('the harness: the clean round: $waited ${f.threw}');
+          }
+        }
+        if (f.threw is TimeoutException) {
+          problems.add('something never ended: ${f.threw}');
+        }
+        final bMust = <String>[];
+        if (a.faults.dead) {
+          alice = await a.restart();
+        } else if (resA is Conversation) {
+          try {
+            await alice
+                .send(resA! as Conversation, 'early-a')
+                .timeout(const Duration(seconds: 30));
+            bMust.add('early-a');
+          } on Object catch (e) {
+            problems.add('alice, given the chat, cannot send: $e');
+          }
+        }
+        problems.addAll(
+          await oneChat(a, b, aMustHave: ['first'], bMustHave: bMust),
+        );
+        if (problems.isNotEmpty) {
+          bad.add(
+            '$name at $at (${f.hit}; alice.open gave '
+            '${resA is Conversation ? 'the chat' : resA}): '
+            '${problems.join('; ')}\n'
+            '    alice: ${told(a)}\n    bob: ${told(b)}',
+          );
+          // ignore: avoid_print
+          print('BAD ${bad.last}');
+        }
+        await a.kill();
+        a.client = null;
+        await b.kill();
+        b.client = null;
+        await s.stop();
+        servers.remove(s);
+      }
+      // ignore: avoid_print
+      print('$name: $n steps, ${bad.length} bad');
+      expect(bad, isEmpty, reason: bad.join('\n'));
+    }
+
+    test('W13 each history call in turn does its work and her app is then '
+        'killed', () {
+      return waitSweep('W13', historyDiesAfterWriting());
+    }, timeout: veryLong);
+    test('W14 each of her requests in turn fails before it reaches the '
+        'server', () {
+      return waitSweep('W14', wireFault(loseAnswer: false));
+    }, timeout: long);
+
+    test('W12 both tap Start chat; Bob wins, and a wake-up collect on '
+        "Alice waits, with his invitation, for her open. Her offer's "
+        'answer is lost, her Start chat fails, and she taps it again at '
+        'once (five times over). The second Start chat gives the chat or '
+        'says the link failed, never a key store error, and the two end '
+        "in one chat with Bob's message read", () async {
+      final bad = <String>[];
+      const rounds = 5;
+      for (var round = 0; round < rounds; round++) {
+        final s = await TestServer.start();
+        servers.add(s);
+        final a = phone('alice-phone', base: s.base, tag: 'r$round-');
+        final b = phone('bob-phone', base: s.base, tag: 'r$round-');
+        final alice = await a.start();
+        final bob = await b.start();
+        final held = Completer<void>();
+        final release = Completer<void>();
+        a.wire.gate = (what, code) async {
+          if (code == Label.commit.code && !held.isCompleted) {
+            held.complete();
+            await release.future;
+            a.wire
+              ..failRequestAt = a.wire.requests
+              ..loseAnswer = true
+              ..killThere = false;
+          }
+        };
+        final fa = alice
+            .open(b.name)
+            .then<Object>((c) => c, onError: (Object e) => e);
+        await held.future.timeout(const Duration(seconds: 20));
+        final cb = await bob.open(a.name);
+        await bob.send(cb, 'first');
+        final collected = alice.collect().then<Object>(
+          (n) => n,
+          onError: (Object e) => e,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        release.complete();
+        final first = await fa.timeout(const Duration(seconds: 30));
+        a.wire
+          ..gate = null
+          ..failRequestAt = null;
+        final second = await alice
+            .open(b.name)
+            .then<Object>((c) => 'the chat', onError: (Object e) => e)
+            .timeout(const Duration(seconds: 30), onTimeout: () => 'never');
+        final got = await collected.timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => 'never',
+        );
+        final problems = <String>[
+          if (first is! MailboxError)
+            'the harness: the first Start chat gave $first',
+          if (second is KeysError)
+            'the second Start chat threw a key store error: $second',
+          if (second == 'never' || got == 'never') 'something never ended',
+        ];
+        // ignore: avoid_print
+        print('W12 round $round: $first; then $second; the collect $got');
+        problems
+          ..addAll(await finish(alice))
+          ..addAll(await oneChat(a, b, aMustHave: ['first']));
+        if (problems.isNotEmpty) {
+          bad.add(
+            'W12 round $round (the second Start chat gave $second, the '
+            'collect $got): ${problems.join('; ')}\n    alice: ${told(a)}',
+          );
+          // ignore: avoid_print
+          print('BAD ${bad.last}');
+        }
+        for (final p in [a, b]) {
+          await p.kill();
+          p.client = null;
+        }
+        await s.stop();
+        servers.remove(s);
+      }
+      // ignore: avoid_print
+      print('W12: $rounds rounds, ${bad.length} bad');
+      expect(bad, isEmpty, reason: bad.join('\n'));
+    }, timeout: long);
+  });
+
   group('the wait for an invitation, and the collect it leaves running', () {
     /// Bob made the chat; his invitation and first message wait for Alice.
     Future<(Client, Client)> invited(Phone a, Phone b) async {
