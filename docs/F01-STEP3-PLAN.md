@@ -1461,7 +1461,8 @@ seconds).
      join from the snapshot (the newest snapshot is then not signed by
      either), as it already stops key changes. A death between the note
      and the join is finished by the next catch-up without the check
-     that the members are the two.
+     that the members are the two. (Closed 2026-12-31: see the
+     fortieth fresh review.)
   U11's code, in the whole suite on 8afa8b31 (stopped at 171 tests):
   review 35's K2 failed. The take-down of a row ran before the note
   that this run kept the message, so a store failure there left the
@@ -1476,6 +1477,50 @@ seconds).
   Not reached by it: the rest of the two-phone table; a Device deleted
   with no re-registration; a forged welcome at epoch 2 from the peer
   itself; the web History; a true mid-call cut of a destroy.
+- **Fortieth fresh review (2026-12-31)**, on e2532631: 58 new tests
+  (review40_test.dart), 20 failing, each 3 of 3 alone; ten faults, all
+  fixed the same day on branch r40-fixes.
+  1. A welcome whose sender is no Device id ("Device/", "Patient/1",
+     "Device/a/b", another server's address) stopped every collect for
+     good (E1): the server's answer to the lookup was no word on a
+     Device. A sender that is no FHIR id (R4B datatypes.html, id) now
+     lists no key, and the welcome is refused.
+  2. One failed Device lookup while a message was encrypted again left
+     the new blob under the old upload key; the server answered with the
+     old copy and the message was filed as sent (C1). Sealing changes all
+     of a message or nothing; the recipients are looked up apart.
+  3. A message or read tick tried again went to the Device it was first
+     prepared for (C2). The recipients are now asked for at each
+     delivery.
+  4. One conversation stuck for good stopped every new chat whose
+     invitation was lost (B1): the join from the snapshot waited for a
+     collect with nothing left for the retry. It now asks that every
+     welcome was handled.
+  5. A join from the snapshot cut short by one failed request was
+     finished without the checks, in a chat with a third phone (J1) or
+     from an old snapshot (J2). The note says it is a first join; whoever
+     finishes it takes the newest snapshot, and the members are checked
+     before anything is offered. This closes the limit recorded in the
+     thirty-ninth review.
+  6. A message the peer wrote before this phone joined from the snapshot
+     went with no trace (J3). It now leaves a row, if the conversation is
+     the one chat of this phone and the message's sender.
+  7. A message was sealed after a rejoin the server had refused, in an
+     epoch nobody else was in (C3). The phone rejoins again first, up to
+     five times, then says the message is not sent. The same for a call.
+  8. The join from the snapshot ran although the invitation had come
+     after an earlier collect (B2). It now follows the last collect of
+     the wait, and none may be under way. The last falls three times its
+     own length, at least 0.5 s, before the end of the wait.
+  9. The mark of a lost blob's tag came after its row, and a take-down
+     whose write then failed was not told (F1, F2). The mark comes first;
+     a take-down not told is told at the retry.
+  10. A message kept by a history that then failed was never handed to
+      the app (F8). Noted before the write.
+  Tests changed, each with its reason in the file: client_test's request
+  count (10 to 15 for 5 messages: a Device lookup for each peer at each
+  send, since the thirty-ninth review); C3's and F1's own harness checks,
+  which named the old order of steps (F1 now fails at both places).
 
 ## Proof
 
