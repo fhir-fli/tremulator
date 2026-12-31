@@ -288,7 +288,10 @@ class Client {
   final StreamController<Incoming> _incoming = StreamController.broadcast();
 
   /// The row that stands in place of messages this phone could not read,
-  /// each time one is made or its count grows ([ChatMessage.unreadable]).
+  /// each time one is made or its count changes ([ChatMessage.unreadable]):
+  /// it grows with each blob that cannot be read, and falls, to zero when
+  /// the row is to be taken down ([ChatMessage.emptied]), when one of them
+  /// turns out to be a message read since ([_takeDown]).
   ///
   /// A message written in an epoch this phone has left cannot be read: the
   /// keys are gone (RFC 9750 section 6.6, rfc-editor.org text read
@@ -1887,13 +1890,132 @@ class Client {
     // The epoch first: encrypting does not move it, so the blob is in it.
     final epoch = await conversation.epoch();
     final tag = await conversation.confirmationTag();
-    final blob = await conversation.encrypt(o.plain);
+    final blob = await conversation.encrypt(
+      o.plain,
+      authenticated: _frankAad(o.plain),
+    );
     o
       .._epoch = epoch
       .._tag = tag
       .._blob = blob
       .._recipients = await _others(conversation, all: true)
       .._uploadKey = sha256.convert(blob).toString();
+  }
+
+  /// The authenticated data a message of MIMI content [plain] goes with:
+  /// its franking tag, as [frankingTag] cites. The room has no
+  /// franking_agent and no server franks anything here; the tag is sent
+  /// so that a copy of the message this phone has to encrypt again can be
+  /// known for the same message by a phone that could not read the first
+  /// ([_takeDown]). Not announced in the GroupContext (the safe_aad
+  /// component of draft-ietf-mls-extensions-08 section 4.9): openmls_dart
+  /// 3.3.0 has no app_data_dictionary extension.
+  static Uint8List _frankAad(Uint8List plain) => safeAad({
+    frankAadComponent: frankingTag(Content.decode(plain).salt, plain),
+  });
+
+  /// The franking tag (hex) [blob] carries in the clear, or null if it
+  /// carries none this phone can read.
+  static String? _frankOf(Uint8List blob) {
+    try {
+      final tag = safeAadItems(peekAuthenticatedData(blob))[frankAadComponent];
+      return tag != null && tag.length == 32 ? hexOf(tag) : null;
+    } on KeysError {
+      return null;
+    }
+  }
+
+  /// What a franking tag (hex) is marked under ([MarkKind.frank]) when a
+  /// blob of [conversation] carrying it is counted as unreadable.
+  static Uint8List _frankMark(Uint8List conversation, String tag) =>
+      Uint8List.fromList(
+        sha256.convert([
+          ...utf8.encode('tremulator frank:'),
+          ...conversation,
+          ...bytesOfHex(tag),
+        ]).bytes,
+      );
+
+  /// A message of [conversation] whose content gives the franking tag
+  /// [tag] has just been kept: every blob counted as unreadable that
+  /// carried that tag was this message, sent before in a state this phone
+  /// could not read (U11, thirty-fourth fresh review 2026-12-28: the
+  /// message was shown and a row beside it still said one could not be
+  /// read). Each is taken out of its row; a row left counting none is
+  /// emptied. The app is told of each row changed.
+  ///
+  /// Only a message that was read does this, and only for blobs whose tag
+  /// its own content and salt give: a blob with a copied tag is taken down
+  /// when the message it was copied from is read, and had said nothing.
+  Future<void> _takeDown(Uint8List conversation, Uint8List tag) async {
+    final hex = hexOf(tag);
+    if (!history.marked(MarkKind.frank, _frankMark(conversation, hex))) {
+      return;
+    }
+    final k = conversationKey(conversation);
+    await _locked(
+      'unreadable:$k',
+      () => _stored(() async {
+        // Rows are few; found by reading the conversation's history, which
+        // only happens for a tag that was counted.
+        Place? after;
+        while (true) {
+          final page = history.messages(
+            conversation,
+            olderThan: after,
+            limit: 200,
+          );
+          for (final kept in page) {
+            final m = _recordOf(kept.record);
+            if (!m.containsKey('franks') || _leftBehind(kept)) {
+              continue;
+            }
+            final row = ChatMessage.fromKept(kept);
+            final gone = {
+              for (final e in row.franks.entries)
+                if (e.value == hex) e.key,
+            };
+            if (gone.isEmpty) {
+              continue;
+            }
+            final lost = [
+              for (final b in row.lost)
+                if (!gone.contains(b)) b,
+            ];
+            final now = ChatMessage(
+              place: row.place,
+              conversation: row.conversation,
+              id: row.id,
+              time: row.time,
+              due: row.due,
+              outgoing: false,
+              senderName: '',
+              contentType: '',
+              text: '',
+              unreadable: lost.length,
+              lost: lost,
+              franks: {
+                for (final e in row.franks.entries)
+                  if (!gone.contains(e.key)) e.key: e.value,
+              },
+              emptied: lost.isEmpty,
+            );
+            await history.update(kept, now.record);
+            report({
+              'event': 'unreadable-row',
+              'conversation': k,
+              'count': now.unreadable,
+              'read-since': gone.length,
+            });
+            _unreadableRows.add(now);
+          }
+          if (page.length < 200) {
+            return;
+          }
+          after = page.last.place;
+        }
+      }),
+    );
   }
 
   void _queueTicks(Conversation c, List<PerMessageStatus> entries) {
@@ -3781,7 +3903,29 @@ class Client {
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
   }
 
+  /// Whether a message of [conversation] kept here gave the franking tag
+  /// [frank] when it was read. Reads the conversation's history: only for
+  /// a blob that could not be read.
+  bool _readWith(Uint8List conversation, String frank) {
+    Place? after;
+    while (true) {
+      final page = history.messages(
+        conversation,
+        olderThan: after,
+        limit: 200,
+      );
+      if (page.any((kept) => _recordOf(kept.record)['frank'] == frank)) {
+        return true;
+      }
+      if (page.length < 200) {
+        return false;
+      }
+      after = page.last.place;
+    }
+  }
+
   Future<void> _countLost(Envelope e, Uint8List id, BigInt at) async {
+    final k = conversationKey(id);
     final mark = _blobMark(e.bytes);
     if (history.marked(MarkKind.blob, mark)) {
       return;
@@ -3797,6 +3941,15 @@ class Client {
       return;
     }
     final markHex = hexOf(mark);
+    final frank = _frankOf(e.bytes);
+    if (frank != null && _readWith(id, frank)) {
+      // An older copy of a message read since, arriving after it (a post
+      // given up on that reached the server late): it is that message,
+      // not one lost.
+      report({'event': 'older-copy', 'id': e.id, 'conversation': k});
+      await history.mark(MarkKind.blob, mark, due.add(limit));
+      return;
+    }
     final rowId = unreadableId(id, at);
     final row = history.findId(rowId);
     final before = row == null ? null : ChatMessage.fromKept(row);
@@ -3821,6 +3974,13 @@ class Client {
         });
         _unreadableRows.add(before);
       }
+      if (frank != null) {
+        await history.mark(
+          MarkKind.frank,
+          _frankMark(id, frank),
+          before.due.add(limit),
+        );
+      }
       await history.mark(MarkKind.blob, mark, before.due.add(limit));
       return;
     }
@@ -3844,6 +4004,7 @@ class Client {
       text: '',
       unreadable: (on?.unreadable ?? 0) + 1,
       lost: [...?on?.lost, markHex],
+      franks: {...?on?.franks, markHex: ?frank},
     );
     var shown = rowOf(before, rowTime, rowDue);
     var markUntil = rowDue;
@@ -3888,6 +4049,16 @@ class Client {
     _lostUntold.remove(markHex);
     if (!moved) {
       _setPurgeTimer();
+    }
+    // After the row, so that a message read later with this tag looks for
+    // the row ([_takeDown]); a blob whose mark failed or was cut off is
+    // found in the row at the retry and marked there.
+    if (frank != null) {
+      await history.mark(
+        MarkKind.frank,
+        _frankMark(id, frank),
+        markUntil.add(limit),
+      );
     }
     // After the row. Only so that a copy of the blob met once the row has
     // been purged is not counted again.
@@ -4206,6 +4377,7 @@ class Client {
           from: e.from,
           replaces: content.replaces,
           inReplyTo: content.inReplyTo,
+          frank: hexOf(frankingTag(content.salt, r.bytes)),
         );
         final fresh = await _stored(
           () => history.keep(
@@ -4216,6 +4388,9 @@ class Client {
             record: kept.record,
           ),
         );
+        // Whether fresh or kept before: an attempt cut short after the
+        // row may not have got here.
+        await _takeDown(c.id, frankingTag(content.salt, r.bytes));
         // Handed on by this copy if this run kept it (now, or in an
         // attempt a store failure cut short).
         final handOn = fresh || _keptToHandOn.contains(key);
@@ -4739,7 +4914,7 @@ class Client {
         dueAfter: clock.hiding,
         limit: limit,
       );
-      kept.addAll(page.where((k) => !_leftBehind(k)));
+      kept.addAll(page.where((k) => !_leftBehind(k) && !_emptied(k)));
       if (page.length < limit) {
         break;
       }
@@ -4778,6 +4953,10 @@ class Client {
   /// Whether [k] is an older copy of a row for unreadable messages, left
   /// in the hour it was moved out of by a death between the two writes of
   /// [History.move]: not shown. The next move of the row deletes it.
+  /// Whether [k] is a row for unreadable messages that counts none any
+  /// more ([_takeDown]): not shown.
+  bool _emptied(Kept k) => _recordOf(k.record)['unreadable'] == 0;
+
   bool _leftBehind(Kept k) {
     if (!_recordOf(k.record).containsKey('unreadable')) {
       return false;

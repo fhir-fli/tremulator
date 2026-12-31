@@ -28,6 +28,27 @@ const textType = 'text/plain;charset=utf-8';
 /// for whoever renders it); we do not send it.
 const markdownType = 'text/markdown;variant=GFM-MIMI';
 
+/// The franking tag of a message, which its sender puts in the clear
+/// beside the encrypted message. draft-ietf-mimi-protocol-05 section
+/// 5.4.1.1 (read 2026-12-30): "the client calculates the franking_tag, as
+/// the HMAC SHA256 of the application_data ... using the salt in the MIMI
+/// content format", `franking_tag = HMAC_SHA256( salt, application_data)`,
+/// and "The client includes the franking_tag in the Additional
+/// Authenticated Data of the MLS PrivateMessage using the frank_aad Safe
+/// AAD component". The same content encrypted again carries the same
+/// tag; without the salt, which is inside the message, the tag says
+/// nothing of the content.
+Uint8List frankingTag(Uint8List salt, Uint8List applicationData) =>
+    Uint8List.fromList(Hmac(sha256, salt).convert(applicationData).bytes);
+
+/// The component id the tag goes under in the SafeAAD. The draft's own is
+/// not assigned yet (section 10.1: "Value: TBD1", "Name: frank_aad"), so
+/// this is one from the private-use range (draft-ietf-mls-extensions-08
+/// section 7.5: "0x8000 0000 to 0xFFFF FFFF are for private use"), to be
+/// replaced by the assigned value. The item's data is the draft's
+/// FrankAAD, `uint8 franking_tag[32]`.
+const frankAadComponent = 0x80000001;
+
 /// draft-mahy-mimi-message-status-02 section 3: the report's media type.
 const statusType = 'application/mimi-message-status';
 

@@ -145,6 +145,12 @@ enum MarkKind {
   /// (a send again after a lost answer) is known by it. Added last: kinds
   /// are stored by their place in this list.
   blob,
+
+  /// The franking tag of a blob counted as unreadable (see
+  /// `safeAadItems`), hashed with its conversation: a message read later
+  /// whose content gives the same tag was that blob sent again. Added
+  /// last, for the same reason.
+  frank,
 }
 
 /// Messages and the client's state, kept on the phone so that only

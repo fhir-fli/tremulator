@@ -8,6 +8,7 @@ import 'package:tremulator_keys/src/errors.dart';
 /// `message/mls` (section 17.10) carries an MLSMessage, so every blob this
 /// package hands out starts with one.
 const _mls10 = 1;
+const _privateMessage = 2;
 const _groupInfo = 4;
 
 /// ExtensionType ratchet_tree (section 17.3) and NodeType (section 12.4.3.3).
@@ -222,6 +223,88 @@ int vectorLengthOf(Uint8List header) {
   final n = r.length();
   r.end();
   return n;
+}
+
+/// The `authenticated_data` of [blob], an MLSMessage of kind
+/// mls_private_message, without decrypting it. RFC 9420 section 6.3
+/// (rfc9420.txt, read 2026-12-30):
+///
+///     struct {
+///         opaque group_id<V>;
+///         uint64 epoch;
+///         ContentType content_type;
+///         opaque authenticated_data<V>;
+///         opaque encrypted_sender_data<V>;
+///         opaque ciphertext<V>;
+///     } PrivateMessage;
+///
+/// It is sent in the clear and is part of the AAD of the content's
+/// encryption (section 6.3.1, PrivateContentAAD), so whoever holds the
+/// blob can read it and nobody outside the group can change it and leave
+/// the blob readable. Throws [BytesRefused] for anything else.
+Uint8List peekAuthenticatedData(Uint8List blob) {
+  final r = _Reader(blob)
+    ..header(_privateMessage)
+    ..vector() // group_id
+    ..fixed(8) // epoch
+    ..fixed(1); // content_type
+  return r.vector();
+}
+
+/// [items], by component id, framed as a SafeAAD for a message's
+/// `authenticated_data`. draft-ietf-mls-extensions-08 section 4.9 (read
+/// 2026-12-30): "Safe AAD items are framed using the SafeAAD struct and
+/// are sorted in increasing numerical order of the component_id":
+///
+///     struct {
+///       ComponentID component_id;
+///       opaque aad_item_data<V>;
+///     } SafeAADItem;
+///
+///     struct {
+///       SafeAADItem aad_items<V>;
+///     } SafeAAD;
+///
+/// with `uint32 ComponentID` (section 4.2).
+Uint8List safeAad(Map<int, Uint8List> items) {
+  final inner = BytesBuilder();
+  for (final id in items.keys.toList()..sort()) {
+    final data = items[id]!;
+    inner
+      ..add([id >> 24 & 0xFF, id >> 16 & 0xFF, id >> 8 & 0xFF, id & 0xFF])
+      ..add(_length(data.length))
+      ..add(data);
+  }
+  final all = inner.takeBytes();
+  return Uint8List.fromList([..._length(all.length), ...all]);
+}
+
+/// The items of [authenticatedData], a SafeAAD (see [safeAad]), by
+/// component id; what follows the SafeAAD ("non-safe data", section 4.9)
+/// is not read. Throws [BytesRefused] if it does not start with one.
+Map<int, Uint8List> safeAadItems(Uint8List authenticatedData) {
+  final r = _Reader(_Reader(authenticatedData).vector());
+  final items = <int, Uint8List>{};
+  while (!r.done) {
+    final id = r.fixed(4);
+    items[(id[0] << 24) | (id[1] << 16) | (id[2] << 8) | id[3]] = r.vector();
+  }
+  return items;
+}
+
+/// [n] as the length of an `opaque x<V>` (section 2.1.2 of RFC 9420), in
+/// its shortest form.
+List<int> _length(int n) {
+  if (n < 64) {
+    return [n];
+  }
+  if (n < 16384) {
+    return [0x40 | n >> 8, n & 0xFF];
+  }
+  if (n < 1 << 30) {
+    return [0x80 | n >> 24, n >> 16 & 0xFF, n >> 8 & 0xFF, n & 0xFF];
+  }
+  throw const BytesRefused('too long for an MLS vector');
 }
 
 class _Reader {

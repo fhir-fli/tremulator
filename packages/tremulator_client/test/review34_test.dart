@@ -926,6 +926,107 @@ void main() {
       );
     });
 
+    // Added 2026-12-30 with the fix of U11: a message carries its
+    // franking tag in the clear (draft-ietf-mimi-protocol-05 section
+    // 5.4.1.1), the same on every copy, so a copy that could not be read
+    // is known for the message once the message is read.
+    test('U11b the app is told of the row, and then that it counts '
+        'nothing', () async {
+      final (d, dana, b, bob, c) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      b.wire.loseNextPostAnswer = true;
+      await expectLater(
+        bob.send(bob.keys.conversations().single, 'meanwhile'),
+        throwsA(isA<MailboxError>()),
+      );
+      await dana.collect();
+      await dana.collect();
+      await bob.collect();
+      await bob.resendOutbox();
+      await dana.collect();
+      await pumpEventQueue();
+      expect(d.got, ['zero', 'meanwhile'], reason: '${d.events}');
+      expect(d.told, [1, 0], reason: '${d.events}');
+    });
+
+    test('U11c two messages lost in one epoch, one of them sent again '
+        'and read: the row still counts the other', () async {
+      final (d, dana, b, bob, c) = await pair();
+      await loseOne(d, dana, bob, c, text: 'lost for good');
+      b.wire.loseNextPostAnswer = true;
+      await expectLater(
+        bob.send(bob.keys.conversations().single, 'meanwhile'),
+        throwsA(isA<MailboxError>()),
+      );
+      await dana.collect();
+      await dana.collect();
+      expect(rows(dana, c).single.unreadable, 2, reason: '${d.events}');
+      await bob.collect();
+      await bob.resendOutbox();
+      await dana.collect();
+      await pumpEventQueue();
+      expect(d.got, ['zero', 'meanwhile'], reason: '${d.events}');
+      expect(rows(dana, c).single.unreadable, 1, reason: '${d.events}');
+      expect(d.told, [1, 2, 1]);
+    });
+
+    test('U11d the app is closed and started between the loss and the '
+        'copy sent again: the row is still taken down', () async {
+      final (d, dana0, b, bob, c) = await pair();
+      await bob.collect();
+      await breakStep(d, dana0, c);
+      await bob.collect();
+      b.wire.loseNextPostAnswer = true;
+      await expectLater(
+        bob.send(bob.keys.conversations().single, 'meanwhile'),
+        throwsA(isA<MailboxError>()),
+      );
+      await dana0.collect();
+      await dana0.collect();
+      expect(rows(dana0, c), hasLength(1), reason: '${d.events}');
+      final dana = await d.restart();
+      expect(rows(dana, c), hasLength(1), reason: '${d.events}');
+      await bob.collect();
+      await bob.resendOutbox();
+      await dana.collect();
+      expect(d.got.last, 'meanwhile', reason: '${d.events}');
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
+    });
+
+    test('U11e a copy written before the rejoin reaches the server after '
+        'the copy sent again was read: no row is made for it', () async {
+      final (d, dana, _, bob, c) = await pair();
+      await bob.collect();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      final late = await bob.prepare(
+        bob.keys.conversations().single,
+        'slow',
+      );
+      final old = Uint8List.fromList(late.blob);
+      final to = late.recipients.single;
+      await dana.collect();
+      await dana.collect();
+      await bob.collect();
+      await bob.deliver(late);
+      expect(late.resealed, 1);
+      await dana.collect();
+      expect(d.got, ['zero', 'slow'], reason: '${d.events}');
+      await bob.mailbox.send(to: to, label: Label.message, bytes: old);
+      await dana.collect();
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
+      expect(d.told, isEmpty);
+      expect(
+        [
+          for (final x in dana.messages(c.id))
+            if (x.text == 'slow') 1,
+        ],
+        hasLength(1),
+      );
+    });
+
     test('U12 a second message lost in an epoch whose row is older than '
         'a message read since: the row that grew is the newest thing '
         'shown', () async {

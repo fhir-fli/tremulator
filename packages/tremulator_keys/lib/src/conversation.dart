@@ -338,15 +338,22 @@ class Conversation {
     () async => macValue(await _engine.groupConfirmationTag(groupIdBytes: id)),
   );
 
-  /// Encrypts [plaintext] for every current member.
-  Future<Uint8List> encrypt(Uint8List plaintext) => guarded(() async {
-    final r = await _engine.createMessage(
-      groupIdBytes: id,
-      signerBytes: _identity.secret,
-      message: plaintext,
-    );
-    return r.ciphertext;
-  });
+  /// Encrypts [plaintext] for every current member. [authenticated] is
+  /// the message's `authenticated_data`, sent in the clear and bound to
+  /// the message (RFC 9420 section 6.3.1: "It is up to the application to
+  /// decide what authenticated_data to provide"); empty if not given.
+  Future<Uint8List> encrypt(Uint8List plaintext, {Uint8List? authenticated}) =>
+      guarded(() async {
+        final r = await _engine.createMessage(
+          groupIdBytes: id,
+          signerBytes: _identity.secret,
+          message: plaintext,
+          // Always given: whether the library keeps the last one for the
+          // next message was not read.
+          aad: authenticated ?? Uint8List(0),
+        );
+        return r.ciphertext;
+      });
 
   /// Decrypts an application message without using up its key: the same
   /// bytes can be given to [receive] afterwards. openmls_dart 3.3.0

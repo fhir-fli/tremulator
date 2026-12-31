@@ -23,6 +23,9 @@ class ChatMessage {
     this.place,
     this.unreadable = 0,
     this.lost = const [],
+    this.franks = const {},
+    this.emptied = false,
+    this.frank,
   });
 
   /// Reads a row of history written by [record].
@@ -53,6 +56,13 @@ class ChatMessage {
       },
       unreadable: (m['unreadable'] as int?) ?? 0,
       lost: [...?(m['lost'] as List<Object?>?)?.cast<String>()],
+      franks: {
+        for (final e
+            in ((m['franks'] as Map<String, Object?>?) ?? const {}).entries)
+          e.key: e.value! as String,
+      },
+      emptied: m['unreadable'] == 0,
+      frank: m['frank'] as String?,
     );
   }
 
@@ -111,6 +121,25 @@ class ChatMessage {
   /// (U2, thirty-fourth fresh review 2026-12-28). Nothing for an app.
   final List<String> lost;
 
+  /// For such a row: the franking tag (hex) each blob in [lost] carried in
+  /// the clear, by the blob's hash, for the blobs that carried one
+  /// (draft-ietf-mimi-protocol-05 section 5.4.1.1). A message read later
+  /// whose content gives that tag is the blob sent again, and the blob is
+  /// then taken out of the row. Nothing for an app.
+  final Map<String, String> franks;
+
+  /// True for a row whose every blob turned out to be a message read
+  /// since: it stands for nothing, is not shown ([Client.messages]), and
+  /// is told to [Client.unreadable] once, with [unreadable] zero, so the
+  /// app takes it down.
+  final bool emptied;
+
+  /// For a message received: its franking tag (hex), worked out from its
+  /// content when it was read. A blob met later that carries this tag and
+  /// cannot be read is an older copy of this message, and no row is kept
+  /// for it. Nothing for an app.
+  final String? frank;
+
   /// What is kept in history's record for it: everything not in the row
   /// itself (conversation, id, time and due are columns).
   Uint8List get record => Uint8List.fromList(
@@ -124,8 +153,10 @@ class ChatMessage {
         if (replaces != null) 'replaces': hexOf(replaces!),
         if (inReplyTo != null) 'inReplyTo': hexOf(inReplyTo!),
         if (ticks.isNotEmpty) 'ticks': ticks,
-        if (unreadable > 0) 'unreadable': unreadable,
+        if (unreadable > 0 || emptied) 'unreadable': unreadable,
         if (lost.isNotEmpty) 'lost': lost,
+        if (franks.isNotEmpty) 'franks': franks,
+        'frank': ?frank,
       }),
     ),
   );
