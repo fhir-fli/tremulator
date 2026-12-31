@@ -1639,14 +1639,9 @@ class Client {
       if (_unwelcomed.containsKey(k)) {
         throw MailboxError('the welcome for $k has not gone yet');
       }
-      // At each delivery, a retry too: sent to the Devices remembered from
-      // the first try, a message or a read tick went to one its member had
-      // left meanwhile, was filed as sent and reached nobody (C2, fortieth
-      // fresh review 2026-12-31, measured).
-      o._recipients = await _others(c, all: true);
       sealedIn = c;
     });
-    final sending = _sendToAll(o);
+    final sending = _sendToAll(o, sealedIn);
     final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
     try {
       await sending;
@@ -1714,7 +1709,16 @@ class Client {
 
   static const _rejoinTries = 5;
 
-  Future<void> _sendToAll(Outgoing o) async {
+  Future<void> _sendToAll(Outgoing o, Conversation c) async {
+    // At each delivery, a retry too: sent to the Devices remembered from
+    // the first try, a message or a read tick went to one its member had
+    // left meanwhile, was filed as sent and reached nobody (C2, fortieth
+    // fresh review 2026-12-31, measured). Here and not under the
+    // conversation's lock: a lookup the link held there held every collect
+    // with it (kept_test, "ticks being sealed stay in the kept state",
+    // 2026-12-31, measured). This phone's own key change waits for it, as
+    // for the sending ([_sendsTaken]).
+    o._recipients = await _others(c, all: true);
     for (final to in o.recipients) {
       final a = await mailbox.sendAnswer(
         to: to,

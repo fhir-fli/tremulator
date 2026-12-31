@@ -1492,6 +1492,10 @@ seconds).
   3. A message or read tick tried again went to the Device it was first
      prepared for (C2). The recipients are now asked for at each
      delivery.
+     First done under the conversation's lock, where a lookup the link
+     held also held every collect (kept_test, "ticks being sealed stay
+     in the kept state", in the whole suite the same day); now done
+     beside it, with the sending.
   4. One conversation stuck for good stopped every new chat whose
      invitation was lost (B1): the join from the snapshot waited for a
      collect with nothing left for the retry. It now asks that every
