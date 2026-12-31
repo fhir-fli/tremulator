@@ -1020,8 +1020,26 @@ seconds).
   lost or retry; its "duplicate" lines are about message ids ("which
   duplicate another message ID already encountered" is a reason to
   reject) and map keys. draft-mahy-mimi-message-status-02, full text, 0
-  lines for all ten words. Neither defines one. How Signal ties a
-  message sent again to its error row was not read: unknown here.
+  lines for all ten words. Neither defines one.
+  Signal, source read 2026-12-30 (Signal-Android main, MessageDecryptor.kt,
+  PendingRetryReceiptCache.kt, MessageContentProcessor.kt; libsignal
+  protocol.rs): the message that could not be read is named by the sent
+  timestamp on its envelope, which the receiver reads without opening the
+  message ("data class RemoteMessageId(val author: RecipientId, val
+  sentTimestamp: Long)"). The sender finds its copy by that timestamp and
+  sends it again with the first copy's sent time (ResendMessageJob is
+  given "messageLogEntry.dateSent"; the job itself was not read). The
+  receiver matches the new copy to what it was waiting for by author and
+  timestamp ("Incoming message matches a pending retry we were
+  expecting.") and deletes the pending entry. How long it waits before
+  showing an error was not read (PendingRetryReceiptManager.kt, 404).
+  So Signal ties the two copies by a name both carry outside the sealed
+  bytes. Here a blob carries no such name, and one added to the
+  Communication would show the server which blobs are the same message.
+  The note below ties them by the hash of the first blob, which the
+  receiver already holds, and the server learns nothing from it.
+  DECIDED 2026-12-30: build the note. Grey was asked and answered "I have
+  no idea"; the choice is Claude's, on the Signal reading above.
   The proposal: when a phone seals a message again, it also sends, in
   the same epoch and under the status label, a short encrypted note
   listing the SHA-256 of each earlier blob of that message. A phone
