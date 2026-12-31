@@ -1255,6 +1255,7 @@ class Client {
   ) async {
     final until = DateTime.now().add(inviteWait);
     var fromSnapshot = false;
+    final passesBefore = _passesStarted;
     while (true) {
       final held = _conversations[k];
       if (held != null) {
@@ -1269,19 +1270,35 @@ class Client {
         }
         continue;
       }
-      // One pass of a collect, to its end. Not the whole collect: it goes
-      // round again for each wake-up folded into it, and awaited to its
-      // end, an open with a 3 s wait ended after 16 s of wake-ups (L1,
-      // thirty-eighth fresh review 2026-12-30, measured). Not cut off at
-      // the wait either: cut off, an open threw while its own collect was
-      // fetching the invitation (L2, 2026-12-30, measured on a link of
-      // 1 s a request; in the whole suite at a 0.2 s and a 3 s wait).
-      await _collectOnePass();
+      // One pass of a collect, and no longer than the wait. Not the
+      // whole collect: it goes round again for each wake-up folded into
+      // it, and awaited to its end, an open with a 3 s wait ended after
+      // 16 s of wake-ups (L1, thirty-eighth fresh review 2026-12-30,
+      // measured). Not past the wait: a read the link held for 6 s held
+      // the open with it, where the plan says it throws and the next
+      // open looks again (L2 to L5, thirty-ninth fresh review, measured
+      // on 2026-12-31 with the pass awaited to its end: no answer in
+      // 30 s). The pass left behind goes on and its error is its own.
+      final left = until.difference(DateTime.now());
+      if (left > Duration.zero) {
+        await Future.any<void>([
+          _collectOnePass(),
+          Future<void>.delayed(left),
+        ]);
+      }
       if (_conversations[k] != null) {
         continue;
       }
-      if (!_closed && !DateTime.now().isBefore(until) && !fromSnapshot) {
-        // The invitation has not come in the wait: it may never come.
+      if (!_closed &&
+          !DateTime.now().isBefore(until) &&
+          !fromSnapshot &&
+          _lastPassDone > passesBefore) {
+        // The invitation has not come in the wait, and a collect begun
+        // since the open began has read all that waits for this phone
+        // and found none: it may never come. Only then: a phone that
+        // joins from the snapshot cannot read what the peer wrote before
+        // it joined, which an invitation still waiting on the server (a
+        // slow link) would have let it read.
         fromSnapshot = true;
         await _joinFromSnapshot(k, pair);
         if (_conversations[k] != null) {
@@ -2465,8 +2482,14 @@ class Client {
   /// Completes when the pass of [_collectNow] running now ends.
   late Completer<void> _pass;
 
+  /// Passes of a collect begun, and the number of the last one that read
+  /// and handled everything waiting without breaking off.
+  int _passesStarted = 0;
+  int _lastPassDone = 0;
+
   Future<int> _collectNow() async {
     _brokeOff = false;
+    final passNumber = ++_passesStarted;
     final pass = _pass = Completer<void>();
     // Mostly nobody listens.
     pass.future.ignore();
@@ -2557,6 +2580,9 @@ class Client {
       // them gone wait on [flushTicks].
       unawaited(flushTicks());
       _resendOnItsOwn();
+      if (!_brokeOff) {
+        _lastPassDone = passNumber;
+      }
       if (_again) {
         _again = false;
         pass.complete();

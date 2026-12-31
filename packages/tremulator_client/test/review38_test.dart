@@ -848,13 +848,18 @@ void main() {
   });
 
   group('Start chat on a link slower than the wait', () {
-    // Added with the fix of what the whole suite showed on 2026-12-30:
-    // an open that cut its own collect off at the wait threw while that
-    // collect was fetching the invitation.
-    test('L2 Bob made the chat and his invitation waits on the server. '
-        'Alice is on a slow link (1 s a request) and taps Start chat, her '
-        'wait for an invitation 3 s: the collect her open starts is '
-        'fetching that invitation, and her open gives the chat', () async {
+    // Written 2026-12-30 as "her open gives the chat", with the open made
+    // to wait for its collect past the wait. Review 39 (L2 to L5) showed
+    // that a read the link holds then holds the open, against the plan
+    // ("then throws, and the next open looks again"). Changed 2026-12-31
+    // to what the plan says: an open may give up at the wait, a later one
+    // gives the chat, and it is the chat joined by the invitation, so
+    // what Bob wrote before is read.
+    test('L2 Bob made the chat and his invitation and a message wait on '
+        'the server. Alice is on a slow link (1 s a request) and taps '
+        'Start chat, her wait for an invitation 3 s: within three taps '
+        'she has the chat, joined by the invitation and not from the '
+        "server's snapshot, and Bob's message is read", () async {
       final a = phone('alice-phone');
       final b = phone('bob-phone');
       final alice = await a.start();
@@ -863,17 +868,29 @@ void main() {
       await bob.send(cb, 'first');
       a.wire.gate = (what, code) =>
           Future<void>.delayed(const Duration(seconds: 1));
-      Object? res;
-      try {
-        res = await alice.open(b.name);
-      } on MailboxError catch (e) {
-        res = e;
+      final results = <Object>[];
+      for (var i = 0; i < 3 && results.whereType<Conversation>().isEmpty; i++) {
+        try {
+          results.add(await alice.open(b.name));
+        } on MailboxError catch (e) {
+          results.add(e);
+        }
       }
       a.wire.gate = null;
+      await finish(alice, times: 2);
+      final events = a.events;
       expect(
-        res,
-        isA<Conversation>(),
-        reason: 'open gave $res\nalice: ${a.events}',
+        [
+          results.last is Conversation,
+          events.contains('joined-from-snapshot'),
+          a.got,
+        ],
+        [
+          true,
+          false,
+          ['first'],
+        ],
+        reason: 'opens gave $results\nalice: ${a.events}',
       );
     });
   });

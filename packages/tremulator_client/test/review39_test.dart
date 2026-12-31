@@ -881,10 +881,16 @@ void main() {
       );
     });
 
+    // Changed 2026-12-31. It said "Her open throws". With review 39's
+    // own V2 to V4 fixed, an open whose wait has ended, and whose collect
+    // read all that waited and found no invitation, joins from the
+    // server's snapshot: her first open now gives the chat. The rest
+    // stands: one chat, and a message each way.
     test("L6 Bob's commit is kept and his invitation is still on its way "
         'when Alice taps Start chat; it reaches the server just after her '
-        '3 s wait has ended. Her open throws; her next Start chat gives '
-        'the chat, and a message goes each way', () async {
+        "3 s wait has ended. Her open joins from the server's snapshot; "
+        'her next Start chat gives the chat, and a message goes each '
+        'way', () async {
       final a = phone('alice-phone');
       final b = phone('bob-phone');
       final alice = await a.start();
@@ -918,7 +924,7 @@ void main() {
       }
       final problems = await oneChat(a, b);
       expect(
-        [first is MailboxError, second is Conversation, problems],
+        [first is Conversation, second is Conversation, problems],
         [true, true, isEmpty],
         reason:
             "the first open gave $first, the second $second, Bob's $resB\n"

@@ -1390,11 +1390,19 @@ seconds).
   Before it, the whole client suite on c852a1bc (stopped at 259 tests)
   showed that review 38's fix of L1 cut an open off at the wait while
   its own collect was fetching the invitation (review 37 W2 at step 64,
-  one_chat_test's lost-invitation test). Fixed: the open waits for one
-  pass of a collect, to its end, and not for the rounds wake-ups add
-  (`_collectOnePass`). New test L2 in review38_test.dart (a link of 1 s
-  a request, a 3 s wait), red before; L1 ends at 5.5, 5.5 and 7.0 s
-  against its 9 s.
+  one_chat_test's lost-invitation test). First fix, withdrawn the next
+  day: the open waited for one pass of a collect to its end. Review 39's
+  L2 to L5 showed a read the link holds then holds the open (no answer
+  in 30 s), against the plan ("then throws, and the next open looks
+  again"). As it stands (2026-12-31): the open waits for one pass of a
+  collect (`_collectOnePass`, so not for the rounds wake-ups add) and
+  no longer than the wait, and an open that gives up at the wait while
+  its collect is still reading throws, as the plan says. Under heavy
+  load a sweep with a 3 s wait can therefore show a step where the open
+  threw (W2 at step 64 was one, at load 20). L2 in review38_test.dart
+  was rewritten to the plan: within three taps on a link of 1 s a
+  request she has the chat, by the invitation, with Bob's earlier
+  message read. L1 ends at 4.1 s against its 9 s.
   1. A real invitation was deleted and the chat could never be opened
      (U1, U3, U5, U6, W12). Both tap Start chat, the loser's answer is
      lost, and she taps again while her phone collects the invitation.
@@ -1428,10 +1436,16 @@ seconds).
        review 36, 38, 39).
      - A member's Device id is asked for at each use, never remembered.
        One more request for each member at each send.
-     - An invitation that has not come when the wait ends is replaced by
-       a join from the snapshot beside the newest commit the server
-       holds (`_joinFromSnapshot`; RFC 9420 section 12.4.3.2, as a
-       rejoin is). The snapshot must be signed by one of the two, and
+     - An invitation that has not come when the wait ends, when a
+       collect begun since the open began has read all that waits for
+       the phone and found none, is replaced by a join from the snapshot
+       beside the newest commit the server holds (`_joinFromSnapshot`;
+       RFC 9420 section 12.4.3.2, as a rejoin is). Only after such a
+       collect: a phone that joins from the snapshot cannot read what
+       the peer wrote before it joined, which an invitation still
+       waiting on the server would let it read. Review 39's L6 expected
+       that open to throw; it now expects the chat (reason in the
+       file). The snapshot must be signed by one of the two, and
        the conversation joined must hold the two and nobody else, or it
        is dropped. Written down as a rejoin first, so a failure or a
        death part way is finished by the next catch-up. This closes the

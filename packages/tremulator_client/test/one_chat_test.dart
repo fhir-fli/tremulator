@@ -252,7 +252,9 @@ void main() {
       report: b.log.add,
       bootCount: () => b.boots,
       collectRetry: const Duration(milliseconds: 50),
-      inviteWait: const Duration(milliseconds: 200),
+      // Long enough for a collect to read all that waits, under load:
+      // the join from the snapshot follows one that found nothing.
+      inviteWait: const Duration(seconds: 2),
     );
     // Alice's commit is kept; her welcome fails on the link.
     a.wire.failOtherPosts = true;
@@ -297,7 +299,9 @@ void main() {
       report: b.log.add,
       bootCount: () => b.boots,
       collectRetry: const Duration(milliseconds: 50),
-      inviteWait: const Duration(milliseconds: 200),
+      // Long enough for a collect to read all that waits, under load:
+      // the join from the snapshot follows one that found nothing.
+      inviteWait: const Duration(seconds: 2),
     );
     a.wire.failOtherPosts = true;
     final hers = await alice.open('bob-phone');
