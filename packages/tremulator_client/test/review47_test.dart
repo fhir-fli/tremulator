@@ -9,7 +9,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, min;
 
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
@@ -41,25 +41,40 @@ class SlowLink extends http.BaseClient {
     if (wait != null) {
       await Future<void>.delayed(wait);
     }
+    final up = bytesPerSecond;
+    if (up != null) {
+      await Future<void>.delayed(
+        Duration(microseconds: (request.contentLength ?? 0) * 1000000 ~/ up),
+      );
+    }
     final r = await _inner.send(request);
     final body = await r.stream.toBytes();
     if (body.length > largest) {
       largest = body.length;
     }
     final rate = bytesPerSecond;
-    if (rate != null) {
-      await Future<void>.delayed(
-        Duration(microseconds: body.length * 1000000 ~/ rate),
-      );
-    }
     return http.StreamedResponse(
-      Stream.value(body),
+      // In pieces as they come, as a real link gives them: the whole at once
+      // after the wait looked like a link on which nothing comes (changed
+      // with the fix of S1 and S2, the plan, forty-seventh, 4).
+      rate == null ? Stream.value(body) : _pieces(body, rate),
       r.statusCode,
       contentLength: body.length,
       request: r.request,
       headers: r.headers,
       reasonPhrase: r.reasonPhrase,
     );
+  }
+
+  static Stream<List<int>> _pieces(List<int> body, int rate) async* {
+    const size = 1400;
+    for (var i = 0; i < body.length; i += size) {
+      final piece = body.sublist(i, min(i + size, body.length));
+      await Future<void>.delayed(
+        Duration(microseconds: piece.length * 1000000 ~/ rate),
+      );
+      yield piece;
+    }
   }
 
   @override
@@ -926,6 +941,43 @@ void main() {
       },
       timeout: long,
     );
+
+    test('S3 she sends one of 200,000 letters over that link: it takes longer '
+        'than a request may be silent, and goes. Added with the fix', () async {
+      final (d, b, c) = await pair(
+        retry: quick,
+        setUp: (d, b) => d
+          ..requestTimeout = const Duration(seconds: 3)
+          ..retry = quick,
+      );
+      d.link.bytesPerSecond = 62500;
+      final w = Stopwatch()..start();
+      await outcome(() => d.client!.send(c, 'x' * 200000));
+      expect(w.elapsed, greaterThan(const Duration(seconds: 3)));
+      expect(d.client!.unsent(c.id), isEmpty, reason: told(d));
+      await finish(b.client!);
+      expect(b.got.last, hasLength(200000));
+    }, timeout: long);
+
+    test('S4 a link that goes silent half way through an answer: the request '
+        'is given up after the limit, and he has the message when it is '
+        'back. Added with the fix', () async {
+      final (d, b, c) = await pair(
+        retry: quick,
+        setUp: (d, b) => b
+          ..requestTimeout = const Duration(seconds: 1)
+          ..retry = quick,
+      );
+      await d.client!.send(c, 'two');
+      // 1,400 B every 7 s.
+      b.link.bytesPerSecond = 200;
+      final w = Stopwatch()..start();
+      expect(await outcome(b.client!.collect), isA<MailboxError>());
+      expect(w.elapsed, lessThan(const Duration(seconds: 6)));
+      b.link.bytesPerSecond = null;
+      await b.client!.collect();
+      expect(b.got, ['one', 'two']);
+    });
   });
 
   group('a clock that was wrong', () {

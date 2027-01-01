@@ -1757,8 +1757,8 @@ void main() {
     }
 
     test("N3 the peer's key change lands while a message is on its way "
-        '(D9, open): the receiver keeps a row for it, the sender shows it '
-        'sent', () async {
+        '(D9, open until 2027-01-01: the row stayed, the message was lost): '
+        'it is sent again, and no row is left', () async {
       final (d, dana, b, bob, c) = await pair();
       final release = b.wire.holdNextOtherPost();
       final sending = bob.send(bob.keys.conversations().single, 'on-its-way');
@@ -1770,12 +1770,11 @@ void main() {
       await sending;
       await dana.collect();
       await dana.collect();
-      expect(d.got, ['zero']);
-      final r = rows(dana, c);
-      expect(r, hasLength(1), reason: '${d.events}');
-      expect(r.single.unreadable, 1);
+      // The plan, forty-sixth, 8.
+      expect(d.got, ['zero', 'on-its-way']);
+      expect(rows(dana, c), isEmpty, reason: '${d.events}');
       expect(bob.unsent(c.id), isEmpty);
-      await flows(d, dana, b, bob, c, why: 'after the lost message');
+      await flows(d, dana, b, bob, c, why: 'after the message sent again');
     });
 
     test('N4 the purge on a phone with a row, a read message and a sent '

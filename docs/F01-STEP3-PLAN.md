@@ -1754,6 +1754,44 @@ seconds).
   review7_order_test.dart, whose 3 tests pass when run alone. The parts
   now run in copies of their own (tool/client_suite.sh).
 
+- **Forty-seventh fresh review (2027-01-01)**, on 96c784e0: 38 new tests
+  (review47_test.dart), 12 failing, each 3 of 3; nine faults, all closed
+  the same day on branch r47-fixes. 1 to 3 came with the forty-sixth's
+  fix 8; the rest fail on 7bf40d4e too.
+  1. A call's offer sent again after a key change could come after its own
+     hang-up (X2). Call setup is not sent again once something later has
+     been.
+  2. A message given up on that had arrived came back at the time it was
+     written, not stored (X8). The stored time is kept with it.
+  3. Ruled (X3, X4): both phones show one order. A copy a key change got in
+     front of is one nobody can read, so its stored time is forgotten and
+     the next copy's is used. The epoch of the first copy is kept beside
+     its time, so that this holds after a failed link or a restart.
+  4. On a slow link a backlog, or one long message, never arrived (S1, S2):
+     a request had 30 s in all. It now has 30 s in which nothing comes, and
+     a large body longer to go. S3 (sending) and S4 (a link that goes
+     silent) added.
+  5. A second `listen()` that failed ended wake-ups for good (L1). It is
+     tried again.
+  6. `resume()` did nothing after `listen()` was refused for sign-in (L2).
+  7. A key made while the phone's clock was ahead was not changed at seven
+     days (K1). One made more than a day later than now is changed.
+  8. A message refused for its size was still kept when given up on before
+     its second try or after a restart (D1).
+  9. Ticks to a phone the server no longer knows were tried for ever at one
+     pace (U2). Each wait is twice the last, up to 32 times the first.
+
+  The whole suite on 96c784e0's code (2027-01-01) showed what fix 8 of the forty-sixth had broken: after a junk commit, which
+  anyone can post and nobody can follow, every send found a change in front
+  of it, sent five times and failed (review23 W5, review24 R1 and R2,
+  review25 W2 and K1). A change the phone looked at before it encrypted,
+  and did not follow, no longer counts.
+
+  Tests changed: client_test's count of requests (15 to 20 for five sends:
+  the second check); review34's N3, which held the loss fix 8 closed, now
+  expects the message; review47's slow link gives an answer in pieces, as a
+  real one does, not the whole after a wait.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

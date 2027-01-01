@@ -71,7 +71,7 @@ class Mailbox {
   }) : assert(token == null || tokens == null, 'give token or tokens'),
        _fixed = token,
        _tokens = tokens,
-       _client = client ?? http.Client(),
+       _client = _Patient(client ?? http.Client(), requestTimeout),
        _uptime = uptime ?? _stopwatchSince(),
        _phoneClock = phoneClock ?? (() => DateTime.now().toUtc());
 
@@ -749,7 +749,8 @@ class Mailbox {
   /// passing the answer's clock reading to [onReading].
   Future<http.Response> _timed(Future<http.Response> Function() send) async {
     final start = _uptime();
-    final r = await send().timeout(requestTimeout);
+    // Its time limit is the client's ([_Patient]).
+    final r = await send();
     final end = _uptime();
     // Only a FHIR server's answer is read: a hotel or airport sign-in page
     // answers 200 with HTML, and its Date moved the clock the purge runs
@@ -958,4 +959,52 @@ class Mailbox {
       );
     }
   }
+}
+
+/// Gives a request up once nothing has come for [limit], not once it has
+/// taken that long in all. On a slow link (docs/NETWORK-CONDITIONS.md, P1:
+/// 50 kbit/s) an answer of 200 kB takes longer than 30 s, and was asked for
+/// again from its start each time: a backlog never arrived (S1, S2,
+/// forty-seventh fresh review 2027-01-01, measured).
+class _Patient extends http.BaseClient {
+  _Patient(this._inner, this.limit);
+
+  final http.Client _inner;
+  final Duration limit;
+
+  /// How slow a link a large body is still sent over, in bytes a second. How
+  /// much of a body has gone is not known, so the wait for the answer is
+  /// longer by what the body takes at this rate. Ours: about two thirds of
+  /// P1's.
+  static const _slowest = 4096;
+
+  /// The longest wait a body adds, for a link that hangs.
+  static const _most = Duration(minutes: 10);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = Duration(seconds: (request.contentLength ?? 0) ~/ _slowest);
+    final r = await _inner
+        .send(request)
+        .timeout(limit + (body > _most ? _most : body));
+    return http.StreamedResponse(
+      // The time between two pieces of it, not for the whole.
+      r.stream.timeout(
+        limit,
+        onTimeout: (sink) => sink
+          ..addError(TimeoutException('nothing more came', limit))
+          ..close(),
+      ),
+      r.statusCode,
+      contentLength: r.contentLength,
+      request: r.request,
+      headers: r.headers,
+      isRedirect: r.isRedirect,
+      persistentConnection: r.persistentConnection,
+      reasonPhrase: r.reasonPhrase,
+    );
+  }
+
+  @override
+  void close() => _inner.close();
 }

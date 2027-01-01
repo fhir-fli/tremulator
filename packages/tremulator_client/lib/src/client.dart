@@ -355,6 +355,9 @@ class Client {
   _readyReports = {};
   final Map<String, int> _tickKeyFailures = {};
   Timer? _tickRetry;
+
+  /// Retries of ticks in a row in which none went.
+  int _tickRounds = 0;
   Future<bool>? _flushing;
 
   Wakeup? _wakeup;
@@ -1939,6 +1942,10 @@ class Client {
     _delivering[id] = done.future;
     try {
       await _deliverNow(o);
+    } on TooLarge {
+      _wasRefused.add(id);
+      _saveState();
+      rethrow;
     } finally {
       // Its own future, completed just below: removed, not awaited.
       _delivering.remove(id)?.ignore();
@@ -2067,7 +2074,7 @@ class Client {
         _rejoining.containsKey(k) ||
         _unoffered.containsKey(k) ||
         _refusedRejoin.contains(k) ||
-        await mailbox.commitAfter(c.id, await c.epoch()) != null) {
+        await _changeAfter(c, k)) {
       await _catchUpNow(c);
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
         await _catchUpNow(_conversations[k] ?? c);
@@ -2087,6 +2094,24 @@ class Client {
     return c;
   }
 
+  /// Whether the server has a change beyond [c]'s epoch, noted for
+  /// [_crossed].
+  Future<bool> _changeAfter(Conversation c, String k) async {
+    final change = await mailbox.commitAfter(c.id, await c.epoch());
+    if (change == null) {
+      _lookedAt.remove(k);
+      return false;
+    }
+    _lookedAt[k] = change.id;
+    return true;
+  }
+
+  /// The change beyond this phone's epoch it last looked at before it
+  /// encrypted something, by conversation (hex). Still beyond its epoch
+  /// after, it is one nobody can follow (a junk commit anyone can post), and
+  /// gets in front of nothing.
+  final Map<String, String> _lookedAt = {};
+
   static const _rejoinTries = 5;
 
   /// Whether another member's key change that leaves epoch [epoch] of [c]
@@ -2103,7 +2128,7 @@ class Client {
     DateTime? stored,
   ) async {
     final change = await mailbox.commitAfter(c.id, epoch);
-    if (change == null) {
+    if (change == null || change.id == _lookedAt[conversationKey(c.id)]) {
       return false;
     }
     final at = DateTime.tryParse(change.stored ?? '');
@@ -2123,6 +2148,7 @@ class Client {
     // for the sending ([_sendsTaken]).
     o._recipients = await _others(c, all: true);
     _begun.add(hexOf(o.messageId));
+    _wasRefused.remove(hexOf(o.messageId));
     DateTime? last;
     var dated = true;
     for (final to in o.recipients) {
@@ -2155,6 +2181,7 @@ class Client {
     }
     if (o.recipients.isNotEmpty &&
         await _crossed(c, o.epoch, dated ? last : null)) {
+      _forgetFirst(o);
       return false;
     }
     final row = o._row;
@@ -2225,7 +2252,7 @@ class Client {
       return;
     }
     o._sentAt = stored.toUtc();
-    _firstTimes[hexOf(o.messageId)] = o._sentAt!;
+    _firstTimes[hexOf(o.messageId)] = (time: o._sentAt!, epoch: o.epoch);
     try {
       _saveState();
     } on MailboxError catch (e) {
@@ -2235,9 +2262,18 @@ class Client {
     }
   }
 
-  /// The first copy's stored time of outbox messages some recipients have,
-  /// by message id ([_tookFirst]).
-  final Map<String, DateTime> _firstTimes = {};
+  /// Forgets the stored time of [o]'s first copy: nobody can read that one,
+  /// so the time both phones show is the next one's (X3, X4, forty-seventh
+  /// fresh review 2027-01-01, measured: a question stood before the other's
+  /// message on one phone and after it on the other).
+  void _forgetFirst(Outgoing o) {
+    o._sentAt = null;
+    _firstTimes.remove(hexOf(o.messageId));
+  }
+
+  /// The first copy's stored time, and the epoch it was encrypted in, of
+  /// outbox messages some recipients have, by message id ([_tookFirst]).
+  final Map<String, ({DateTime time, BigInt epoch})> _firstTimes = {};
 
   /// Sends again, on their own, outbox messages a failure or a restart
   /// left, on confirmed time and while younger than [limit]
@@ -2349,6 +2385,10 @@ class Client {
   /// Outbox messages the server will not take for their size, by id (hex).
   final Set<String> _refusedSize = {};
 
+  /// Outbox messages whose last send the server refused for their size, by
+  /// id (hex), kept over a restart: none of them arrived ([discard]).
+  final Set<String> _wasRefused = {};
+
   /// Messages a send of which began in this run, by id (hex).
   final Set<String> _begun = {};
 
@@ -2430,9 +2470,19 @@ class Client {
             )
             .._chat = true
             .._row = q.row
-            .._sentAt = _firstTimes[hexOf(q.id)]
+            .._sentAt = _firstTimes[hexOf(q.id)]?.time
             .._needsSeal = true;
       try {
+        // The link failed before the first copy could be asked about.
+        final first = _firstTimes[id];
+        if (first != null &&
+            await _crossed(
+              keys.conversation(q.conversation),
+              first.epoch,
+              first.time,
+            )) {
+          _forgetFirst(o);
+        }
         await _deliverRow(q.row, o);
         report({'event': 'resent', 'message-id': hexOf(q.id)});
       } on TooLarge catch (e) {
@@ -2512,7 +2562,7 @@ class Client {
       // Not one the server refused for its size: that never arrived, and
       // 17 MB kept here was written again at every save (G7, forty-sixth
       // fresh review 2027-01-01, measured).
-      if (!_refusedSize.contains(id) &&
+      if (!_wasRefused.contains(id) &&
           (_begun.contains(id) || !_queuedAt.containsKey(id))) {
         final q = _queuedAs(m);
         if (q != null) {
@@ -2520,6 +2570,7 @@ class Client {
             conversation: q.conversation,
             record: q.record,
             written: clock.writtenOf(q) ?? clock.hiding,
+            shown: _shownOf(q),
           );
           _saveState();
         }
@@ -2535,6 +2586,7 @@ class Client {
       _queuedAt.remove(id);
       _begun.remove(id);
       _refusedSize.remove(id);
+      _wasRefused.remove(id);
       final hadFirst = _firstTimes.remove(id) != null;
       final hadEarly = _earlyTicks.remove(id) != null;
       if (hadFirst || hadEarly) {
@@ -2578,7 +2630,12 @@ class Client {
   /// are older than the limit ([discard]).
   final Map<
     String,
-    ({Uint8List conversation, Uint8List record, DateTime written})
+    ({
+      Uint8List conversation,
+      Uint8List record,
+      DateTime written,
+      DateTime shown,
+    })
   >
   _givenUp = {};
 
@@ -2589,6 +2646,14 @@ class Client {
   /// 2027-01-01, measured).
   static DateTime _shownAt(DateTime written) =>
       written.add(const Duration(seconds: 1));
+
+  /// When outbox message [q], which turns out to have arrived, is shown: the
+  /// time the server stored it if it said, else [_shownAt]. By the writing
+  /// alone, one written with no link stood hours too early (X8,
+  /// forty-seventh fresh review 2027-01-01, measured).
+  DateTime _shownOf(Queued q) =>
+      _firstTimes[hexOf(q.id)]?.time ??
+      _shownAt(clock.writtenOf(q) ?? clock.hiding);
 
   /// Files given-up message [hex] as sent: a tick for it has come, so it
   /// was. Ruled 2026-12-31 (G8, forty-fifth fresh review): until the tick
@@ -2605,7 +2670,7 @@ class Client {
     }
     final id = bytesOfHex(hex);
     // Noted first: taken by everyone, so that no resend takes it up.
-    _unfiled[hex] = _shownAt(g.written);
+    _unfiled[hex] = g.shown;
     Queued? row() =>
         history.outbox().where((q) => _sameBytes(q.id, id)).firstOrNull;
     if (row() == null && history.findId(id) == null) {
@@ -2620,7 +2685,7 @@ class Client {
     }
     final q = row();
     if (q != null) {
-      await _fileSent(q.row, q.id, _shownAt(g.written));
+      await _fileSent(q.row, q.id, g.shown);
     } else {
       _unfiled.remove(hex);
     }
@@ -2648,7 +2713,7 @@ class Client {
         await _fileSent(
           q.row,
           q.id,
-          _firstTimes[hex] ?? _shownAt(clock.writtenOf(q) ?? clock.hiding),
+          _shownOf(q),
         );
       }
       return true;
@@ -3049,7 +3114,10 @@ class Client {
               .firstOrNull;
       if (k == null) {
         if (failed.isNotEmpty && !_closed && !_refused) {
-          _tickRetry ??= Timer(collectRetry, () {
+          // Each wait twice the last while nothing goes: to a phone the
+          // server no longer knows a tick never will (U2, forty-seventh
+          // fresh review 2027-01-01, measured: 95 requests in 10 s).
+          _tickRetry ??= Timer(_backOff(_tickRounds++), () {
             _tickRetry = null;
             unawaited(flushTicks());
           });
@@ -3083,6 +3151,7 @@ class Client {
           _saveState();
         }
         await deliver(ready.outgoing);
+        _tickRounds = 0;
         _readyReports.remove(k);
         _saveState();
         _tickKeyFailures.remove(k);
@@ -3160,6 +3229,9 @@ class Client {
   Future<void> sendCall(Conversation conversation, String text) =>
       _sendAs(Label.call, conversation, text);
 
+  /// How many call setups this run has begun to send, by conversation (hex).
+  final Map<String, int> _callsSent = {};
+
   Future<void> _sendAs(
     Label label,
     Conversation conversation,
@@ -3170,6 +3242,7 @@ class Client {
     late Conversation c;
     late Uint8List blob;
     late BigInt epoch;
+    final mine = _callsSent[k] = (_callsSent[k] ?? 0) + 1;
     // As a chat message is ([_deliverNow]): under the conversation's lock,
     // caught up first, so it is written in the epoch the others are in,
     // and after the welcome, which goes first or the setup waits. Sent
@@ -3207,6 +3280,13 @@ class Client {
         return;
       }
       report({'event': 'crossed-key-change', 'conversation': k});
+      if (_callsSent[k] != mine) {
+        // Something later has been sent: an offer that came after its own
+        // hang-up would ring for a call that is over (X2, forty-seventh
+        // fresh review 2027-01-01, measured).
+        report({'event': 'call-setup-overtaken', 'conversation': k});
+        return;
+      }
       if (tries == _rejoinTries) {
         throw MailboxError('key changes in $k kept getting in first');
       }
@@ -3277,7 +3357,12 @@ class Client {
     if (age.sent >= keyChangeAfterMessages) {
       return 'messages';
     }
-    if (!keys.now().isBefore(age.since.add(keyChangeAfter))) {
+    // Made later than now, by a phone clock since put back: its age is not
+    // known, so it is changed (K1, forty-seventh fresh review 2027-01-01,
+    // measured). A day's grace: a clock set right by a little is no reason.
+    final now = keys.now();
+    if (!now.isBefore(age.since.add(keyChangeAfter)) ||
+        age.since.isAfter(now.add(const Duration(days: 1)))) {
       return 'age';
     }
     return null;
@@ -3572,7 +3657,18 @@ class Client {
     // 2026-12-28, measured).
     _wantWakeups = true;
     final next = _listening.then((_) => _listenNow());
-    _listening = next.then((_) {}, onError: (_) {});
+    _listening = next.then(
+      (_) {},
+      onError: (Object e) {
+        // The caller is told, and it is tried again all the same: the
+        // connection there was is gone by now (L1, forty-seventh fresh
+        // review 2027-01-01, measured: no wake-up after). Refused for the
+        // sign-in, [resume] does it (L2, measured).
+        if (!_stopIfRefused(e)) {
+          _relisten();
+        }
+      },
+    );
     return next;
   }
 
@@ -3600,6 +3696,8 @@ class Client {
       return;
     }
     _wakeup = w;
+    _relistenTimer?.cancel();
+    _relistenTimer = null;
     report({'event': 'listening', 'subscription': w.subscriptionId});
     _lookTimer ??= Timer.periodic(deviceCheck, (_) => _look());
     w.pings.listen(
@@ -6036,17 +6134,22 @@ class Client {
     final outboxState = {
       'early': _earlyTicks,
       'read': _readUnnoted,
+      'refused': {for (final id in _wasRefused) id: true},
       'givenUp': {
         for (final MapEntry(:key, :value) in _givenUp.entries)
           key: {
             'conversation': hexOf(value.conversation),
             'record': hexOf(value.record),
             'written': value.written.toIso8601String(),
+            'shown': value.shown.toIso8601String(),
           },
       },
       'first': {
         for (final MapEntry(:key, :value) in _firstTimes.entries)
-          key: value.toIso8601String(),
+          key: {
+            'time': value.time.toIso8601String(),
+            'epoch': '${value.epoch}',
+          },
       },
       'unfiled': {
         for (final MapEntry(:key, :value) in _unfiled.entries)
@@ -6110,12 +6213,14 @@ class Client {
       _readyReports[key] = (entries: entries(r['entries']), outgoing: o);
       _tickConversations[key] = conversationOf(key);
     }
+    _wasRefused.addAll(part('refused').keys);
     for (final MapEntry(:key, :value) in part('givenUp').entries) {
       final g = value! as Map<String, Object?>;
       _givenUp[key] = (
         conversation: bytesOfHex(g['conversation']! as String),
         record: bytesOfHex(g['record']! as String),
         written: DateTime.parse(g['written']! as String),
+        shown: DateTime.parse(g['shown']! as String),
       );
     }
     for (final MapEntry(:key, :value) in part('offered').entries) {
@@ -6180,7 +6285,11 @@ class Client {
     final unsent = {for (final q in history.outbox()) hexOf(q.id)};
     for (final MapEntry(:key, :value) in part('first').entries) {
       if (unsent.contains(key)) {
-        _firstTimes[key] = DateTime.parse(value! as String);
+        final first = value! as Map<String, Object?>;
+        _firstTimes[key] = (
+          time: DateTime.parse(first['time']! as String),
+          epoch: BigInt.parse(first['epoch']! as String),
+        );
       }
     }
     for (final MapEntry(:key, :value) in part('unfiled').entries) {
