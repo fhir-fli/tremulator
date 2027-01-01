@@ -128,7 +128,8 @@ Exit, from SUCCESS.md: the numbers above beside the WhatsApp table, and either
 ## Unknown until tried
 
 - whether fhirant lets a phone signed in as a clinician create a Subscription
-  and bind its websocket, or needs a scope change (a work item, not a blocker);
+  and bind its websocket, or needs a scope change (a work item, not a blocker). *(Answered 2027-01-01:
+  refused, and its Device too. REQUEST-FHIRANT-CLINICIAN-PHONES.md)*;
 - whether Grey's partner's phone is Android;
 - how a Device carries the public key: an identifier or an extension; decided
   at step 2 from the R4B Device definition.

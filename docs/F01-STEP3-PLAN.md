@@ -2145,6 +2145,23 @@ seconds).
   have no chat started with it until it next counts its key packages, up to
   an hour. The one who tries is told that a clock may be wrong.
 
+- **Fifty-eighth fresh review (2027-01-01)**, on 16948521: 45 new tests
+  (review58_test.dart), 5 failing each time: three faults.
+  1. OPEN, and fhirant's to change: a person whose role is clinician cannot
+     use Tremulator (A1, both cases). fhirant's `clinicianScopes`
+     (role_scopes.dart, #214, in the pinned db333da and in main 0320ebe)
+     give no write on Device, so the phone is refused at registration (403);
+     and with that allowed, no Subscription but the person's own live-update
+     one, so nothing wakes the phone. Every other test signs in as an
+     administrator or with sign-in off. What is needed:
+     docs/REQUEST-FHIRANT-CLINICIAN-PHONES.md. Both tests fail until then.
+  2. A server that refused the read of the Subscription, new in the
+     fifty-seventh's fixes, stopped the key package count after it, and in
+     time nobody new could start a chat with this phone (S1). The count goes
+     on, and the refusal is reported and tried again. Closed on r58-fixes.
+  3. A Subscription turned `off` with the socket open woke nobody and was
+     taken as good (S2). The phone listens again. Closed on r58-fixes.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

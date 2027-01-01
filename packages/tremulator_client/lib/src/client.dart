@@ -733,17 +733,14 @@ class Client {
       return;
     }
     _goneRounds = 0;
-    final w = _wakeup;
-    if (_wakeupDue && w != null) {
-      // Taken off the server with the socket left open, it wakes nobody,
-      // and nothing says so (R3, fifty-seventh fresh review 2027-01-01,
-      // measured).
-      final held = await mailbox.subscriptionHeld(w.subscriptionId);
-      _wakeupDue = false;
-      if (!held && !_closed && identical(_wakeup, w)) {
-        report({'event': 'wake-up-gone', 'subscription': w.subscriptionId});
-        _relisten();
-      }
+    // A refusal of this read stops nothing else: awaited before the count
+    // below, it left nobody new able to start a chat with this phone (S1,
+    // fifty-eighth fresh review 2027-01-01, measured). Thrown at the end.
+    MailboxError? unread;
+    try {
+      await _lookAtWakeup();
+    } on MailboxError catch (e) {
+      unread = e;
     }
     // Each chat somebody opens takes one (rfc9420.txt section 16.8, read:
     // once used, a key package is to be deleted from the server). Made at
@@ -753,6 +750,26 @@ class Client {
     if (!_closed &&
         (_stockTaken || _since.elapsed - _stockLooked >= deviceCheck)) {
       await (_publishing = _topUp());
+    }
+    if (unread != null) {
+      throw unread;
+    }
+  }
+
+  /// Listens again if the Subscription this phone listens by wakes nobody:
+  /// taken off the server, or turned off there, with the socket left open,
+  /// and nothing says so (R3, fifty-seventh fresh review, and S2,
+  /// fifty-eighth, 2027-01-01, measured).
+  Future<void> _lookAtWakeup() async {
+    final w = _wakeup;
+    if (!_wakeupDue || w == null) {
+      return;
+    }
+    final works = await mailbox.subscriptionWorks(w.subscriptionId);
+    _wakeupDue = false;
+    if (!works && !_closed && identical(_wakeup, w)) {
+      report({'event': 'wake-up-gone', 'subscription': w.subscriptionId});
+      _relisten();
     }
   }
 

@@ -278,18 +278,25 @@ class Mailbox {
 
   /// Whether the server still holds this phone's Device: false only on its
   /// own word that it does not.
-  Future<bool> deviceHeld() => _held('Device/$device');
+  Future<bool> deviceHeld() async => await _held('Device/$device') != null;
 
-  /// Whether the server still holds Subscription [id], as [deviceHeld].
-  Future<bool> subscriptionHeld(String id) => _held('Subscription/$id');
+  /// Whether the server still holds Subscription [id] and sends by it: false
+  /// only on its own word, and for one it has turned `off` (FHIR R4B
+  /// subscription-status: after too many errors, or once expired).
+  Future<bool> subscriptionWorks(String id) async {
+    final r = await _held('Subscription/$id');
+    return r != null &&
+        _read(r, Subscription.fromJsonString).status.valueString != 'off';
+  }
 
-  Future<bool> _held(String what) async {
+  /// The server's answer for [what]; null if it says it holds none.
+  Future<http.Response?> _held(String what) async {
     final r = await _send((h) => _client.get(_uri(what), headers: h));
     if ((r.statusCode == 404 || r.statusCode == 410) && _fromServer(r)) {
-      return false;
+      return null;
     }
     _check(r, [200]);
-    return true;
+    return r;
   }
 
   /// The public signing key Device [deviceId] listed before it was removed

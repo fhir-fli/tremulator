@@ -9,7 +9,8 @@ compromised server cannot invent a consultant" (DECISIONS.md; DESIGN.md
 section 3, "A roster binding each clinician to their signing key, kept by
 fhirant and signed by enrollers"). The review also found, in today's code:
 
-1. Any clinician token is `user/*.*` on fhirant (smart_scopes.dart), and
+1. Any clinician token was `user/*.*` on fhirant (smart_scopes.dart; narrowed
+   since by fhirant #214, see REQUEST-FHIRANT-CLINICIAN-PHONES.md), and
    fhirant checks no Tremulator record, so a clinician can post a key package
    under another person's Device, change another Device's signing key, or
    register another person's device name first; the client adds whatever key
