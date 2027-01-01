@@ -11,7 +11,10 @@
 # naming its own temporary folder, so parts sharing one wrote over each
 # other's. (In one whole run two parts could not load a file, "not formatted
 # as yaml"; 48 starts at once did not repeat it, so that this was the cause
-# is unproven.) The checkout can also be edited while the suite runs. LOGDIR
+# is unproven.) tremulator_calls is left out: the client does not use it, and
+# its builds are 0.9 GB a copy; on 2027-01-01 the twelve parts beside another
+# test run went over this user's quota there (errno 122), and 50 tests failed
+# for it. The checkout can also be edited while the suite runs. LOGDIR
 # gets part-N.out, each ending "exit CODE".
 # Exits 0 only if every part did.
 set -u
@@ -26,7 +29,8 @@ trap 'rm -rf "$mem"' EXIT
 pids=()
 for ((i = 0; i < parts; i++)); do
   mkdir -p "$mem/$i/tmp"
-  rsync -a --exclude='/packages/*/build' \
+  rsync -a --exclude='/packages/tremulator_calls' \
+    --exclude='/packages/*/build' \
     --exclude='/packages/*/.dart_tool/test' packages "$mem/$i/"
   # 24: a file went while it was copied, as another test run's do.
   code=$?
