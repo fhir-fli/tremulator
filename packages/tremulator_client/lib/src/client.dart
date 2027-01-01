@@ -1050,7 +1050,21 @@ class Client {
         final Change change;
         final BigInt epoch;
         try {
-          final kp = await mailbox.takeKeyPackage(peer);
+          // Signed with the key the peer's Device lists. Added unchecked,
+          // one another phone had posted as the peer's let it read what was
+          // written to the peer (K1, fifty-third fresh review 2027-01-01,
+          // measured). RFC 9420 section 5.3.1 has the application check a
+          // credential when a member is added.
+          final kp = await mailbox.takeKeyPackage(
+            peer,
+            isTheirs: (bytes) {
+              try {
+                return _sameBytes(signerKeyOfPackage(bytes), peerKey);
+              } on KeysError {
+                return false;
+              }
+            },
+          );
           if (kp == null) {
             throw MailboxError('$peerName has no key packages left');
           }
@@ -2139,13 +2153,13 @@ class Client {
       try {
         await _catchUpNow(c);
       } on _Unanswered {
-        if (must) {
+        final epoch = await c.epoch();
+        if (must || _peerIn[k] != epoch) {
           rethrow;
         }
-        // Found in step before, in this run, and nothing says otherwise but
-        // a change the server no longer has and this phone cannot give it:
-        // the others may well be in this epoch too. Not asked again in it.
-        _cameBy[k] = (epoch: await c.epoch(), id: null);
+        // The server no longer has the change and this phone cannot give it
+        // back, but the other is in this epoch too. Not asked again in it.
+        _cameBy[k] = (epoch: epoch, id: null);
       }
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
         await _catchUpNow(_conversations[k] ?? c);
@@ -2187,6 +2201,11 @@ class Client {
       lost: epoch > BigInt.zero && _cameBy[k] != (epoch: epoch, id: ids.into),
     );
   }
+
+  /// The last epoch another member was heard from in, by conversation (hex):
+  /// it made the change into it, or wrote something in it this phone could
+  /// decrypt.
+  final Map<String, BigInt> _peerIn = {};
 
   /// The commit each conversation (hex) came to its epoch by, by the
   /// server's id; a null id for an epoch the server holds none for and this
@@ -3431,8 +3450,14 @@ class Client {
         }
         _tickAgain.remove(k);
         _readyReports.remove(k);
+        final joined = _joined[k];
+        final lost = joined != null && ready.outgoing.epoch < joined;
+        if (lost) {
+          // Encrypted before the other joined again.
+          _queueAgain(c, k, ready.entries);
+        }
         final told = _told[k] ??= {};
-        for (final e in ready.entries) {
+        for (final e in lost ? const <PerMessageStatus>[] : ready.entries) {
           final id = hexOf(e.messageId);
           told
             ..remove(id)
@@ -3518,21 +3543,62 @@ class Client {
   /// Ours: far more than are sent between two key changes of one person.
   static const _toldMost = 500;
 
-  /// Queues again what [_told] holds for [c], a member having joined again.
-  /// A status the other holds already changes nothing there.
-  void _tellAgain(Conversation c, String k) {
-    final told = _told.remove(k);
-    if (told == null || told.isEmpty) {
-      return;
-    }
-    _tickConversations[k] = c;
-    (_pendingTicks[k] ??= []).insertAll(0, [
-      for (final MapEntry(:key, :value) in told.entries)
+  /// The epoch a member joining again leads conversation (hex) to, kept
+  /// before it is applied or offered: an app that died just after was in
+  /// that epoch and did not know it had ticks to send again (T2, T3,
+  /// fifty-third fresh review 2027-01-01, measured). Looked at once the
+  /// phone is known to be in step ([_catchUpWalk]).
+  final Map<String, BigInt> _joining = {};
+
+  /// The epoch a member last joined again into, by conversation (hex): a
+  /// report on its way then, encrypted before it, is lost too.
+  final Map<String, BigInt> _joined = {};
+
+  /// Queues again what [_told] holds for [c], a member having joined again
+  /// into [epoch].
+  void _tellAgain(Conversation c, String k, BigInt epoch) {
+    _joining.remove(k);
+    _joined[k] = epoch;
+    _queueAgain(c, k, [
+      for (final MapEntry(:key, :value) in (_told.remove(k) ?? {}).entries)
         (messageId: bytesOfHex(key), status: value),
     ]);
     _trySave();
     // Once the step that holds the lock is done.
     unawaited(_locked(k, () async {}).then((_) => flushTicks()));
+  }
+
+  /// Queues [entries] of [c] in front of what waits. Not one with a later
+  /// status waiting: sent after it, a read message went back to delivered
+  /// (T1, T5, fifty-third fresh review 2027-01-01, measured). Nor one for a
+  /// message this phone no longer keeps: the other was told again of one
+  /// deleted on both (T4, measured).
+  void _queueAgain(Conversation c, String k, List<PerMessageStatus> entries) {
+    final later = {
+      for (final e in [
+        ...?_readyReports[k]?.entries,
+        ...?_pendingTicks[k],
+      ])
+        hexOf(e.messageId),
+    };
+    final again = [
+      for (final e in entries)
+        if (!later.contains(hexOf(e.messageId)) && _stillKept(e.messageId)) e,
+    ];
+    if (again.isEmpty) {
+      return;
+    }
+    _tickConversations[k] = c;
+    (_pendingTicks[k] ??= []).insertAll(0, again);
+  }
+
+  /// Whether message [id] is in the history, or the store cannot say.
+  bool _stillKept(Uint8List id) {
+    try {
+      return history.findId(id) != null;
+    } on KeysError {
+      return true;
+    }
   }
 
   /// The most ticks in one report, by conversation (hex), once the server
@@ -3819,6 +3885,7 @@ class Client {
       // for good (thirty-fifth fresh review 2026-12-29, measured). A link
       // that is down costs one failed blob for each conversation waiting.
       final broken = <String>{};
+      final stuck = <String>{};
       var uninvited = false;
       var later = false;
       for (final e in await _readWaiting()) {
@@ -3834,6 +3901,7 @@ class Client {
         if (k != null && uninvited && !await _isHeld(k)) {
           // Perhaps into the chat whose invitation failed just now.
           broken.add(k);
+          stuck.add(k);
           continue;
         }
         final got = k == null
@@ -3842,6 +3910,9 @@ class Client {
         if (got == null && _ahead.containsKey(e.id)) {
           later = true;
           continue;
+        }
+        if (got == null) {
+          stuck.add(k ?? e.id);
         }
         if (got == null && k != null) {
           broken.add(k);
@@ -3863,25 +3934,24 @@ class Client {
         }
         handled += got;
       }
-      if (broken.isNotEmpty || uninvited) {
+      if (stuck.isNotEmpty) {
         // Whoever started this collect (twelfth fresh review 2026-12-28: a
-        // collect the app started broke off with nobody retrying it), and a
-        // wake-up folded into it meanwhile goes with the retry.
+        // collect the app started broke off with nobody retrying it).
         // Further apart each time: what can never be handled was asked
         // about five times a second for good (I1, fifty-second fresh review
-        // 2027-01-01, measured).
+        // 2027-01-01, measured). A wake-up folded into this collect still
+        // has its round, now: left for so long a wait, a good message came
+        // 5 s late beside one bad invitation (W1, fifty-third, measured).
         _brokeOff = true;
-        _again = false;
-        _retryCollect(after: _backOff(_brokenRounds++));
+        _retryCollect(after: _waitFor(_stuckTries, stuck));
       } else {
-        _brokenRounds = 0;
+        _stuckTries.clear();
       }
       if (later) {
         _brokeOff = true;
-        _again = false;
         _retryCollect();
       }
-      var failed = false;
+      final failed = <String>{};
       for (final c in _conversations.values.toList()) {
         if (broken.contains(conversationKey(c.id))) {
           // Its blob has just failed: left for the retry.
@@ -3898,14 +3968,14 @@ class Client {
             handled += await _catchUp(_conversations[k] ?? c);
           }
         } on MailboxError catch (err) {
-          failed = true;
+          failed.add(conversationKey(c.id));
           report({
             'event': 'catch-up-failed',
             'conversation': conversationKey(c.id),
             'error': err.message,
           });
         } on KeysError catch (err) {
-          failed = true;
+          failed.add(conversationKey(c.id));
           report({
             'event': 'catch-up-failed',
             'conversation': conversationKey(c.id),
@@ -3921,10 +3991,11 @@ class Client {
       // A catch-up that failed the same: a rejoin's commit whose offer met
       // a dead link waited for the next wake-up, the other's message, which
       // it then could not read (R1, fifty-second, measured).
-      if (failed || _conversations.keys.any(_refusedRejoin.contains)) {
-        _retryCollect(after: _backOff(_refusedRounds++));
+      failed.addAll(_conversations.keys.where(_refusedRejoin.contains));
+      if (failed.isEmpty) {
+        _behindTries.clear();
       } else {
-        _refusedRounds = 0;
+        _retryCollect(after: _waitFor(_behindTries, failed));
       }
       // Each conversation's own key, now that the catch-ups have applied
       // whatever was waiting: a change is started beside the collect if
@@ -4228,11 +4299,27 @@ class Client {
   /// Whether the last collect left a blob on the server after a failure.
   bool _brokeOff = false;
 
-  /// Collects in a row that left something unhandled.
-  int _brokenRounds = 0;
+  /// Collects in a row that could not handle an invitation (by its id) or
+  /// what is for a conversation (hex).
+  final Map<String, int> _stuckTries = {};
 
-  /// Collects in a row that left a catch-up failed or a rejoin refused.
-  int _refusedRounds = 0;
+  /// Collects in a row that left a conversation (hex) not caught up, or its
+  /// rejoin refused.
+  final Map<String, int> _behindTries = {};
+
+  /// How long to wait before the next try of [now], whose tries so far
+  /// [tries] counts: as long as the one tried least has to. Counted in one
+  /// for all, one chat that never could be caught up held up the next try of
+  /// another, whose next message was then lost (W2, W3, fifty-third fresh
+  /// review 2027-01-01, measured).
+  Duration _waitFor(Map<String, int> tries, Set<String> now) {
+    tries.removeWhere((k, _) => !now.contains(k));
+    final wait = _backOff([for (final k in now) tries[k] ?? 0].reduce(min));
+    for (final k in now) {
+      tries[k] = (tries[k] ?? 0) + 1;
+    }
+    return wait;
+  }
 
   /// When [_retry] fires, on [_since].
   Duration _retryDue = Duration.zero;
@@ -4676,6 +4763,11 @@ class Client {
     }
     _callsBegun.remove(e.id);
     _owedHandOn.remove(e.id);
+    final k = conversationKey(id);
+    if (_peerIn[k] != at) {
+      _peerIn[k] = at;
+      _trySave();
+    }
     if (r is ReceivedMessage) {
       if (e.label == Label.call) {
         // Matrix client-server API v1.13, Call Event Liveness: "the
@@ -4996,13 +5088,14 @@ class Client {
             mine = await mailbox.commitAfter(c.id, current - BigInt.one);
           }
         } on MailboxError catch (e) {
-          if (!_refusedForGood(e)) {
+          if (!_refusedForGood(e) || _peerIn[k] != current) {
             rethrow;
           }
-          // The commit is one the server held, so this phone is where the
-          // others are or were: it goes on there. Thrown, nobody could
-          // write though both were in step (B1, fifty-second fresh review
-          // 2027-01-01, measured). Offered again after a start.
+          // The other has been heard from in this epoch: this phone goes on
+          // there. Thrown, nobody could write though both were in step (B1,
+          // fifty-second fresh review 2027-01-01, measured). Gone on with
+          // not knowing that, what it wrote could not be read and showed as
+          // sent (P1, fifty-third, measured). Offered again after a start.
           refused = true;
           report({
             'event': 'put-back-refused',
@@ -5084,6 +5177,10 @@ class Client {
     }
     // Its epoch's commit is the server's, by the look above.
     _cameBy[k] = (epoch: current, id: cameBy);
+    final joining = _joining[k];
+    if (joining != null && current >= joining) {
+      _tellAgain(c, k, joining);
+    }
     if (ours != null) {
       // Kept already, unless it is a rejoin's whose answer was lost, or the
       // one an invitation led to (R4, fifty-second fresh review 2027-01-01,
@@ -5149,6 +5246,11 @@ class Client {
       if (epoch > BigInt.zero) {
         await _drain(c);
       }
+      final joins = isExternalCommit(next.bytes);
+      if (joins && (_told[k]?.isNotEmpty ?? false)) {
+        _joining[k] = epoch + BigInt.one;
+        _saveState();
+      }
       try {
         await c.receive(next.bytes);
         applied++;
@@ -5160,14 +5262,18 @@ class Client {
           _unwelcomed.remove(k);
           _saveState();
         }
-        if (isExternalCommit(next.bytes)) {
-          _tellAgain(c, k);
+        if (joins) {
+          _tellAgain(c, k, epoch + BigInt.one);
         } else {
+          _peerIn[k] = epoch + BigInt.one;
           // Another member's own change: it had read what was sent to it
           // before, and made the change in the epoch this phone wrote in.
           _told.remove(k);
         }
       } on BytesRefused catch (err) {
+        if (joins) {
+          _joining.remove(k);
+        }
         // This phone's own held change, read back: the library recognises
         // its own commit but refuses to process it, asking for it to be
         // merged instead (openmls 0.9.2 `OwnPendingCommit`, wrapper
@@ -5207,10 +5313,17 @@ class Client {
   /// commit and snapshot, hex.
   Map<String, Object?> _commitsOf(String k) {
     final kept = history.state('commits-$k');
-    return kept == null
-        ? {}
-        : jsonDecode(utf8.decode(kept)) as Map<String, Object?>;
+    return {
+      if (kept != null)
+        ...jsonDecode(utf8.decode(kept)) as Map<String, Object?>,
+      ...?_unkept[k],
+    };
   }
+
+  /// Commits the store would not keep, as [_commitsOf] gives them, until it
+  /// does (P1, fifty-third fresh review 2027-01-01, measured: the phone
+  /// could not give one back).
+  final Map<String, Map<String, Object?>> _unkept = {};
 
   /// How many of a conversation's last commits a phone keeps. Ours: a server
   /// restored from a backup older than this many key changes is not mended.
@@ -5228,13 +5341,13 @@ class Client {
     if (extra.isEmpty) {
       return;
     }
+    final now = [hexOf(commit), hexOf(extra[0])];
     try {
       final kept = _commitsOf(k);
-      final now = [hexOf(commit), hexOf(extra[0])];
       if (kept['$epoch'] case [
         final String a,
         final String b,
-      ] when a == now[0] && b == now[1]) {
+      ] when a == now[0] && b == now[1] && !_unkept.containsKey(k)) {
         return;
       }
       kept
@@ -5247,8 +5360,10 @@ class Client {
         'commits-$k',
         Uint8List.fromList(utf8.encode(jsonEncode(kept))),
       );
+      _unkept.remove(k);
     } on KeysError catch (e) {
       // The change stands all the same.
+      (_unkept[k] ??= {})['$epoch'] = now;
       report({
         'event': 'commit-unkept',
         'conversation': k,
@@ -5260,6 +5375,7 @@ class Client {
   /// Forgets the commits kept of [k]: this phone goes by another copy of the
   /// conversation from here.
   void _dropCommits(String k) {
+    _unkept.remove(k);
     try {
       if (history.state('commits-$k') != null) {
         history.setState('commits-$k', null);
@@ -5361,6 +5477,7 @@ class Client {
     // commit that produces e + 1, so the walk counts epochs itself.
     var newest = from;
     var epoch = produces;
+    final walked = [(produces, from)];
     while (true) {
       final next = await mailbox.commitAfter(stale.id, epoch);
       if (next == null) {
@@ -5368,6 +5485,7 @@ class Client {
       }
       newest = next;
       epoch += BigInt.one;
+      walked.add((epoch, next));
     }
     // Only a snapshot signed by someone already in the conversation is
     // rejoined from, checked before the stale state goes (twenty-third
@@ -5416,6 +5534,7 @@ class Client {
     _rejoining[k] = before != null && before.first
         ? (snapshot: snapshot, trusted: before.trusted, first: true)
         : (snapshot: snapshot, trusted: trusted, first: false);
+    _joining[k] = epoch + BigInt.one;
     try {
       _saveState();
     } on Object {
@@ -5427,7 +5546,13 @@ class Client {
       }
       rethrow;
     }
+    // Those that lead to the epoch it joins from: a phone that was away
+    // needs them if the server loses them (H1, fifty-third fresh review
+    // 2027-01-01, measured: two messages each way lost, shown as sent).
     _dropCommits(k);
+    for (final (into, e) in walked) {
+      _keepCommit(k, into, e.bytes, e.extra);
+    }
     await stale.destroy();
     return _finishRejoin(k);
   }
@@ -5561,7 +5686,7 @@ class Client {
     if (accepted) {
       _refusedRejoin.remove(k);
       // Those sent in an epoch the others had left.
-      _tellAgain(c, k);
+      _tellAgain(c, k, epoch);
     } else {
       _refusedRejoin.add(k);
     }
@@ -6986,6 +7111,9 @@ class Client {
       'opening': _opening,
       'devices': _myDevices.toList(),
       'subscriptions': _subscriptions.toList(),
+      'peerIn': {
+        for (final MapEntry(:key, :value) in _peerIn.entries) key: '$value',
+      },
       'unsettled': _unsettled,
       'peers': _peers,
       'rejoining': {
@@ -7016,6 +7144,9 @@ class Client {
     final outboxState = {
       'early': _earlyTicks,
       'told': _told,
+      'joining': {
+        for (final MapEntry(:key, :value) in _joining.entries) key: '$value',
+      },
       'shownBy': {
         for (final MapEntry(:key, :value) in _shownBy.entries)
           key: value.toIso8601String(),
@@ -7086,6 +7217,12 @@ class Client {
     for (final MapEntry(:key, :value) in part('ticks').entries) {
       _pendingTicks[key] = entries(value);
       _tickConversations[key] = conversationOf(key);
+    }
+    for (final MapEntry(:key, :value) in part('joining').entries) {
+      _joining[key] = BigInt.parse(value! as String);
+    }
+    for (final MapEntry(:key, :value) in part('peerIn').entries) {
+      _peerIn[key] = BigInt.parse(value! as String);
     }
     for (final MapEntry(:key, :value) in part('told').entries) {
       _told[key] = (value! as Map<String, Object?>).cast<String, int>();

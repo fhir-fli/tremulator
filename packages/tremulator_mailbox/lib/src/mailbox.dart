@@ -346,36 +346,62 @@ class Mailbox {
   /// nobody else can. Null when the stock is empty. Two takers racing for the
   /// same one are settled by the delete: the loser's delete finds nothing and
   /// moves to the next.
-  Future<Uint8List?> takeKeyPackage(String deviceId) async {
-    final bundle = await _search('Communication', {
-      'sender': 'Device/$deviceId',
-      'category': '$labelSystem|${Label.keyPackage.code}',
-      // The newest: the oldest is the first to pass its lifetime, and five
-      // such in front of five good ones were five taps on Start chat that
-      // failed (S3, forty-fifth fresh review 2026-12-31, measured).
-      '_sort': '-_lastUpdated',
-      '_count': '5',
-    });
-    for (final e in bundle.entry ?? const <BundleEntry>[]) {
-      final c = e.resource;
-      if (c is! Communication) {
-        continue;
+  ///
+  /// Only one [isTheirs] says is that phone's own: a Communication's sender
+  /// is what its writer wrote. Others are left and looked past.
+  Future<Uint8List?> takeKeyPackage(
+    String deviceId, {
+    bool Function(Uint8List keyPackage)? isTheirs,
+  }) async {
+    const page = 20;
+    for (var looked = 0; looked < 50 * page; looked += page) {
+      final bundle = await _search('Communication', {
+        'sender': 'Device/$deviceId',
+        'category': '$labelSystem|${Label.keyPackage.code}',
+        // The newest: the oldest is the first to pass its lifetime, and five
+        // such in front of five good ones were five taps on Start chat that
+        // failed (S3, forty-fifth fresh review 2026-12-31, measured).
+        '_sort': '-_lastUpdated',
+        '_count': '$page',
+        if (looked > 0) '_offset': '$looked',
+      });
+      final entries = bundle.entry ?? const <BundleEntry>[];
+      for (final e in entries) {
+        final c = e.resource;
+        if (c is! Communication) {
+          continue;
+        }
+        final id = c.id?.valueString;
+        if (id == null) {
+          continue;
+        }
+        if (isTheirs != null) {
+          final bool theirs;
+          try {
+            theirs = isTheirs(_firstPayload(c));
+          } on MailboxError {
+            // Not readable: nobody's.
+            continue;
+          }
+          if (!theirs) {
+            continue;
+          }
+        }
+        final r = await _send(
+          (h) => FhirDeleteRequest(
+            base: base,
+            resourceType: 'Communication',
+            id: id,
+            headers: h,
+            client: _client,
+          ).sendRequest(),
+        );
+        if (r.statusCode == 200 || r.statusCode == 204) {
+          return _firstPayload(c);
+        }
       }
-      final id = c.id?.valueString;
-      if (id == null) {
-        continue;
-      }
-      final r = await _send(
-        (h) => FhirDeleteRequest(
-          base: base,
-          resourceType: 'Communication',
-          id: id,
-          headers: h,
-          client: _client,
-        ).sendRequest(),
-      );
-      if (r.statusCode == 200 || r.statusCode == 204) {
-        return _firstPayload(c);
+      if (entries.length < page) {
+        return null;
       }
     }
     return null;

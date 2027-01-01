@@ -21,6 +21,7 @@ export 'src/mls_message.dart'
         peekAuthenticatedData,
         safeAad,
         safeAadItems,
-        signerKeyOf;
+        signerKeyOf,
+        signerKeyOfPackage;
 export 'src/peek.dart';
 export 'src/vault.dart';

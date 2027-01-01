@@ -235,6 +235,20 @@ Uint8List leafKeyOfPackage(Uint8List keyPackage) {
   return r.vector();
 }
 
+/// The signature key in [message], a key package as this package hands it
+/// out: the second field of its LeafNode, `signature_key` (RFC 9420
+/// section 7.2), a variable-size vector (section 5.1.1). The library
+/// checks, as the package is added, that it was signed with this key
+/// (section 10.1). Throws [BytesRefused] for what is no key package.
+Uint8List signerKeyOfPackage(Uint8List message) {
+  final r = _Reader(unwrapKeyPackage(message))
+    ..fixed(2) // version
+    ..fixed(2) // cipher_suite
+    ..vector() // init_key
+    ..vector(); // encryption_key
+  return r.vector();
+}
+
 /// The length a variable-size vector header gives (section 2.1.2). The
 /// header must be the whole of [header]. The official test vectors
 /// (mlswg/mls-implementations `deserialization.json`) give headers for
