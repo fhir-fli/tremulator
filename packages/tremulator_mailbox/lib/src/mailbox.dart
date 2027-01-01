@@ -192,7 +192,11 @@ class Mailbox {
         resource: device.toJsonString(),
         headers: {
           ...h,
-          'If-None-Exist': 'identifier=$deviceNameSystem|$deviceName',
+          // "what would be in the URL following the ?" (FHIR R4B http.html,
+          // create), so percent-encoded as a URL is.
+          'If-None-Exist':
+              'identifier='
+              '${Uri.encodeComponent(_token(deviceNameSystem, deviceName))}',
         },
         client: _client,
       ).sendRequest(),
@@ -201,10 +205,24 @@ class Mailbox {
     return _device = _idOf(r);
   }
 
+  /// A token search value, [value] escaped as FHIR R4B search.html,
+  /// "Escaping Search Parameters", has it: `\`, `$`, `,` and `|` "must be
+  /// prepended by the character \". Unescaped, a phone named "Nambi, Grace"
+  /// was given the Device of the one named "Nambi", and took its messages
+  /// off the server (H1, H2, forty-third fresh review 2026-12-31,
+  /// measured).
+  static String _token(String system, String value) {
+    final escaped = value.replaceAllMapped(
+      RegExp(r'[\\$,|]'),
+      (m) => '\\${m[0]}',
+    );
+    return '$system|$escaped';
+  }
+
   /// The Device id for [deviceName], or null if it is not registered.
   Future<String?> findDevice(String deviceName) async {
     final bundle = await _search('Device', {
-      'identifier': '$deviceNameSystem|$deviceName',
+      'identifier': _token(deviceNameSystem, deviceName),
       '_count': '1',
     });
     final entries = bundle.entry ?? const [];
@@ -239,7 +257,50 @@ class Mailbox {
       return null;
     }
     _check(r, [200]);
-    final d = _read(r, Device.fromJsonString);
+    return _keyIn(_read(r, Device.fromJsonString), deviceId);
+  }
+
+  /// Whether the server still holds this phone's Device: false only on its
+  /// own word that it does not.
+  Future<bool> deviceHeld() async {
+    final r = await _send(
+      (h) => _client.get(_uri('Device/$device'), headers: h),
+    );
+    if ((r.statusCode == 404 || r.statusCode == 410) && _fromServer(r)) {
+      return false;
+    }
+    _check(r, [200]);
+    return true;
+  }
+
+  /// The public signing key Device [deviceId] listed before it was removed
+  /// from the server, from its history (FHIR R4B http.html, history); null
+  /// if the server has no such Device in its history either.
+  Future<Uint8List?> removedKeyOf(String deviceId) async {
+    if (!_fhirId.hasMatch(deviceId) || deviceId == '.' || deviceId == '..') {
+      return null;
+    }
+    final r = await _send(
+      (h) => _client.get(_uri('Device/$deviceId/_history'), headers: h),
+    );
+    if ((r.statusCode == 404 || r.statusCode == 410) && _fromServer(r)) {
+      return null;
+    }
+    _check(r, [200]);
+    final versions = _read(r, Bundle.fromJsonString);
+    for (final e in versions.entry ?? const <BundleEntry>[]) {
+      final d = e.resource;
+      if (d is Device) {
+        final key = _keyIn(d, deviceId);
+        if (key != null) {
+          return key;
+        }
+      }
+    }
+    return null;
+  }
+
+  static Uint8List? _keyIn(Device d, String deviceId) {
     for (final i in d.identifier ?? const <Identifier>[]) {
       if (i.system?.valueString == signingKeySystem &&
           i.value?.valueString != null) {

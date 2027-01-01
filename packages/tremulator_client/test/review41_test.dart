@@ -777,6 +777,13 @@ void main() {
           final ended = watch.elapsed;
           a.wire.gate = null;
           await finish(alice);
+          // Her open may end while its collect still reads, and a collect
+          // asked for meanwhile returns at once: looked at once, the message
+          // was not there yet in 10 of 35 runs, and there within 102 ms in
+          // all of them (measured 2026-12-31).
+          for (var i = 0; i < 100 && shownTo(alice, cb, 'first') == 0; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
           expect(
             [res is Conversation, shownTo(alice, cb, 'first')],
             [true, 1],

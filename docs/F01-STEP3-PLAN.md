@@ -1600,6 +1600,38 @@ seconds).
      first commit. The server does not prove who a sender is, so the limit
      written at `Client._lost` stands until the signed roster (F26).
 
+- **Forty-third fresh review (2026-12-31)**, on 2969b2d6: 59 new tests
+  (review43_test.dart), 16 failing, each 3 of 3; eight faults, all fixed
+  the same day on branch r43-fixes. The fourth came with the
+  forty-second's fixes; the others fail on e581a733 too.
+  1. A device name went into the server's search as it was (H1, H2). One
+     with a comma was given another phone's Device and took its messages
+     off the server; one with an accent could not register. Escaped as
+     FHIR R4B search.html says, and percent-encoded in If-None-Exist.
+  2. A message given up on was sent when the app called `deliver` on it
+     twice more (J1, J2).
+  3. A send that failed once waited for the next collect (K1). Ruled here:
+     the phone sends what waits again on its own, as it does a tick, each
+     wait twice the last up to 32 times `collectRetry` (Signal doubles its
+     waits too; the cap is ours). Found beside it: the first message that
+     could not go ended the round for every other person's (K2).
+  4. A message sent under a Device id since removed, by a phone that
+     registered twice more, went with no row (I1). The sender's key is
+     read from the removed Device's history.
+  5. `refreshKeys` after a refused rejoin made its change where nobody
+     else was (B1). As a send, it now rejoins first or fails.
+  6. `close()` threw a key store's error and left the rest open (F1).
+  7. A Device removed while the app ran was not noticed (L1). Every
+     collect asks for it, one read more beside the collect, and registers
+     again.
+  8. A call or a key change into a chat given up for its invitation gave
+     the app a key store error (E1). It gets "not joined yet".
+
+  A chat that can never be rejoined cost 77 requests every 15 s (B2);
+  those tries are now spaced as the sends are. Not reached by the review:
+  the web history, three or more people opening chats at once, a purge or
+  a new registration in the random runs.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

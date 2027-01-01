@@ -1250,6 +1250,60 @@ void main() {
     });
   });
 
+  group('after the review', () {
+    test('K2 a message to somebody whose Device is gone does not hold one '
+        'to another person, written after it, when both go again', () async {
+      final (_, dana, b, bob, c) = await pair();
+      final d = phones.first;
+      final cp = phone('carol-phone');
+      final carol = await cp.start();
+      final cc = await dana.open(cp.name);
+      await finish(carol);
+      final gone = await http.delete(
+        server.base.resolve('Device/${bob.device}'),
+      );
+      expect(gone.statusCode, anyOf(200, 204), reason: 'the harness');
+      d.wire.failOtherPosts = true;
+      await outcome(() => dana.send(c, 'to Bob'));
+      await outcome(() => dana.send(cc, 'to Carol'));
+      d.wire.failOtherPosts = false;
+      await dana.resendOutbox();
+      await finish(carol);
+      expect(
+        [cp.got, dana.unsent(c.id).length, dana.unsent(cc.id).length],
+        [
+          ['to Carol'],
+          1,
+          0,
+        ],
+        reason: told(d),
+      );
+    });
+
+    test('H3 names that differ only in case are two phones. FHIR R4B '
+        'datatypes.html: "Identifier.value is to be treated as case '
+        'sensitive unless knowledge of the Identifier.system allows" '
+        'otherwise', () async {
+      final low = phone('grace', tag: 'low-');
+      final up = phone('Grace', tag: 'up-');
+      final b = phone('bob-phone');
+      final l = await low.start();
+      final u = await up.start();
+      final bob = await b.start();
+      expect(u.device, isNot(l.device));
+      await bob.send(await bob.open('Grace'), 'for you');
+      await finish(l);
+      await finish(u);
+      expect(
+        [up.got, low.got],
+        [
+          ['for you'],
+          isEmpty,
+        ],
+      );
+    });
+  });
+
   group('given up', () {
     for (final what in ['the app tries it again twice', 'two tries wait']) {
       test("J2 ($what) a message's send fails and the person gives up on it: "
