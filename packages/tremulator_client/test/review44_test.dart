@@ -1728,11 +1728,14 @@ void main() {
           for (final p in all) {
             for (final q in all) {
               if (p != q) {
-                await outcome(
+                final gave = await outcome(
                   () => p.client!
                       .open(q.name)
                       .timeout(const Duration(seconds: 30)),
                 );
+                if (gave is! Conversation) {
+                  steps.add('last: ${p.name} ${q.name} not opened: $gave');
+                }
               }
             }
           }

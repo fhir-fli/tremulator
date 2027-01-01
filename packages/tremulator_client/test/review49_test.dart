@@ -339,6 +339,17 @@ void main() {
       await until(() => d.client!.unsent(c.id).isEmpty);
       await settle(d.client!);
       final first = d.client!.messages(c.id, limit: 2);
+      final moved = <String>[];
+      d.client!.moved.listen(
+        (e) => moved.add(
+          d.client!
+              .messages(e.conversation)
+              .singleWhere(
+                (m) => conversationKey(m.id) == conversationKey(e.messageId),
+              )
+              .text,
+        ),
+      );
       b.wire.gate = null;
       await finish(b.client!);
       await finish(d.client!);
@@ -347,7 +358,16 @@ void main() {
         limit: 20,
         olderThan: first.last.place,
       );
-      final seen = [for (final m in first.followedBy(rest)) m.text];
+      // The reviewer's wanted each on one page though the list changed
+      // between the two; ruled (the plan, forty-ninth, 6): the app is told
+      // that a message moved, and goes by the id.
+      expect(moved, ['give it?'], reason: told(d));
+      final ids = <String>{};
+      final seen = [
+        for (final m in first.followedBy(rest))
+          if (ids.add(conversationKey(m.id))) m.text,
+      ];
+      expect(seen.toSet(), {'give it?', 'a', 'b', 'c', 'one'});
       // ignore: avoid_print
       print('T3: page one ${[for (final m in first) m.text]}, all $seen');
       expect(seen.toSet().length, seen.length, reason: '$seen');
@@ -416,6 +436,44 @@ void main() {
         timeout: long,
       );
     }
+  });
+
+  // Added with the fixes, for one odd round of review44's I2 (seed 24, once
+  // in the whole suite of 2027-01-01: Bob held one chat of two).
+  test("I1 Bob's phone gets Carol's invitation while her Device is gone from "
+      'the server, and refuses it. He taps Start chat before her phone has '
+      'registered again, and after. The plan, "One chat for two phones": '
+      'the second time he is in the chat she made', () async {
+    final a = phone('carol-phone', retry: quick);
+    final b = phone('bob-phone', retry: quick);
+    await a.start();
+    await b.start();
+    final ac = await a.client!.open(b.name);
+    await http.delete(server.base.resolve('Device/${a.client!.device}'));
+    await finish(b.client!);
+    expect(b.count('welcome-refused'), 1, reason: 'the harness: ${told(b)}');
+    expect(
+      await outcome(() => b.client!.open(a.name)),
+      isA<MailboxError>(),
+      reason: told(b),
+    );
+    await finish(a.client!);
+    final bc = await b.client!.open(a.name);
+    expect(bc.id, ac.id);
+    expect(await bc.members(), hasLength(2));
+    await finish(a.client!);
+    await a.client!.send(a.realKeys.conversation(ac.id), 'hers');
+    await b.client!.send(bc, 'his');
+    await finish(a.client!);
+    await finish(b.client!);
+    expect(
+      [a.got, b.got],
+      [
+        ['his'],
+        ['hers'],
+      ],
+      reason: '${told(a)}\n${told(b)}',
+    );
   });
 
   group('what waits for what', () {

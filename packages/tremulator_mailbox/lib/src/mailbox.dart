@@ -154,7 +154,7 @@ class Mailbox {
       t = _fixed;
     } else {
       try {
-        t = await source(fresh: fresh).timeout(requestTimeout);
+        t = await source(fresh: fresh).timeout(_client.left);
       } on TokenRefused catch (e) {
         throw MailboxSignInError(e);
       } catch (e) {
@@ -712,8 +712,8 @@ class Mailbox {
     }
   }
 
-  /// From now on no request takes longer than [requestTimeout] in all, those
-  /// running counted from now: for a client about to close.
+  /// Every request has until [requestTimeout] from now, in all, and none
+  /// goes after that: for a client about to close.
   void hurry() => _client.hurry();
 
   /// Releases the HTTP client.
@@ -985,34 +985,47 @@ class _Patient extends http.BaseClient {
   /// The longest wait a body adds, for a link that hangs.
   static const _most = Duration(minutes: 10);
 
-  bool _hurried = false;
-
-  /// What cuts each request still running short, [limit] after [hurry].
+  /// What cuts short each request still running.
   final Set<Completer<Never>> _running = {};
 
-  void hurry() {
-    if (!_hurried) {
-      _hurried = true;
-      _running.toList().forEach(_cutLater);
+  /// How long ago [hurry] was called, and what ends the time it gave. One
+  /// for all requests: with a limit for each, closing took one for every
+  /// chat on a link gone silent (P2, P3, forty-ninth fresh review
+  /// 2027-01-01, measured: 12 s at a limit of 1 s).
+  Stopwatch? _hurried;
+  Timer? _end;
+
+  /// The time a request begun now may take.
+  Duration get left {
+    final since = _hurried;
+    if (since == null) {
+      return limit;
     }
+    final left = limit - since.elapsed;
+    return left.isNegative ? Duration.zero : left;
   }
 
-  void _cutLater(Completer<Never> cut) => unawaited(
-    Future<void>.delayed(limit).then((_) {
-      if (_running.remove(cut)) {
+  void hurry() {
+    if (_hurried != null) {
+      return;
+    }
+    _hurried = Stopwatch()..start();
+    _end = Timer(limit, () {
+      for (final cut in _running.toList()) {
+        _running.remove(cut);
         cut.completeError(TimeoutException('closing', limit));
       }
-    }),
-  );
+    });
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (left == Duration.zero) {
+      throw TimeoutException('closing', limit);
+    }
     final cut = Completer<Never>();
     cut.future.ignore();
     _running.add(cut);
-    if (_hurried) {
-      _cutLater(cut);
-    }
     final body = Duration(seconds: (request.contentLength ?? 0) ~/ _slowest);
     final http.StreamedResponse r;
     try {
@@ -1105,5 +1118,8 @@ class _Patient extends http.BaseClient {
   }
 
   @override
-  void close() => _inner.close();
+  void close() {
+    _end?.cancel();
+    _inner.close();
+  }
 }

@@ -352,6 +352,8 @@ class Calls {
             'call': s.call,
             'age-ms': age?.inMilliseconds,
           });
+          // A copy of it is not another call missed.
+          _over.add(s.call);
           _missed.add(
             MissedCall(conversation: m.conversation, from: m.from, id: s.call),
           );

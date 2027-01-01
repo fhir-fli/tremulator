@@ -334,6 +334,13 @@ class Client {
 
   /// Delivered and seen ticks from the other members, as they arrive.
   Stream<Tick> get ticks => _ticks.stream;
+
+  /// This phone's messages whose time, and so place in the list, changed:
+  /// the recipient's phone told when it has it ([Content.times]).
+  Stream<({Uint8List conversation, Uint8List messageId})> get moved =>
+      _moved.stream;
+  final StreamController<({Uint8List conversation, Uint8List messageId})>
+  _moved = StreamController.broadcast();
   final StreamController<Tick> _ticks = StreamController.broadcast();
 
   /// Ids (hex) of chat messages and tick reports already handed on, so a
@@ -490,6 +497,7 @@ class Client {
       client._conversations[conversationKey(c.id)] = c;
     }
     client._loadState();
+    await client._finishGivingUp();
     // Not this client's until settled ([_unsettled]).
     client._unsettled.keys.forEach(client._conversations.remove);
     await client._writeLoadedEarly();
@@ -2333,6 +2341,14 @@ class Client {
       return;
     }
     await Future.wait(waiting.map(_resendIn));
+    // A store that failed as a message was filed left what its tick said
+    // for the next start (T2, forty-ninth fresh review 2027-01-01,
+    // measured).
+    if (!_closed && !await _writeLoadedEarly()) {
+      _retrySends();
+      _armSends();
+      return;
+    }
     // What was waited for and did not fail again is done; what failed
     // beside this run has an entry of its own by now.
     if (_sendAgain[''] == before) {
@@ -2601,6 +2617,36 @@ class Client {
 
   static Map<String, Object?> _recordOf(Uint8List record) =>
       jsonDecode(utf8.decode(record)) as Map<String, Object?>;
+
+  /// Removes what the person had given up on when the app died before it
+  /// was gone ([discard]). In the outbox and given up at once, its resend
+  /// held the conversation's lock while the tick for it, read under that
+  /// lock, waited for the resend: no collect ended (G1, forty-ninth fresh
+  /// review 2027-01-01, measured).
+  Future<void> _finishGivingUp() async {
+    for (final q in history.outbox()) {
+      final hex = hexOf(q.id);
+      if (!_givenUp.containsKey(hex)) {
+        continue;
+      }
+      if (_sentToAll(q)) {
+        // Coming back already ([_comeBack]): filed like any other.
+        _givenUp.remove(hex);
+        continue;
+      }
+      try {
+        await _stored(() => history.dropQueued(q.row, q.id));
+      } on MailboxError catch (e) {
+        // Still there: unsent, for the person to give up on again.
+        _givenUp.remove(hex);
+        report({
+          'event': 'not-given-up',
+          'message-id': hex,
+          'error': e.message,
+        });
+      }
+    }
+  }
 
   /// Removes an unsent message from the outbox: the person gave up on it.
   /// False, with nothing removed, while it is being sent. Holds the row
@@ -3427,42 +3473,64 @@ class Client {
   Future<void> refreshKeys(Conversation conversation) =>
       _refresh(conversation, onlyIfDue: false);
 
-  Future<void> _refresh(Conversation given, {required bool onlyIfDue}) {
+  Future<void> _refresh(Conversation given, {required bool onlyIfDue}) async {
     final k = conversationKey(given.id);
-    return _locked(k, () async {
-      // Not from an epoch the server refused: a change made there was
-      // taken, and the message after it nobody could read (B1, forty-third
-      // fresh review 2026-12-31, measured).
-      var conversation = await _inStep(given);
-      await _catchUpNow(conversation);
-      conversation = await _inStep(_conversations[k] ?? conversation);
-      String? reason;
-      if (onlyIfDue) {
-        // The catch-up may have applied a change of this phone's own that
-        // was waiting (offered again, or taken with its answer lost), or
-        // rejoined: either gave it a new key, and none is due.
-        conversation = _conversations[k] ?? conversation;
-        reason = await _dueReason(conversation);
-        if (reason == null) {
-          return;
+    for (var i = 1; ; i++) {
+      // Waited for here, not with the conversation's lock held: a collect
+      // waits for that, and one long message to one person held what
+      // everybody else had sent (P1, forty-ninth fresh review 2027-01-01,
+      // measured). Again if another began before the lock was had.
+      await _sendsTaken(k);
+      final done = await _locked(k, () async {
+        if (i < _rejoinTries && (_sending[k]?.isNotEmpty ?? false)) {
+          return false;
         }
-      }
-      // Read before the change: failing after it, the change stood with no
-      // offer and every later one was refused (F1, F2, forty-fourth fresh
-      // review 2026-12-31, measured).
-      final epoch = await conversation.epoch() + BigInt.one;
-      final change = await conversation.refreshKeys();
-      final accepted = await _offer(conversation, change, epoch: epoch);
-      report({
-        'event': 'refreshed-keys',
-        'conversation': k,
-        'commit-accepted': accepted,
-        'reason': ?reason,
+        await _refreshNow(given, k, onlyIfDue: onlyIfDue);
+        return true;
       });
-      if (!accepted) {
-        await _catchUpNow(conversation);
+      if (done) {
+        return;
       }
+    }
+  }
+
+  Future<void> _refreshNow(
+    Conversation given,
+    String k, {
+    required bool onlyIfDue,
+  }) async {
+    // Not from an epoch the server refused: a change made there was
+    // taken, and the message after it nobody could read (B1, forty-third
+    // fresh review 2026-12-31, measured).
+    var conversation = await _inStep(given);
+    await _catchUpNow(conversation);
+    conversation = await _inStep(_conversations[k] ?? conversation);
+    String? reason;
+    if (onlyIfDue) {
+      // The catch-up may have applied a change of this phone's own that
+      // was waiting (offered again, or taken with its answer lost), or
+      // rejoined: either gave it a new key, and none is due.
+      conversation = _conversations[k] ?? conversation;
+      reason = await _dueReason(conversation);
+      if (reason == null) {
+        return;
+      }
+    }
+    // Read before the change: failing after it, the change stood with no
+    // offer and every later one was refused (F1, F2, forty-fourth fresh
+    // review 2026-12-31, measured).
+    final epoch = await conversation.epoch() + BigInt.one;
+    final change = await conversation.refreshKeys();
+    final accepted = await _offer(conversation, change, epoch: epoch);
+    report({
+      'event': 'refreshed-keys',
+      'conversation': k,
+      'commit-accepted': accepted,
+      'reason': ?reason,
     });
+    if (!accepted) {
+      await _catchUpNow(conversation);
+    }
   }
 
   /// Why this phone's own key in [c] is due for a change: 'messages' or
@@ -3995,6 +4063,7 @@ class Client {
     }
     await _incoming.close();
     await _unreadableRows.close();
+    await _moved.close();
     await _ticks.close();
     mailbox.close();
     await _purges;
@@ -5006,7 +5075,9 @@ class Client {
     // welcome and this save (thirteenth fresh review 2026-12-28, measured:
     // registering first lost the change and blocked every later one).
     await _register();
-    await _sendsTaken(k);
+    // Not for long: a collect waits for the lock held here. A message this
+    // change then gets in front of is sent again ([_crossed]).
+    await _sendsTaken(k).timeout(_askFor, onTimeout: () {});
     posting?.call();
     final accepted = await mailbox.sendCommit(
       to: to ?? await _others(c),
@@ -6067,8 +6138,11 @@ class Client {
       }
       // One time for each entry, or the sender is not one of ours.
       final shown = times?.length == entries.length ? times![i] : null;
+      // [date] is cut to whole seconds ([_notAfter]): a time later in its
+      // second was refused, and the order stayed wrong (T1, R1, forty-ninth
+      // fresh review 2027-01-01, measured).
       if (shown != null &&
-          !shown.isAfter(date) &&
+          _notAfter(shown, date) == shown &&
           shown.isAfter(date.subtract(limit))) {
         await _adoptTime(c, t.messageId, shown);
       }
@@ -6186,12 +6260,14 @@ class Client {
         if (_sameBytes(row.conversation, c.id) &&
             _recordOf(row.record)['out'] == true &&
             !row.time.isAtSameMomentAs(shown)) {
-          await history.move(
+          if (await history.move(
             row,
             time: shown,
             due: row.due,
             record: row.record,
-          );
+          )) {
+            _moved.add((conversation: c.id, messageId: id));
+          }
         }
         return;
       }
@@ -6296,7 +6372,9 @@ class Client {
 
   /// Statuses saved for messages that reached history before they were
   /// written to their row (a crash between the two): written now.
-  Future<void> _writeLoadedEarly() async {
+  /// False if the store refused one: to be tried again.
+  Future<bool> _writeLoadedEarly() async {
+    var all = true;
     // Reads a refused note left (each start, and after each purge).
     if (_readUnnoted.isNotEmpty) {
       _noteReads();
@@ -6314,6 +6392,7 @@ class Client {
           'message-id': hex,
           'error': e.message,
         });
+        all = false;
         continue;
       }
       // Another write (a filing beside a purge) may have taken it already.
@@ -6333,8 +6412,10 @@ class Client {
           'message-id': hex,
           'error': e.message,
         });
+        all = false;
       }
     }
+    return all;
   }
 
   /// The key [_saveState] keeps the client's own state under.
@@ -6594,7 +6675,9 @@ class Client {
 
   /// Messages kept for [conversation], newest first: at most [limit], all
   /// after [olderThan] if given (the [ChatMessage.place] of the last
-  /// message a page showed). Those due by now on the server's
+  /// message a page showed). A message's place can change between two
+  /// pages ([moved]): the same one can then come again, or not at all, so
+  /// the app goes by its id and reads anew. Those due by now on the server's
   /// clock are left out, and on unconfirmed time those that look due
   /// (F01-STEP3-PLAN.md, "Confirmed and unconfirmed time"): hidden, not
   /// deleted, until a purge on confirmed time.
