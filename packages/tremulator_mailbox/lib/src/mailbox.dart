@@ -120,6 +120,18 @@ class Mailbox {
   final http.Client _client;
   String? _device;
 
+  /// The Device ids this phone had before [device], what was sent to them
+  /// collected too: a Device can be deleted on the server and the phone
+  /// registered again under a new id, and what was waiting for the old one,
+  /// or on its way to it, was never collected and nobody was told (R3,
+  /// forty-first fresh review 2026-12-31, measured).
+  final Set<String> formerDevices = {};
+
+  /// This phone as the recipient of a search: any of its Device ids (FHIR
+  /// R4B search.html, a comma is OR).
+  String get _me =>
+      [device, ...formerDevices].map((d) => 'Device/$d').join(',');
+
   /// This phone's Device id on the server, once [register] has run.
   String get device {
     final d = _device;
@@ -454,7 +466,7 @@ class Mailbox {
     int offset = 0,
   }) async {
     final (bundle, date) = await _searchDated('Communication', {
-      'recipient': 'Device/$device',
+      'recipient': _me,
       'status': 'in-progress',
       'category': _collectable,
       '_sort': '_lastUpdated',
@@ -492,7 +504,7 @@ class Mailbox {
   /// this phone.
   Future<int> pending() async {
     final bundle = await _search('Communication', {
-      'recipient': 'Device/$device',
+      'recipient': _me,
       'category': _collectable,
       '_summary': 'count',
     });
@@ -506,7 +518,7 @@ class Mailbox {
       status: SubscriptionStatusCodes.requested,
       reason: FhirString('tremulator wake-up for Device/$device'),
       criteria: FhirString(
-        'Communication?recipient=Device/$device&status=in-progress',
+        'Communication?recipient=$_me&status=in-progress',
       ),
       channel: const SubscriptionChannel(
         type: SubscriptionChannelType.websocket,

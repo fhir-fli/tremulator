@@ -194,6 +194,22 @@ void main() {
   /// (Review 39's.)
   Future<Client> again(Phone p) async {
     final was = p.client!.device;
+    // An invitation waiting for it is lost: taken off the server here.
+    // It used to be lost by being addressed to an id its phone had left;
+    // since the forty-first review a phone collects for those ids too
+    // (R3), and would join by it.
+    final waiting = await http.get(
+      p.base.resolve('Communication?recipient=Device/$was&_count=100'),
+    );
+    final found = jsonDecode(waiting.body) as Map<String, dynamic>;
+    for (final e in found['entry'] as List<dynamic>? ?? const <dynamic>[]) {
+      final r = (e as Map<String, dynamic>)['resource'] as Map<String, dynamic>;
+      if (jsonEncode(r['category']).contains('"${Label.welcome.code}"')) {
+        final id = r['id'] as String;
+        final d = await http.delete(p.base.resolve('Communication/$id'));
+        expect(d.statusCode, anyOf(200, 204), reason: 'the harness');
+      }
+    }
     final gone = await http.delete(p.base.resolve('Device/$was'));
     expect(gone.statusCode, anyOf(200, 204), reason: 'the harness');
     final c = await p.restart();
@@ -487,6 +503,37 @@ void main() {
         });
       }
     }
+
+    // Added with the fixes: the review reported this by reading.
+    test("N5 Alice's join of her chat with Bob was cut short, and every "
+        'try to join it fails from then on. Her chat with Carol '
+        'opens (the plan, thirty-fifth review: one conversation whose '
+        'catch-up fails "stays stuck" and the others go on)', () async {
+      final a = phone('alice-phone')
+        ..retry = const Duration(hours: 6)
+        ..inviteWait = const Duration(seconds: 1);
+      final b = phone('bob-phone');
+      final cp = phone('carol-phone');
+      await a.start();
+      final bob = await b.start();
+      await cp.start();
+      await bob.open(a.name);
+      final alice = await again(a);
+      await cutShort(a, b);
+      var failed = 0;
+      a.faults.on = (call, inv) {
+        if (call == 'k:rejoin') {
+          failed++;
+          throw const KeysError('the harness: this chat cannot be joined');
+        }
+      };
+      final gave = await outcome(() => alice.open(cp.name));
+      await outcome(() => alice.open(b.name));
+      a.faults.on = null;
+      expect(failed, greaterThan(0), reason: 'the harness: ${told(a)}');
+      expect(gave, isA<Conversation>(), reason: '$gave\n${told(a)}');
+      expect(await outcome(() => alice.open(b.name)), isA<Conversation>());
+    });
 
     for (final how in ['no death', 'a death', 'her offer refused']) {
       test("N2 ($how) Alice joins from Bob's snapshot and "

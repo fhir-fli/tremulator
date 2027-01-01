@@ -393,8 +393,8 @@ seconds).
   server still has it. If that processing is refused (the app died after
   processing, or the epoch has moved), the row stays, the copy is
   acknowledged, and it is not reported as undecryptable. openmls processes
-  a later message while an earlier inspected one waits, up to 5 generations
-  back (`sender_ratchet_max_out_of_order`, config.rs), and not across epochs
+  a later message while an earlier inspected one waits, up to 1000 generations
+  back (`sender_ratchet_max_out_of_order`, set in KeyStore), and not across epochs
   (`max_past_epochs` 0). The row is saved before processing in every case;
   the collect crash tests check that none of this loses a message.
 - The rest of the state in the table is written as it changes and read at
@@ -1525,6 +1525,51 @@ seconds).
   count (10 to 15 for 5 messages: a Device lookup for each peer at each
   send, since the thirty-ninth review); C3's and F1's own harness checks,
   which named the old order of steps (F1 now fails at both places).
+
+- **Forty-first fresh review (2026-12-31)**, on 7b8d5e57: 55 new tests
+  (review41_test.dart), 15 failing, each 3 of 3 alone; nine faults, all
+  fixed the same day on branch r41-fixes.
+  1. The join from the snapshot ran with the invitation waiting on the
+     server (M1, brought in by the fortieth's fix 8): a collect also
+     catches up every other chat, so on a slow link the last one had read
+     what waits long before. The server is now asked just before the join
+     whether an invitation into that chat waits; no answer within the
+     wait means no join. This takes the place of fixes 4 and 8 of the
+     fortieth review, whose conditions on the last collect are gone.
+  2. A message from a Device since deleted, its phone registered again,
+     for a chat not joined yet, went with no row (K1). The chat's maker is
+     then read from the snapshot beside its first commit.
+  3. What was sent to a Device id its phone had left was never collected
+     (R3). The phone keeps every id it has had and collects, and is woken,
+     for all of them.
+  4. An invitation that came while a first join from the snapshot was cut
+     short was refused and deleted (N3). It is now joined, and the
+     unfinished join given up.
+  5. A first join refused by the server, or found out of step after a
+     death, was finished as a plain rejoin, without the check of the
+     members (N2): a third phone in the chat read what was written. The
+     note now stays until the server takes the join.
+  6. An invitation kept over a dead link went to the Device its peer had
+     when the chat was made (W1). Looked up when it goes.
+  7. A store failure during a send was thrown as the store's own error
+     with the message in the outbox, or already sent (O2, O4). The app is
+     told "not sent yet", or nothing if it went.
+  8. A message the link held while more than five later ones went was
+     refused by the peer (O1; openmls `sender_ratchet_max_out_of_order`,
+     5 by default). Now 1000, as far as openmls skips forward. RFC 9750
+     section 7 leaves the number to the application; libsignal keeps 2000
+     (consts.rs, MAX_MESSAGE_KEYS). The cost: the key of a message that
+     has not come is kept until the epoch ends.
+  9. A collect stopped after a rejoin the server refused, and with no
+     wake-up the peer's next message was unreadable (R1). It rejoins
+     again, up to five times, then on the retry timer.
+  And one the review reported by reading: a first join that fails every
+  time stopped Start chat with anyone else (N5, added and seen failing).
+  Tests changed: in review40_test and review41_test "her invitation is
+  lost" took place by the phone getting a new Device id, which by fix 3 no
+  longer loses it; the harness now takes the invitation off the server.
+  Not covered: a peer's commit landing during the recipient lookup (D9),
+  faults on both phones at once in this code, the web history.
 
 ## Proof
 

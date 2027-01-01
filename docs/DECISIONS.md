@@ -353,8 +353,8 @@ message is our choice; neither draft says how a report travels.
   the drain's place; sixth review), again until a read finds nothing new. Not caught: an acknowledgement landing during that
   last read, which needs both at once. Within one millisecond fhirant
   lists blobs by id, a random UUID, and a message more than 5 generations
-  behind the newest read is refused (openmls
-  `sender_ratchet_max_out_of_order`), so the drain and every collect
+  behind the newest read was refused (openmls
+  `sender_ratchet_max_out_of_order`; 1000 since 2026-12-31), so the drain and every collect
   read every page first and handle them in stored-time order to the
   microsecond, which fhir_db stamps at least 1 µs apart (`versionStamps`,
   read, not measured: in the 510-blob test each write took its own

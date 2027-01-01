@@ -193,6 +193,22 @@ void main() {
   /// (Review 39's.)
   Future<Client> again(Phone p) async {
     final was = p.client!.device;
+    // An invitation waiting for it is lost: taken off the server here.
+    // It used to be lost by being addressed to an id its phone had left;
+    // since the forty-first review a phone collects for those ids too
+    // (R3), and would join by it.
+    final waiting = await http.get(
+      p.base.resolve('Communication?recipient=Device/$was&_count=100'),
+    );
+    final found = jsonDecode(waiting.body) as Map<String, dynamic>;
+    for (final e in found['entry'] as List<dynamic>? ?? const <dynamic>[]) {
+      final r = (e as Map<String, dynamic>)['resource'] as Map<String, dynamic>;
+      if (jsonEncode(r['category']).contains('"${Label.welcome.code}"')) {
+        final id = r['id'] as String;
+        final d = await http.delete(p.base.resolve('Communication/$id'));
+        expect(d.statusCode, anyOf(200, 204), reason: 'the harness');
+      }
+    }
     final gone = await http.delete(p.base.resolve('Device/$was'));
     expect(gone.statusCode, anyOf(200, 204), reason: 'the harness');
     final c = await p.restart();

@@ -451,5 +451,27 @@ class KeyStore {
     now: now,
   );
 
-  MlsGroupConfig _config() => MlsGroupConfig.defaultConfig(ciphersuite: suite);
+  /// openmls's defaults, but for how far behind the newest message read
+  /// from a sender an older one may be: 5 by default, so a message the
+  /// link held while six later ones went was refused ("Generation is too
+  /// old") and lost for good (O1, forty-first fresh review 2026-12-31,
+  /// measured). As far back as openmls will skip forward (its
+  /// `maximum_forward_distance`, 1000): whatever was skipped can be read
+  /// when it comes. RFC 9750 section 7 leaves the number to the
+  /// application; libsignal keeps 2000 (consts.rs, MAX_MESSAGE_KEYS, read
+  /// 2026-12-31). The cost: the key of a message that has not come is kept
+  /// until the epoch ends; a used one is deleted at once, as before.
+  MlsGroupConfig _config() {
+    final d = MlsGroupConfig.defaultConfig(ciphersuite: suite);
+    return MlsGroupConfig(
+      ciphersuite: d.ciphersuite,
+      wireFormatPolicy: d.wireFormatPolicy,
+      useRatchetTreeExtension: d.useRatchetTreeExtension,
+      maxPastEpochs: d.maxPastEpochs,
+      paddingSize: d.paddingSize,
+      senderRatchetMaxOutOfOrder: d.senderRatchetMaxForwardDistance,
+      senderRatchetMaxForwardDistance: d.senderRatchetMaxForwardDistance,
+      numberOfResumptionPsks: d.numberOfResumptionPsks,
+    );
+  }
 }

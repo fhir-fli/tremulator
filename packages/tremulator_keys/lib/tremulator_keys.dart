@@ -15,6 +15,7 @@ export 'src/history_io.dart'
     hide secureDeleteOf;
 export 'src/identity.dart';
 export 'src/key_store.dart';
-export 'src/mls_message.dart' show peekAuthenticatedData, safeAad, safeAadItems;
+export 'src/mls_message.dart'
+    show peekAuthenticatedData, safeAad, safeAadItems, signerKeyOf;
 export 'src/peek.dart';
 export 'src/vault.dart';
