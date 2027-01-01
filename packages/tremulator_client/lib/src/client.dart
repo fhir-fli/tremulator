@@ -2183,6 +2183,7 @@ class Client {
         !_checked.contains(k) ||
         _rejoining.containsKey(k) ||
         _unoffered.containsKey(k) ||
+        _belowUnseen.contains(k) ||
         _refusedRejoin.contains(k);
     if (must || looked.lost) {
       try {
@@ -5025,6 +5026,25 @@ class Client {
   /// this client started. A send in any other runs one first.
   final Set<String> _checked = {};
 
+  /// Conversations (hex) where a change of this phone's own was taken, and
+  /// the one that led to it not looked for since. A server put back to an
+  /// earlier day just as the change went to it holds the change and nothing
+  /// under it, which the other can never follow; seen by nobody, as this
+  /// phone finds its own epoch there (M1 of the fifty-fifth fresh review,
+  /// seed 43, 2027-01-01, by its log). Looked for before this phone next
+  /// writes, and at its first catch-up after a start.
+  final Set<String> _belowUnseen = {};
+
+  /// Whether this phone made the commit [e], by the snapshot beside it.
+  bool _isOwn(Envelope e) {
+    try {
+      return e.extra.isNotEmpty &&
+          _sameBytes(signerKeyOf(e.extra[0]), keys.identity.publicKey);
+    } on KeysError {
+      return false;
+    }
+  }
+
   Future<int> _catchUpNow(Conversation held, {BigInt? upTo}) async {
     final k = conversationKey(held.id);
     var c = held;
@@ -5360,7 +5380,22 @@ class Client {
       // measured: the phone could not give it back).
       _keepCommit(k, current, ours.bytes, ours.extra);
       _heard(k, current, await _madeBy(c, ours));
+      if ((!_checked.contains(k) || _belowUnseen.contains(k)) && _isOwn(ours)) {
+        try {
+          await _putBack(c, current - BigInt.one);
+        } on MailboxError catch (e) {
+          if (!_refusedForGood(e)) {
+            rethrow;
+          }
+          report({
+            'event': 'put-back-refused',
+            'conversation': k,
+            'error': e.message,
+          });
+        }
+      }
     }
+    _belowUnseen.remove(k);
     _refusedRejoin.remove(k);
     if (rejoinUnoffered) {
       // In step, or with nothing on the server to rejoin from: the rejoin
@@ -5938,6 +5973,7 @@ class Client {
     if (accepted) {
       // A first join, now made ([_finishRejoin]).
       _rejoining.remove(k);
+      _belowUnseen.add(k);
     }
     _saveState();
     if (accepted) {

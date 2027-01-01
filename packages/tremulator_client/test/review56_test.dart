@@ -1188,6 +1188,48 @@ void main() {
         expect(bad, isEmpty, reason: bad.join('\n'));
       }, timeout: long);
     }
+
+    for (final rejoins in [false, true]) {
+      test(
+        "D4 the server is put back just as Dana's "
+        '${rejoins ? 'rejoin' : 'key change'} goes to it, to before the '
+        'change under it, which Bob, away, never had: it holds the later '
+        'one alone. Each then reads the other (the plan, fiftieth, 10)',
+        () async {
+          final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+          await bothFinish(d, b, rounds: 1);
+          final backup = await held(server.base, 'Communication');
+          if (rejoins) {
+            await breakStep(d, c);
+          } else {
+            await d.client!.refreshKeys(its(d, c));
+          }
+          var put = false;
+          d.wire.gate = (what, posted) async {
+            if (!put && posted == Label.commit.code) {
+              put = true;
+              await putBack(server.base, backup);
+            }
+          };
+          await outcome(
+            rejoins
+                ? d.client!.collect
+                : () => d.client!.refreshKeys(its(d, c)),
+          );
+          d.wire.gate = null;
+          expect(put, isTrue, reason: 'the harness');
+          await outcome(() => d.client!.send(its(d, c), 'hers'));
+          await bothFinish(b, d);
+          await outcome(() => b.client!.send(its(b, c), 'his'));
+          await bothFinish(d, b);
+          expect(
+            [b.got.last, d.got.lastOrNull],
+            ['hers', 'his'],
+            reason: '${told(d)}\n${told(b)}',
+          );
+        },
+      );
+    }
   });
 
   group('a snapshot beside a key change that is not its own (the plan, '

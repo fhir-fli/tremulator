@@ -2095,6 +2095,32 @@ seconds).
   client's sockets say "Cannot add event after closing"). What it writes to
   a closed side now goes nowhere.
 
+- **Fifty-sixth fresh review (2027-01-01)**, on 3bbd42f7: 77 new tests
+  (review56_test.dart), 13 failing each time: four faults, closed the same
+  day on branch r56-fixes. All are older than the fifty-fifth's fixes.
+  1. A server that went down as a phone rejoined, and came back from a backup
+     without the change before, was given the rejoin alone: a gap neither
+     phone could cross (D1, D2). What the server lost is given back first.
+     The suite on the fifty-fifth's fixes met the same gap another way
+     (review55 M1, seed 43): the server put back just as the change went to
+     it. After each change of its own, before it next writes, and at its
+     first catch-up after a start, a phone looks for the commit under it (D4,
+     ours: fails with that look off).
+  2. A key package used since the backup was handed out again, and the one
+     who took it was not read (S1, S2). A phone that gives commits back
+     counts its key packages after that collect. If someone took one before,
+     the invitation matches no key held: the phone then joins the sender's
+     chat from the snapshot, as by a tap on Start chat, unless a good
+     invitation waits. What was written before that cannot be read, its key
+     being gone (RFC 9420 section 16.8), and a row counts it: S1's second
+     case asked for it to be read, and now asks for the row.
+  3. Start chat timed its wait by the phone's clock (T1: set back two
+     minutes, no answer). It uses the time since the app started.
+  4. Start chat on a chat held failed when the link went between its first
+     two requests (O1). The chat is given.
+  T1 needs the clock moved: tool/client_suite.sh runs it with the
+  fifty-fifth's.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
