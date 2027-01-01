@@ -1676,6 +1676,45 @@ seconds).
   the server for the escaped name; C6 sets the hour to 2 s. Not settled: a
   new message can overtake an older unsent one in the same chat.
 
+- **Forty-fifth fresh review (2026-12-31)**, on b1202729: 32 new tests
+  (review45_test.dart), 17 failing, each 3 of 3; fourteen faults, all
+  closed the same day on branch r45-fixes. Eleven fail on e97c016c too.
+  1. A wake-up connection that died silently was never noticed (W1). It is
+     pinged every 30 s and closed if no pong comes in as long again; the
+     client then connects anew. The interval is ours; its battery cost is
+     unmeasured.
+  2. Key packages past their lifetime were handed out first (S3). The
+     newest goes first.
+  3. Every start added five (S4). The stock is counted, and those with
+     less than a third of their lifetime left, or not of this key store,
+     are replaced.
+  4. Those taken by an open that never ended were not replaced (S1).
+     Counted at the hourly look too.
+  5. A look that failed was not tried again (S2). Tried again, each wait
+     twice the last.
+  6. A message its reader had could be neither sent nor given up on, when
+     it was too old or the reader's Device gone (G2, G3). One that was
+     ticked is filed as sent; a copy still on the server is taken back.
+  7. Ruled (G8): with the answer lost, no copy on the server and no tick,
+     nobody can know whether a message arrived. Giving up on it removes it.
+     Its record is kept aside, encrypted, until the message's limit, and if
+     a tick for it comes it is filed as sent.
+  8. A store failure in the collect `discard` makes was taken as no tick
+     (G1). The collect is made again.
+  9. Copies under a former Device id were not looked for (G4).
+  10. Nor those a page moved past (G5).
+  11. A failed removal left the message untried (G1).
+  12. The server's clock jumping ahead for 3 s ended the tries (C1). A
+      message written in this run is aged by the time since boot as well.
+  13. The hourly look did not act on a sign-in refusal (R1).
+  14. A message over the server's size limit held the later ones in its
+      chat (O1). It stays, shown not sent, and they go.
+
+  Tests changed: G8 expected "not removed", and now has the ruling (7);
+  review36's kill sweep looked whether the app was dead before the look at
+  its own Device had ended (found by the whole run on the forty-fourth's
+  fixes, O4).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
