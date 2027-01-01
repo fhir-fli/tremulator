@@ -153,7 +153,9 @@ class KeyStore {
 
   /// Whether [keyPackage], one waiting on the server for others to take, is
   /// this store's own and has a third of its [keyPackageLifetime] left: one
-  /// with less is replaced before anybody is refused it.
+  /// with less is replaced before anybody is refused it. Nor one made later
+  /// than now, by a phone clock since put back: it is not valid yet (K2,
+  /// forty-sixth fresh review 2027-01-01, measured).
   Future<bool> packageFresh(Uint8List keyPackage) async {
     final DateTime? made;
     try {
@@ -162,6 +164,7 @@ class KeyStore {
       return false;
     }
     return made != null &&
+        !made.isAfter(now()) &&
         now().difference(made) < keyPackageLifetime * (2 / 3);
   }
 

@@ -565,6 +565,19 @@ class Client {
   /// fifty, and the old ones were handed out after their lifetime (S3, S4,
   /// forty-fifth fresh review 2026-12-31, measured).
   Future<void> _topUp() async {
+    // Cleared first: a chat joined while this runs is counted by the next
+    // (K1, forty-sixth fresh review 2027-01-01, measured: 2 of 5 left for
+    // an hour).
+    _stockTaken = false;
+    try {
+      await _countStock();
+    } on Object {
+      _stockTaken = true;
+      rethrow;
+    }
+  }
+
+  Future<void> _countStock() async {
     final stale = <String>[];
     var fresh = 0;
     for (final p in await mailbox.ownKeyPackages()) {
@@ -587,7 +600,6 @@ class Client {
     for (final id in stale) {
       await mailbox.acknowledge(id);
     }
-    _stockTaken = false;
     _stockLooked = _since.elapsed;
   }
 
@@ -626,9 +638,14 @@ class Client {
   /// review 2026-12-31, measured); asked inside the collect, one answer that
   /// hung held new messages back (C3, forty-fourth, measured).
   void _look() {
-    if (_closed || _refused || !_registered || _looking != null) {
+    if (_closed || _refused || !_registered) {
       return;
     }
+    if (_looking != null) {
+      _lookOnceMore = true;
+      return;
+    }
+    _lookOnceMore = false;
     _lookAgain?.cancel();
     _lookAgain = null;
     _looking = _lookNow()
@@ -649,9 +666,17 @@ class Client {
             }
           },
         )
-        .whenComplete(() => _looking = null);
+        .whenComplete(() {
+          _looking = null;
+          // Asked for meanwhile. After a failure the timer does it.
+          if (_lookOnceMore && _lookAgain == null) {
+            _look();
+          }
+        });
   }
 
+  /// Whether a look was asked for while one ran.
+  bool _lookOnceMore = false;
   Timer? _lookAgain;
   int _lookFailures = 0;
 
@@ -2325,15 +2350,16 @@ class Client {
       if (_refusedSize.contains(id)) {
         continue;
       }
-      // Younger than the limit by the time since boot, if written in this
-      // run, whatever the server's clock says: one that jumped ahead for 3 s
-      // ended the tries (C1, forty-fifth fresh review 2026-12-31,
-      // measured).
+      // One written in this run is as old as the time since boot says,
+      // whatever the server's clock does: one that jumped ahead for 3 s
+      // ended the tries (C1, forty-fifth fresh review 2026-12-31, measured),
+      // and one that had been an hour ahead let a message go after its limit
+      // (Q1, forty-sixth, measured).
       final queued = _queuedAt[id];
-      if (!clock.mayResend(q, limit) &&
-          (queued == null ||
-              clock.confirmed == null ||
-              mailbox.uptime() - queued >= limit)) {
+      final young = queued == null
+          ? clock.mayResend(q, limit)
+          : clock.confirmed != null && mailbox.uptime() - queued < limit;
+      if (!young) {
         continue;
       }
       final String hex;
@@ -2430,7 +2456,11 @@ class Client {
       // Unless it was written in this run and no send of it began, it may
       // have arrived all the same: kept aside until its limit, to come back
       // if its recipient's tick does ([_comeBack]).
-      if (_begun.contains(id) || !_queuedAt.containsKey(id)) {
+      // Not one the server refused for its size: that never arrived, and
+      // 17 MB kept here was written again at every save (G7, forty-sixth
+      // fresh review 2027-01-01, measured).
+      if (!_refusedSize.contains(id) &&
+          (_begun.contains(id) || !_queuedAt.containsKey(id))) {
         final q = _queuedAs(m);
         if (q != null) {
           _givenUp[id] = (
@@ -2467,17 +2497,24 @@ class Client {
       // Not removed, so it is still to be sent (G1, forty-fifth fresh
       // review 2026-12-31, measured: it was not tried again).
       _givenUp.remove(id);
+      // A copy still being taken back would be the one sent next.
+      await _takingBack[id];
       _retrySends(conversationKey(m.conversation));
       if (e is KeysError) {
         throw MailboxError('not removed: the key store (${e.message})');
       }
       rethrow;
     } finally {
+      _takingBack.remove(id)?.ignore();
       _delivering.remove(id)?.ignore();
       done.complete();
     }
     return true;
   }
+
+  /// Copies of a message being given up on that are being deleted from the
+  /// server, by message id (hex). Never fails.
+  final Map<String, Future<void>> _takingBack = {};
 
   Queued? _queuedAs(UnsentMessage m) => history
       .outbox()
@@ -2492,15 +2529,30 @@ class Client {
   >
   _givenUp = {};
 
+  /// When a message written at [written] is shown, the time the server
+  /// stored it being unknown. Our reading of the server's clock is its Date,
+  /// cut to the second, so up to a second early: without that second it
+  /// stood before one sent just ahead of it (G1b, forty-sixth fresh review
+  /// 2027-01-01, measured).
+  static DateTime _shownAt(DateTime written) =>
+      written.add(const Duration(seconds: 1));
+
   /// Files given-up message [hex] as sent: a tick for it has come, so it
   /// was. Ruled 2026-12-31 (G8, forty-fifth fresh review): until the tick
   /// nobody can know, and the person may not be held to a message they gave
   /// up on; after it, the message stands for both.
   Future<void> _comeBack(String hex) async {
-    final g = _givenUp[hex]!;
+    // Until its removal has ended: filed before that, it was removed after
+    // (G3b, forty-sixth fresh review 2027-01-01, measured).
+    await _delivering[hex];
+    final g = _givenUp[hex];
+    if (g == null) {
+      // Not removed after all.
+      return;
+    }
     final id = bytesOfHex(hex);
     // Noted first: taken by everyone, so that no resend takes it up.
-    _unfiled[hex] = g.written;
+    _unfiled[hex] = _shownAt(g.written);
     Queued? row() =>
         history.outbox().where((q) => _sameBytes(q.id, id)).firstOrNull;
     if (row() == null && history.findId(id) == null) {
@@ -2515,7 +2567,7 @@ class Client {
     }
     final q = row();
     if (q != null) {
-      await _fileSent(q.row, q.id, g.written);
+      await _fileSent(q.row, q.id, _shownAt(g.written));
     } else {
       _unfiled.remove(hex);
     }
@@ -2543,7 +2595,7 @@ class Client {
         await _fileSent(
           q.row,
           q.id,
-          _firstTimes[hex] ?? clock.writtenOf(q) ?? clock.hiding,
+          _firstTimes[hex] ?? _shownAt(clock.writtenOf(q) ?? clock.hiding),
         );
       }
       return true;
@@ -2562,18 +2614,27 @@ class Client {
       // A record that cannot be read is never sent either ([_resendNow]).
       return false;
     }
+    // Past [_askFor] nothing more is taken back: the message may be on its
+    // way again by then, and its new copy was deleted, shown as sent (G5,
+    // forty-sixth fresh review 2027-01-01, measured).
+    var over = false;
     try {
       await () async {
         await _register();
         for (final e in await mailbox.uncollected()) {
+          if (over) {
+            return;
+          }
           if (_frankOf(e.bytes) == tag) {
-            await mailbox.acknowledge(e.id);
+            final taking = mailbox.acknowledge(e.id);
+            _takingBack[hex] = taking.then((_) {}, onError: (_) {});
+            await taking;
           }
         }
         // Collected already: its tick then waits here. Again if the collect
         // broke off, a store's failure among the causes (G1, forty-fifth,
         // measured).
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < 3 && !over; i++) {
           try {
             await collect();
             await _inFlight;
@@ -2593,6 +2654,7 @@ class Client {
     } on Object catch (e) {
       report({'event': 'discard-unasked', 'message-id': hex, 'error': '$e'});
     }
+    over = true;
     return ticked();
   }
 
