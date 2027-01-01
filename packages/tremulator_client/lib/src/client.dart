@@ -1969,6 +1969,7 @@ class Client {
         // As above.
       }
       report({'event': 'sent-unfiled', 'message-id': hex, 'error': e.message});
+      _retrySends();
     }
   }
 
@@ -2008,10 +2009,24 @@ class Client {
   /// as not sent ([unsent]). A message every recipient has already (its
   /// filing failed) is filed, not sent. Runs after sign-in and after each
   /// collect; one run at a time, and a message being sent meanwhile is
-  /// left to its sender.
-  Future<void> resendOutbox() =>
-      _resending ??= _resendNow().whenComplete(() => _resending = null);
+  /// left to its sender. Asked for while one runs, it goes round again: the
+  /// run may be past a message that can go now.
+  Future<void> resendOutbox() {
+    if (_resending != null) {
+      _resendAgain = true;
+    }
+    return _resending ??= _resendRounds().whenComplete(() => _resending = null);
+  }
+
   Future<void>? _resending;
+  bool _resendAgain = false;
+
+  Future<void> _resendRounds() async {
+    do {
+      _resendAgain = false;
+      await _resendNow();
+    } while (_resendAgain && !_closed && !_refused);
+  }
 
   /// The resend a start or a collect begins and nobody waits for. Its
   /// failure is reported, not thrown: nothing would catch it (thirty-third
@@ -2129,10 +2144,10 @@ class Client {
         failed.add(conversationKey(q.conversation));
       }
     }
-    if (failed.isEmpty) {
-      _sendRetries = 0;
-    } else {
+    if (failed.isNotEmpty) {
       _retrySends();
+    } else if (_unfiled.isEmpty) {
+      _sendRetries = 0;
     }
   }
 
@@ -2695,7 +2710,8 @@ class Client {
       // Not from an epoch the server refused: a change made there was
       // taken, and the message after it nobody could read (B1, forty-third
       // fresh review 2026-12-31, measured).
-      var conversation = await _inStep(given);
+      await _catchUpNow(given);
+      var conversation = await _inStep(_conversations[k] ?? given);
       String? reason;
       if (onlyIfDue) {
         // The catch-up may have applied a change of this phone's own that
