@@ -74,6 +74,16 @@ class MailboxError implements Exception {
   String toString() => 'MailboxError: $message';
 }
 
+/// The server answered, with a status that is not what was asked for. Not a
+/// failed link: the next request may well go.
+class AnswerError extends MailboxError {
+  /// Wraps [message], the server having answered [status].
+  const AnswerError(super.message, this.status);
+
+  /// The HTTP status.
+  final int status;
+}
+
 /// The server will not take a body this large (HTTP 413). Not a failed link:
 /// sent again, it is refused again.
 class TooLarge extends MailboxError {

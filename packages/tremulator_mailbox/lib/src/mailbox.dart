@@ -680,7 +680,7 @@ class Mailbox {
       // back as WebSocketChannelException or TimeoutException; eighteenth
       // fresh review 2026-12-28, measured), and no Subscription left on the
       // server for a socket that never bound.
-      await _deleteSubscription(id);
+      await endSubscription(id);
       if (e is MailboxError) {
         rethrow;
       }
@@ -690,15 +690,18 @@ class Mailbox {
 
   /// Closes [wakeup] and removes its Subscription from the server, so
   /// reconnecting leaves none behind. A failed removal is left: the
-  /// server's Subscription has no socket bound and pings nobody.
-  Future<void> endWakeups(Wakeup wakeup) async {
+  /// server's Subscription has no socket bound and pings nobody. Whether it
+  /// is gone.
+  Future<bool> endWakeups(Wakeup wakeup) async {
     await wakeup.close();
-    await _deleteSubscription(wakeup.subscriptionId);
+    return endSubscription(wakeup.subscriptionId);
   }
 
-  Future<void> _deleteSubscription(String id) async {
+  /// Removes Subscription [id], of a connection there is no more, from the
+  /// server: whether it is gone. Never throws a [MailboxError].
+  Future<bool> endSubscription(String id) async {
     try {
-      await _send(
+      final r = await _send(
         (h) => FhirDeleteRequest(
           base: base,
           resourceType: 'Subscription',
@@ -707,8 +710,10 @@ class Mailbox {
           client: _client,
         ).sendRequest(),
       );
+      return const [200, 204, 404, 410].contains(r.statusCode);
     } on MailboxError {
       // Left on the server; see [endWakeups].
+      return false;
     }
   }
 
@@ -958,8 +963,9 @@ class Mailbox {
       throw TooLarge('${r.request?.method} ${r.request?.url}: 413 ${r.body}');
     }
     if (!ok.contains(r.statusCode)) {
-      throw MailboxError(
+      throw AnswerError(
         '${r.request?.method} ${r.request?.url}: ${r.statusCode} ${r.body}',
+        r.statusCode,
       );
     }
   }

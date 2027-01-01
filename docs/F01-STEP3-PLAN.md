@@ -595,7 +595,7 @@ seconds).
   FormatException. Not covered: a sign-in page on HTTPS cannot answer at
   all, so this matters only on plain HTTP or behind something that ends
   TLS; and closing the client does not remove its Subscription (that needs
-  the server, which close does not wait for).
+  the server, which close does not wait for) (since the fiftieth fresh review it does).
   A nineteenth review found five, measured. The key store writes two
   files one after the other (openmls's database, then the list of
   conversations), and a kill between them broke a conversation for good:
@@ -1885,6 +1885,42 @@ seconds).
   Carol's phone, its Device removed, had registered again: that tap fails
   and the next one works (I1, added). Not shown to be the cause; the test
   now prints why a last Start chat failed.
+
+- **Fiftieth fresh review (2027-01-01)**, on 5ab233f0: 35 new tests
+  (review50_test.dart), 13 failing, each 3 of 3: nine faults and two limits
+  named here before. None came with the forty-eighth's or forty-ninth's
+  fixes (12 of the 13 also fail on fc02e864; N1 was not run there). All
+  closed the same day on branch r50-fixes.
+  1. A store that could not read a message stopped the start (S2).
+  2. The same made `send` fail for a message that had gone (S3), and
+  3. dropped read ticks for good after five tries (S1). Each such read is
+     now a failure of the store, as a write was.
+  4. An invitation or key change the server found too large marked the
+     message behind it too large, and it waited for a restart (L2). Only
+     the message's own refusal counts.
+  5. A key change always too large stopped the chat (L3). It is dropped and
+     the chat goes on in its epoch; one that is due is tried again after
+     `deviceCheck`. Not dropped: a chat's first change, or a rejoin's.
+  6. A tick report too large was sent whole again each time (L1: 51 of 402
+     ticks came). Now in halves until it is taken.
+  7. One blob the server would not delete stopped every other chat (A1),
+  8. and one such key package every send and collect after a start (A2).
+     An answer other than 401 is reported and the blob left until it is
+     next read (`AnswerError`); a failed link still ends the collect.
+  9. The app was not told when the client itself sent a message again (M1).
+     `Client.moved` now says so.
+  10. (limit, thirty-fourth) A server restored from a backup older than a
+     key change left the chat dead after a start (B1, B1b). Each phone keeps
+     its last 16 commits (ours) and puts back those the server has lost, the
+     same bytes, each a conditional create; a server whose answer was wrong
+     keeps its own. Not mended: a backup older than 16 key changes, and a
+     message written in the old epoch by a phone that was behind, before the
+     other phone is back. Messages the backup lacks are gone.
+  11. (limit) Each start left a Subscription on the server (N1). Their ids
+     are kept and removed at the next `listen`; `close` removes its own (N2).
+     One made just before the app is killed, its id not yet saved, stays. A
+     send grew slower over N1 even with one Subscription left (15 to 25 ms):
+     not looked into.
 
 ## Proof
 

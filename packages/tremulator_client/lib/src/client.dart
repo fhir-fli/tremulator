@@ -335,8 +335,11 @@ class Client {
   /// Delivered and seen ticks from the other members, as they arrive.
   Stream<Tick> get ticks => _ticks.stream;
 
-  /// This phone's messages whose time, and so place in the list, changed:
-  /// the recipient's phone told when it has it ([Content.times]).
+  /// This phone's messages whose place changed: the server has taken one
+  /// that was unsent, whoever sent it again (M1, fiftieth fresh review
+  /// 2027-01-01, measured: the app went on showing it unsent), or its time
+  /// did, the recipient's phone having told when it has it
+  /// ([Content.times]).
   Stream<({Uint8List conversation, Uint8List messageId})> get moved =>
       _moved.stream;
   final StreamController<({Uint8List conversation, Uint8List messageId})>
@@ -620,7 +623,7 @@ class Client {
     }
     // After the new ones are there, so that one can be taken all along.
     for (final id in stale) {
-      await mailbox.acknowledge(id);
+      await _acknowledge(id);
     }
     _stockLooked = _since.elapsed;
   }
@@ -1973,8 +1976,20 @@ class Client {
     }
   }
 
+  /// Runs what goes before a message. Too large for the server, that is no
+  /// reason to hold the message back for its size: a failure like any other,
+  /// tried again (L2, fiftieth fresh review 2027-01-01, measured: the
+  /// message stayed after the server took the invitation again).
+  Future<void> _before(Future<void> Function() call) async {
+    try {
+      await call();
+    } on TooLarge catch (e) {
+      throw MailboxError('not sent yet: ${e.message}');
+    }
+  }
+
   Future<void> _deliverNow(Outgoing o) async {
-    await _register();
+    await _before(_register);
     final k = conversationKey(o.conversation);
     late Conversation sealedIn;
     for (var tries = 1; ; tries++) {
@@ -1982,7 +1997,7 @@ class Client {
       // key refresh cannot land between them and leave the message in an
       // epoch the server does not hold (found in review 2026-12-13). The
       // sending itself is outside it: a slow link must not hold a collect.
-      await _locked(k, () async {
+      Future<void> seal() => _locked(k, () async {
         var c = _conversations[k] ?? keys.conversation(o.conversation);
         // One read when nothing moved (the usual case). The full catch-up
         // when the server holds a commit beyond this phone's epoch, when a
@@ -2029,6 +2044,7 @@ class Client {
         }
         sealedIn = c;
       });
+      await _before(seal);
       final sending = _sendToAll(o, sealedIn);
       final bool taken;
       final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
@@ -2241,7 +2257,7 @@ class Client {
       return true;
     }
     o._row = null;
-    await _fileSent(row, o.messageId, time);
+    await _fileSent(o.conversation, row, o.messageId, time);
     return true;
   }
 
@@ -2251,7 +2267,12 @@ class Client {
   /// fresh review 2026-12-27). If the store fails, the row is left; once
   /// its due time is written ([History.sentQueued]) a resend or the next
   /// start files it without sending.
-  Future<void> _fileSent(int row, Uint8List id, DateTime time) async {
+  Future<void> _fileSent(
+    Uint8List conversation,
+    int row,
+    Uint8List id,
+    DateTime time,
+  ) async {
     final hex = hexOf(id);
     try {
       await _stored(() => history.sentQueued(row, id, time, time.add(limit)));
@@ -2261,7 +2282,13 @@ class Client {
         _saveState();
       }
       report({'event': 'sent-kept', 'message-id': hex});
-      await _applyEarlyTicks(id, time);
+      try {
+        await _applyEarlyTicks(id, time);
+      } finally {
+        if (!_moved.isClosed) {
+          _moved.add((conversation: conversation, messageId: id));
+        }
+      }
     } on MailboxError catch (e) {
       // Noted in the client's state too, for a failure before the due time
       // reached the row: until filed the message is not shown unsent, not
@@ -2530,7 +2557,12 @@ class Client {
       // Every recipient has it already (its due time is written only
       // then): filed, not sent again (fourth fresh review 2026-12-27).
       if (_sentToAll(q)) {
-        await _fileSent(q.row, q.id, q.time ?? _unfiled[id]!);
+        await _fileSent(
+          q.conversation,
+          q.row,
+          q.id,
+          q.time ?? _unfiled[id]!,
+        );
         continue;
       }
       if (_refusedSize.contains(id)) {
@@ -2804,7 +2836,7 @@ class Client {
     }
     final q = row();
     if (q != null) {
-      await _fileSent(q.row, q.id, g.shown);
+      await _fileSent(q.conversation, q.row, q.id, g.shown);
     } else {
       _unfiled.remove(hex);
     }
@@ -2829,11 +2861,7 @@ class Client {
       }
       final q = _queuedAs(m);
       if (q != null) {
-        await _fileSent(
-          q.row,
-          q.id,
-          _shownOf(q),
-        );
+        await _fileSent(q.conversation, q.row, q.id, _shownOf(q));
       }
       return true;
     }
@@ -3302,16 +3330,23 @@ class Client {
           // saved meanwhile (another conversation's tick) still has them
           // (second fresh review 2026-12-27). Ticks queued meanwhile go
           // after them.
-          final entries = List.of(_pendingTicks[k]!);
+          final entries = _pendingTicks[k]!
+              .take(_tickMost[k] ?? _pendingTicks[k]!.length)
+              .toList();
           ready = (
             entries: entries,
             outgoing: await _prepare(
               c,
               statusType,
               encodeStatus(entries),
-              times: [
-                for (final e in entries) history.findId(e.messageId)?.time,
-              ],
+              // The store's failure, not this phone unable to encrypt,
+              // which is counted below (S1, fiftieth fresh review
+              // 2027-01-01, measured: dropped after five).
+              times: await _stored(
+                () => [
+                  for (final e in entries) history.findId(e.messageId)?.time,
+                ],
+              ),
             ),
           );
           final queued = _pendingTicks[k]!;
@@ -3319,7 +3354,23 @@ class Client {
           _readyReports[k] = ready;
           _saveState();
         }
-        await deliver(ready.outgoing);
+        try {
+          await deliver(ready.outgoing);
+        } on TooLarge {
+          final n = ready.entries.length;
+          if (n < 2) {
+            rethrow;
+          }
+          // In halves until it is taken. Sent again whole, it and every
+          // tick after it waited for good (L1, fiftieth fresh review
+          // 2027-01-01, measured: 51 of 402 came).
+          _tickMost[k] = n ~/ 2;
+          _readyReports.remove(k);
+          (_pendingTicks[k] ??= []).insertAll(0, ready.entries);
+          report({'event': 'ticks-split', 'conversation': k, 'count': n});
+          _saveState();
+          continue;
+        }
         _tickAgain.remove(k);
         _readyReports.remove(k);
         _saveState();
@@ -3388,6 +3439,10 @@ class Client {
       }
     }
   }
+
+  /// The most ticks in one report, by conversation (hex), once the server
+  /// has refused a larger one in this run.
+  final Map<String, int> _tickMost = {};
 
   /// Key failures in a row before a conversation's ticks are dropped.
   static const _tickKeyTries = 5;
@@ -3576,6 +3631,10 @@ class Client {
   }
 
   Future<void> _keyChangeNow(Conversation c, String k) async {
+    final refused = _changeRefused[k];
+    if (refused != null && _since.elapsed - refused < deviceCheck) {
+      return;
+    }
     try {
       if (await _dueReason(c) != null) {
         await _refresh(c, onlyIfDue: true);
@@ -3592,6 +3651,11 @@ class Client {
       });
     }
   }
+
+  /// When the server last refused a key change as too large, on [_since], by
+  /// conversation (hex): one that is due is not tried again for
+  /// [deviceCheck].
+  final Map<String, Duration> _changeRefused = {};
 
   /// Key changes started by [_keyChangeIfDue] and still running, by
   /// conversation (hex).
@@ -3779,6 +3843,22 @@ class Client {
     }
   }
 
+  /// Deletes blob [id], handled or of no use, from the server. One the server
+  /// answers it will not delete is reported and left, and asked for again
+  /// when it is next read: thrown, it stopped every message behind it, and
+  /// every send after a start (A1, A2, fiftieth fresh review 2027-01-01,
+  /// measured).
+  Future<void> _acknowledge(String id) async {
+    try {
+      await mailbox.acknowledge(id);
+    } on AnswerError catch (e) {
+      if (e.status == 401) {
+        rethrow;
+      }
+      report({'event': 'not-deleted', 'id': id, 'error': e.message});
+    }
+  }
+
   /// The conversation lock a collected blob is claimed under: a message's
   /// or call's conversation, or null for what no drain handles.
   String? _lockKeyOf(Envelope e) {
@@ -3801,7 +3881,7 @@ class Client {
     // Handled already by a catch-up's drain (see [_drain]), which ran to
     // its end under the same lock: only the acknowledgement is left.
     if (!_taken.add(e.id)) {
-      await mailbox.acknowledge(e.id);
+      await _acknowledge(e.id);
       return 0;
     }
     var handled = 0;
@@ -3827,7 +3907,7 @@ class Client {
       unawaited(flushTicks());
       return null;
     }
-    await mailbox.acknowledge(e.id);
+    await _acknowledge(e.id);
     return handled;
   }
 
@@ -3855,6 +3935,40 @@ class Client {
     return next;
   }
 
+  /// The Subscriptions this phone has made and does not know to be gone from
+  /// the server. Kept over a restart: an app that is killed removes none,
+  /// and each start left one (N1, fiftieth fresh review 2027-01-01,
+  /// measured: 40 after 40 starts, and a send took twice as long).
+  final Set<String> _subscriptions = {};
+
+  /// Removes [_subscriptions], with none in use.
+  Future<void> _endOldSubscriptions() async {
+    for (final id in _subscriptions.toList()) {
+      if (_closed) {
+        return;
+      }
+      await _endSubscription(id);
+    }
+  }
+
+  Future<void> _endSubscription(String id) async {
+    if (await mailbox.endSubscription(id)) {
+      _subscriptions.remove(id);
+      _trySave();
+    }
+  }
+
+  Future<void> _endingOld = Future.value();
+
+  /// [_saveState] for what may be lost: a failure is reported.
+  void _trySave() {
+    try {
+      _saveState();
+    } on MailboxError catch (e) {
+      report({'event': 'state-save-failed', 'error': e.message});
+    }
+  }
+
   Future<void> _listening = Future.value();
 
   /// Whether the app asked for wake-ups ([listen]): kept through a dropped
@@ -3871,14 +3985,19 @@ class Client {
     if (old != null) {
       // A second listen replaced the first without closing it (eighteenth
       // fresh review 2026-12-28, traced).
-      await mailbox.endWakeups(old);
+      await old.close();
     }
+    // Beside the new one: the first wake-up does not wait for them. Each
+    // failure is a false, never thrown.
+    _endingOld = _endOldSubscriptions();
     final w = await mailbox.wakeups();
     if (_closed) {
       await mailbox.endWakeups(w);
       return;
     }
     _wakeup = w;
+    _subscriptions.add(w.subscriptionId);
+    _trySave();
     _relistenTimer?.cancel();
     _relistenTimer = null;
     _relistens = 0;
@@ -4017,7 +4136,13 @@ class Client {
     _lookAgain?.cancel();
     _relistenTimer?.cancel();
     _purgeTimer?.cancel();
-    await _wakeup?.close();
+    final wakeup = _wakeup;
+    await wakeup?.close();
+    // Beside the rest, in the same time limit ([Mailbox.hurry]); left if the
+    // link is down, for the next start.
+    final ended = wakeup == null
+        ? Future<void>.value()
+        : _endSubscription(wakeup.subscriptionId);
     try {
       await _inFlight;
     } on Object catch (e) {
@@ -4055,6 +4180,8 @@ class Client {
       await s.then((_) {}, onError: (_) {});
     }
     await _tickWrites;
+    await ended;
+    await _endingOld;
     // Ticks still waiting are kept in [history] and go after the next
     // start (lost only with a history kept in memory): counted, so a run
     // can account for them.
@@ -4606,13 +4733,38 @@ class Client {
       // comes here first (thirteenth fresh review 2026-12-28, measured:
       // "register() first" on the next refreshKeys).
       await _register();
-      final accepted = await mailbox.sendCommit(
-        to: await _others(c),
-        conversation: c.id,
-        epoch: unoffered.epoch,
-        commit: unoffered.change.commit,
-        groupInfo: unoffered.change.snapshot.groupInfo,
-      );
+      var accepted = false;
+      try {
+        accepted = await mailbox.sendCommit(
+          to: await _others(c),
+          conversation: c.id,
+          epoch: unoffered.epoch,
+          commit: unoffered.change.commit,
+          groupInfo: unoffered.change.snapshot.groupInfo,
+        );
+      } on TooLarge catch (e) {
+        final now = await c.epoch();
+        if (now == BigInt.zero || now >= unoffered.epoch) {
+          // The chat's first, or a rejoin's: nothing can be said without it.
+          rethrow;
+        }
+        // A new key for this phone, and the chat goes on without one: the
+        // change is dropped. Offered again before every message, it stopped
+        // them all (L3, fiftieth fresh review 2027-01-01, measured). Kept
+        // if the server has one for that epoch: an earlier offer may have
+        // been taken with the answer lost, and the walk below applies it.
+        if (await mailbox.commitAfter(c.id, now) == null) {
+          await c.discard();
+          _offeredCommits.remove(k);
+          _changeRefused[k] = _since.elapsed;
+        }
+        report({
+          'event': 'commit-too-large',
+          'conversation': k,
+          'epoch': '${unoffered.epoch}',
+          'error': e.message,
+        });
+      }
       // Taken or refused, the walk below applies it (see _applyOwn).
       _unoffered.remove(k);
       _saveState();
@@ -4630,7 +4782,10 @@ class Client {
     // (the library applies an external join at once).
     final current = await c.epoch();
     if (current > BigInt.zero) {
-      final mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+      var mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+      if (mine == null && !rejoinUnoffered && await _putBack(c, current)) {
+        mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+      }
       if (mine == null) {
         // The server holds no commit for this phone's epoch: a rejoin's
         // commit never reached it, and the offer is not in memory (a
@@ -4765,6 +4920,7 @@ class Client {
       try {
         await c.receive(next.bytes);
         applied++;
+        _keepCommit(k, epoch + BigInt.one, next.bytes, next.extra);
       } on BytesRefused catch (err) {
         // This phone's own held change, read back: the library recognises
         // its own commit but refuses to process it, asking for it to be
@@ -4773,6 +4929,7 @@ class Client {
         // the one it leads to. Does nothing if none is held.
         if (await _applyOwn(c, next)) {
           applied++;
+          _keepCommit(k, epoch + BigInt.one, next.bytes, next.extra);
           continue;
         }
         if (epoch == BigInt.zero) {
@@ -4797,6 +4954,112 @@ class Client {
         return applied + await _rejoin(c, next, epoch + BigInt.one);
       }
     }
+  }
+
+  /// The commits kept of conversation [k] (hex), by the epoch each leads to:
+  /// commit and snapshot, hex.
+  Map<String, Object?> _commitsOf(String k) {
+    final kept = history.state('commits-$k');
+    return kept == null
+        ? {}
+        : jsonDecode(utf8.decode(kept)) as Map<String, Object?>;
+  }
+
+  /// How many of a conversation's last commits a phone keeps. Ours: a server
+  /// restored from a backup older than this many key changes is not mended.
+  static const _commitsKept = 16;
+
+  /// Keeps the commit the server holds for [epoch] of [k], just applied or
+  /// taken, so that it can be put back ([_putBack]). Nothing in it is
+  /// secret: the server holds the same bytes.
+  void _keepCommit(
+    String k,
+    BigInt epoch,
+    Uint8List commit,
+    List<Uint8List> extra,
+  ) {
+    if (extra.isEmpty) {
+      return;
+    }
+    try {
+      final kept = _commitsOf(k)
+        ..remove('$epoch')
+        ..['$epoch'] = [hexOf(commit), hexOf(extra[0])];
+      while (kept.length > _commitsKept) {
+        kept.remove(kept.keys.first);
+      }
+      history.setState(
+        'commits-$k',
+        Uint8List.fromList(utf8.encode(jsonEncode(kept))),
+      );
+    } on KeysError catch (e) {
+      // The change stands all the same.
+      report({
+        'event': 'commit-unkept',
+        'conversation': k,
+        'error': e.message,
+      });
+    }
+  }
+
+  /// Forgets the commits kept of [k]: this phone goes by another copy of the
+  /// conversation from here.
+  void _dropCommits(String k) {
+    try {
+      if (history.state('commits-$k') != null) {
+        history.setState('commits-$k', null);
+      }
+    } on KeysError {
+      // Left: [_putBack] offers only those that lead to its own epoch, and
+      // the server keeps what it holds.
+    }
+  }
+
+  /// Gives the server back the commits that led to [current], the epoch this
+  /// phone is in, where it holds none: a server restored from a backup made
+  /// before them. Until then nobody could write in the chat again after a
+  /// start (B1, fiftieth fresh review 2027-01-01, measured). True if any was
+  /// offered.
+  ///
+  /// The same bytes under the same epoch, each a conditional create
+  /// ([Mailbox.sendCommit]), oldest first: a server that holds one after
+  /// all, its answer having been wrong, keeps its own, and the self-check
+  /// goes by that.
+  Future<bool> _putBack(Conversation c, BigInt current) async {
+    final k = conversationKey(c.id);
+    final kept = await _stored(() => _commitsOf(k));
+    final lost = <(BigInt, Uint8List, Uint8List)>[];
+    for (var e = current; e > BigInt.zero; e -= BigInt.one) {
+      if (kept['$e'] case [final String commit, final String info]) {
+        if (await mailbox.commitAfter(c.id, e - BigInt.one) != null) {
+          break;
+        }
+        lost.add((e, bytesOfHex(commit), bytesOfHex(info)));
+      } else {
+        break;
+      }
+    }
+    if (lost.isEmpty) {
+      return false;
+    }
+    await _register();
+    final to = await _others(c);
+    for (final (epoch, commit, info) in lost.reversed) {
+      final accepted = await mailbox.sendCommit(
+        to: to,
+        conversation: c.id,
+        epoch: epoch,
+        commit: commit,
+        groupInfo: info,
+      );
+      report({
+        'event': 'commit-put-back',
+        'conversation': k,
+        'epoch': '$epoch',
+        'commit-accepted': accepted,
+      });
+    }
+    return true;
   }
 
   /// Why [c], just joined, is not the conversation the server holds under
@@ -4909,6 +5172,7 @@ class Client {
       }
       rethrow;
     }
+    _dropCommits(k);
     await stale.destroy();
     return _finishRejoin(k);
   }
@@ -5093,6 +5357,7 @@ class Client {
     }
     _saveState();
     if (accepted) {
+      _keepCommit(k, epoch, change.commit, [change.snapshot.groupInfo]);
       try {
         await _drain(c);
         await c.confirm();
@@ -5326,7 +5591,7 @@ class Client {
         _taken.remove(e.id);
         rethrow;
       }
-      await mailbox.acknowledge(e.id);
+      await _acknowledge(e.id);
     }
     if (ticksWaiting > 0) {
       // Once the change under way is done. No collect may come for a while,
@@ -6295,7 +6560,7 @@ class Client {
     if (shown == null) {
       return;
     }
-    final row = history.findId(bytesOfHex(hex));
+    final row = await _stored(() => history.findId(bytesOfHex(hex)));
     if (row != null) {
       await _stored(
         () => _adoptTime(
@@ -6326,7 +6591,10 @@ class Client {
     if (early == null) {
       return;
     }
-    await _writeEarly(history.find(id, sent.add(limit)), early);
+    await _writeEarly(
+      await _stored(() => history.find(id, sent.add(limit))),
+      early,
+    );
     // Forgotten only once the row holds them: a crash before this point
     // keeps them, and the next start writes them (second fresh review
     // 2026-12-27).
@@ -6401,7 +6669,10 @@ class Client {
         continue;
       }
       try {
-        await _writeEarly(history.findId(bytesOfHex(hex)), early);
+        await _writeEarly(
+          await _stored(() => history.findId(bytesOfHex(hex))),
+          early,
+        );
         _earlyTicks.remove(hex);
         _saveState();
       } on MailboxError catch (e) {
@@ -6454,6 +6725,7 @@ class Client {
       },
       'opening': _opening,
       'devices': _myDevices.toList(),
+      'subscriptions': _subscriptions.toList(),
       'unsettled': _unsettled,
       'peers': _peers,
       'rejoining': {
@@ -6585,6 +6857,9 @@ class Client {
     }
     _myDevices.addAll(
       ((s['devices'] as List<Object?>?) ?? const []).cast<String>(),
+    );
+    _subscriptions.addAll(
+      ((s['subscriptions'] as List<Object?>?) ?? const []).cast<String>(),
     );
     for (final MapEntry(:key, :value) in part('unsettled').entries) {
       _unsettled[key] = value as String?;

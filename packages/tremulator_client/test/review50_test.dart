@@ -1045,6 +1045,46 @@ void main() {
       );
     });
 
+    // Added with the fixes.
+    test('B1b from a backup made before two key changes, hers and his, with '
+        'nothing written since; both apps are started again. Hers puts both '
+        'back, and the chat goes on with no row', () async {
+      final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+      final before = {for (final r in await held('Communication')) r['id']};
+      await d.client!.refreshKeys(c);
+      await finish(b.client!);
+      await b.client!.refreshKeys(b.realKeys.conversation(c.id));
+      await finish(d.client!);
+      for (final r in await held('Communication')) {
+        if (!before.contains(r['id'])) {
+          await remove(r);
+        }
+      }
+      await d.restart();
+      await b.restart();
+      await d.client!.send(d.realKeys.conversation(c.id), 'two');
+      await finish(b.client!);
+      await b.client!.send(b.realKeys.conversation(c.id), 'three');
+      await finish(d.client!);
+      expect(
+        [b.got, d.got],
+        [
+          ['one', 'two'],
+          ['three'],
+        ],
+        reason: told(d),
+      );
+      expect(
+        [
+          for (final e in d.log)
+            if (e['event'] == 'commit-put-back') e['commit-accepted'],
+        ],
+        [true, true],
+      );
+      expect(rows(d.client!, c), isEmpty);
+      expect(rows(b.client!, c), isEmpty);
+    });
+
     for (final restart in [false, true]) {
       test('B2 empty (a new one at the same address)${restart ? '; both apps '
                     'are started again' : ''}. Each phone registers again and '
@@ -1179,6 +1219,27 @@ void main() {
     },
     timeout: long,
   );
+
+  // Added with the fixes.
+  test('N2 the app is closed, not killed, with the link up: its Subscription '
+      'is gone from the server', () async {
+    final (_, b, _) = await pair();
+    await b.client!.listen();
+    Future<Object?> left() async {
+      final r = await http.get(
+        server.base.replace(
+          path: '/Subscription',
+          queryParameters: {'_summary': 'count'},
+        ),
+      );
+      return (jsonDecode(r.body) as Map)['total'];
+    }
+
+    expect(await left(), 1);
+    await b.client!.close();
+    b.client = null;
+    expect(await left(), 0);
+  });
 
   for (final early in [false, true]) {
     test('M1 the answer to her message is lost and its sending again waits; '
