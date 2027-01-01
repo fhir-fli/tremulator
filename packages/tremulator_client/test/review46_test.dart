@@ -1164,8 +1164,11 @@ void main() {
 
     test('E3 random: as E2, and he writes too, both change their keys, and '
         'either Device is removed from the server and made again. In the '
-        'end each has what the other shows as sent, once, and no row was '
-        'made', () async {
+        'end each has what the other shows as sent, once, and no row is '
+        'left', () async {
+      // It said no row was made. One is, for the moment until the message a
+      // key change got in front of comes again (the plan, forty-sixth, 8),
+      // and is taken down then (U11, thirty-fourth).
       final bad = <String>[];
       var next = 0;
       Future<void> round(int seed) async {
@@ -1248,7 +1251,9 @@ void main() {
           final had = [...q.got]..sort();
           if ('$sent' != '$had' ||
               p.client!.unsent(c.id).isNotEmpty ||
-              p.told.isNotEmpty) {
+              p.client!
+                  .messages(c.id, limit: 200)
+                  .any((m) => m.unreadable > 0)) {
             bad.add(
               'seed $seed: ${p.name} sent $sent\n  the other has $had\n  '
               'unsent ${p.client!.unsent(c.id).length}, rows ${p.told}\n  '

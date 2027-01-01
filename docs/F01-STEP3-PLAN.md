@@ -1745,7 +1745,9 @@ seconds).
      between a send's check and its arrival lost the message, left open in
      DECISIONS.md since 2026-12-13. The check is made again once the server
      has it, and it is sent again if need be; ticks and call setup too (X,
-     three tests added).
+     three tests added). Until the second copy comes its reader sees a row
+     for a message that could not be read, so E3, which expected that none
+     was ever made, now expects that none is left.
 
   The whole suite on 7bf40d4e (2027-01-01): S1, D1 and D3, as expected
   until the roster; and two of its twelve parts could not load
