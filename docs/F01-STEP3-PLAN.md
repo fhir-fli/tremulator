@@ -1854,6 +1854,38 @@ seconds).
   a call that is over (tested in calls_test.dart). Added: O5 (the bounds of
   a reported time, and a restart), one in content_test.dart.
 
+- **Forty-ninth fresh review (2027-01-01)**, on fc02e864: 24 new tests
+  (review49_test.dart), 10 failing, each 3 of 3; seven faults, closed the
+  same day on branch r49-fixes. 3, 5 (the order), 6 and 7 came with the
+  forty-eighth's fixes.
+  1. The app killed as the person gave up on a message that had arrived,
+     and a key change by the other: after the start no collect ended (G1).
+     The start now finishes the removal; the tick brings it back as ruled
+     (forty-fifth, 7).
+  2. A key change due while a long message was on its way held that chat's
+     lock, and every collect with it (P1). The change waits for the message
+     without the lock. An offer made inside a collect waits at most 5 s: a
+     message it then gets in front of is sent again (forty-sixth, 8).
+  3. A time reported within the second of the server's Date was refused, and
+     the order stayed wrong (T1, R1). Held to the Date as stored times are.
+  4. On a silent link `close` took a limit for every chat, 12 s for twelve
+     at 1 s (P2, P3). One limit for all that is left (`Mailbox.hurry`).
+  5. A store that failed as a message was filed left its tick and its place
+     for the next start (T2). Tried again with the outbox.
+  6. A message that moved between two pages came twice (T3). **Ruled: a list
+     that changes cannot be paged without this; `Client.moved` tells the app,
+     which goes by the message id and reads anew.** The test now does so.
+  7. `hurry` left a timer for each request (P4). One, ended by `close`.
+  By reading: an offer too old to ring, come twice, was reported missed
+  twice (calls.dart); its call is now kept as over. Not tested.
+
+  In the whole suite on fc02e864 one round of review44's I2 (seed 24) ended
+  with Bob in one chat of two. 240 rounds on the new code and as many on
+  7f7c827b did not repeat it. Its log fits Bob tapping Start chat before
+  Carol's phone, its Device removed, had registered again: that tap fails
+  and the next one works (I1, added). Not shown to be the cause; the test
+  now prints why a last Start chat failed.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
