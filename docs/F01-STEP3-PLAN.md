@@ -1571,6 +1571,35 @@ seconds).
   Not covered: a peer's commit landing during the recipient lookup (D9),
   faults on both phones at once in this code, the web history.
 
+- **Forty-second fresh review (2026-12-31)**, on e581a733: 57 new tests
+  (review42_test.dart), 18 failing, each 3 of 3; nine faults, all fixed
+  the same day on branch r42-fixes. The first, second and ninth came with
+  the forty-first's fixes.
+  1. With a third phone in a chat whose invitation had not gone, every
+     collect threw (B1). The invitation goes to the name the chat was
+     opened to.
+  2. A late invitation threw away a join the server had taken (A4). The
+     server is asked whether it holds the join's commit, and the note of
+     the join goes in a save.
+  3. An unfinished first join was finished with the invitation waiting
+     (A1, A2). Asked before every try, not the first alone.
+  4. An invitation met a join that had never left the phone, which was
+     then offered and taken (A3). Given up instead.
+  5. A request that failed just after a refused rejoin ended the tries
+     (C1). The retry timer runs for as long as a rejoin stands refused.
+  6. A history that wrote and then failed at the taken mark, or at a
+     tick's row, left the app untold; a call was lost (K2). Each is noted
+     before its write, and a call not read yet is read at the retry. Not
+     closed: a key store that reads a call and then fails has used its key
+     up, and the call is lost.
+  7. A failed read of the outbox at the start of `deliver` left the
+     message unsent until the app was restarted (D1).
+  8. `discard` answered "removed" for a message already sent (L3).
+  9. Anyone naming a Device that is not there made a row in a chat not
+     joined yet (G1). The sender must be the Device that posted the chat's
+     first commit. The server does not prove who a sender is, so the limit
+     written at `Client._lost` stands until the signed roster (F26).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

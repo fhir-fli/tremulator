@@ -871,7 +871,11 @@ class Client {
         // With no wait between this and _offer's save, which writes both
         // (sixth fresh review 2026-12-27: a save from elsewhere in a gap here
         // could keep the welcome without its held change).
-        _unwelcomed[k] = (peer: peer, welcome: change.welcome!);
+        _unwelcomed[k] = (
+          peer: peer,
+          name: peerName,
+          welcome: change.welcome!,
+        );
         // And that this open is not finished, in that save too: kept only
         // once the offer had failed, an app closed or killed during the offer
         // started again knowing nothing of it, and the next open made a second
@@ -1489,24 +1493,47 @@ class Client {
   /// peer wrote before. Refused as one into a chat being rejoined, it was
   /// deleted, the messages were lost, and with a third phone's commits in
   /// the way the chat could never be opened (N3, forty-first fresh review
-  /// 2026-12-31, measured). Not while the join's commit may be on the
-  /// server: the catch-up finds that out.
+  /// 2026-12-31, measured).
+  ///
+  /// Not if the server holds the join's commit: the others may have
+  /// followed it, and the invitation is then into an epoch they have left.
+  /// Asked of the server, not taken from what this phone noted: noted as
+  /// not taken, a good copy was thrown away (A4, forty-second fresh review
+  /// 2026-12-31, measured); offered again to find out, the join was taken
+  /// then, and the messages were lost (A3, measured).
   Future<void> _dropFirstJoin(String k) async {
     if (!(_rejoining[k]?.first ?? false)) {
       return;
     }
     final c = _conversations[k] ?? keys.conversation(bytesOfHex(k));
-    if (_unoffered.containsKey(k)) {
-      await _catchUpNow(c);
-      if (!(_rejoining[k]?.first ?? false)) {
-        return;
-      }
-    }
-    if (await keys.holds(c.id)) {
-      _rejoining.remove(k);
-      await _dropCopyNow(c, k);
-    } else {
+    if (!await keys.holds(c.id)) {
       _giveUpFirstJoin(k);
+      return;
+    }
+    if (await _serverHoldsEpochOf(c)) {
+      return;
+    }
+    _rejoining.remove(k);
+    await _dropCopy(c, k);
+  }
+
+  /// Whether the commit the server holds into [c]'s epoch is the one this
+  /// phone is there by: their confirmation tags are the same.
+  Future<bool> _serverHoldsEpochOf(Conversation c) async {
+    final theirs = await mailbox.commitAfter(
+      c.id,
+      await c.epoch() - BigInt.one,
+    );
+    if (theirs == null || theirs.extra.isEmpty) {
+      return false;
+    }
+    try {
+      return _sameBytes(
+        Snapshot(groupInfo: theirs.extra[0]).confirmationTag,
+        await c.confirmationTag(),
+      );
+    } on BytesRefused {
+      return false;
     }
   }
 
@@ -1676,7 +1703,17 @@ class Client {
     ) {
       await running.then((_) {}, onError: (_) {});
     }
-    if (!history.outbox().any(
+    final List<Queued> waiting;
+    try {
+      waiting = history.outbox();
+    } on KeysError catch (e) {
+      // [resendOutbox]'s from here. Kept as its sender's, it was never
+      // sent again in that run, nor could it be discarded (D1,
+      // forty-second fresh review 2026-12-31, measured).
+      _prepared.remove(id);
+      throw _notSentYet(e);
+    }
+    if (!waiting.any(
       (q) => q.row == row && _sameBytes(q.id, o.messageId) && !_sentToAll(q),
     )) {
       o._row = null;
@@ -2056,9 +2093,11 @@ class Client {
     final id = hexOf(m.id);
     if (_delivering.containsKey(id) ||
         _prepared.contains(id) ||
-        // Sent to everyone already, waiting to be filed.
-        history.outbox().any(
-          (q) => q.row == m.row && _sameBytes(q.id, m.id) && _sentToAll(q),
+        // Gone from the outbox (sent since [m] was listed: L3, forty-second
+        // fresh review 2026-12-31, measured), or sent to everyone already
+        // and waiting to be filed.
+        !history.outbox().any(
+          (q) => q.row == m.row && _sameBytes(q.id, m.id) && !_sentToAll(q),
         )) {
       return false;
     }
@@ -2786,10 +2825,6 @@ class Client {
           for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
             handled += await _catchUp(_conversations[k] ?? c);
           }
-          if (_refusedRejoin.contains(k)) {
-            _brokeOff = true;
-            _retryCollect();
-          }
         } on MailboxError catch (err) {
           report({
             'event': 'catch-up-failed',
@@ -2803,6 +2838,13 @@ class Client {
             'error': err.message,
           });
         }
+      }
+      // Still where nobody else is, the tries used up or cut short by a
+      // request that failed: again on the timer (C1, forty-second fresh
+      // review 2026-12-31, measured: nothing tried again).
+      if (_conversations.keys.any(_refusedRejoin.contains)) {
+        _brokeOff = true;
+        _retryCollect();
       }
       // Each conversation's own key, now that the catch-ups have applied
       // whatever was waiting: a change is started beside the collect if
@@ -3269,7 +3311,8 @@ class Client {
 
   Future<void> _handleMessage(Envelope e, Uint8List id) async {
     final blob = Uint8List.fromList(utf8.encode(e.id));
-    if (await _stored(() => history.marked(MarkKind.taken, blob))) {
+    if (!_callsBegun.contains(e.id) &&
+        await _stored(() => history.marked(MarkKind.taken, blob))) {
       await _finishTaken(id, e);
       return;
     }
@@ -3352,6 +3395,16 @@ class Client {
         date.add(limit).add(limit),
       ),
     );
+    // Noted before the mark: one that was written and then failed left the
+    // retry to find the blob taken and hand nothing on (K2, forty-second
+    // fresh review 2026-12-31, measured). A call is kept nowhere, so its
+    // retry reads it again.
+    if (handOn != null) {
+      _owedHandOn[e.id] = handOn;
+    }
+    if (e.label == Label.call) {
+      _callsBegun.add(e.id);
+    }
     await _stored(
       () => history.mark(MarkKind.taken, blob, date.add(limit)),
     );
@@ -3360,6 +3413,7 @@ class Client {
       r = await c.receive(e.bytes);
     } on KeysError catch (err) {
       if (_refusal(err)) {
+        _callsBegun.remove(e.id);
         rethrow;
       }
       // The key store failed with the message kept and the blob marked
@@ -3368,11 +3422,10 @@ class Client {
       // to be handed on waits for that; without it the message was kept
       // and reported delivered, and the app not told of it in that run
       // (N5 at receive, thirty-fourth fresh review 2026-12-28, measured).
-      if (handOn != null) {
-        _owedHandOn[e.id] = handOn;
-      }
       rethrow;
     }
+    _callsBegun.remove(e.id);
+    _owedHandOn.remove(e.id);
     if (r is ReceivedMessage) {
       if (e.label == Label.call) {
         // Matrix client-server API v1.13, Call Event Liveness: "the
@@ -3498,6 +3551,19 @@ class Client {
       // fresh review 2026-12-28, measured: the entry was dropped and the
       // conversation lost at the next restart).
       final kept = _rejoining[k]!;
+      if (kept.first && await _invitationWaits(k)) {
+        // As before the first try ([_awaitInvited]): joined past an
+        // invitation, this phone could not read what the peer wrote before
+        // (A1, A2, forty-second fresh review 2026-12-31, measured).
+        await _dropFirstJoin(k);
+        if (_conversations[k] == null) {
+          // For the collect running now, which may have read before it came.
+          if (_collecting) {
+            _again = true;
+          }
+          return applied;
+        }
+      }
       if (await keys.holds(held.id)) {
         if (kept.first &&
             !await _holdsOnly(keys.conversation(held.id), kept.trusted)) {
@@ -3679,8 +3745,15 @@ class Client {
     _refusedRejoin.remove(k);
     if (rejoinUnoffered) {
       // In step, or with nothing on the server to rejoin from: the rejoin
-      // is over.
-      _rejoining.remove(k);
+      // is over. Saved, or after a restart the note stood again for a join
+      // long made (A4, forty-second fresh review 2026-12-31, measured).
+      if (_rejoining.remove(k) != null) {
+        try {
+          _saveState();
+        } on MailboxError {
+          // The note stays saved; the next catch-up looks again.
+        }
+      }
     }
     var applied = 0;
     while (true) {
@@ -4376,7 +4449,10 @@ class Client {
       // row the message was lost with nothing shown to either (K1,
       // forty-first fresh review 2026-12-31, measured).
       final first = await mailbox.commitAfter(bytesOfHex(k), BigInt.zero);
-      if (first == null || first.extra.isEmpty) {
+      // And made from that same Device: else anyone naming a Device that
+      // is not there made a row in a chat of two others' (G1, forty-second
+      // fresh review 2026-12-31, measured).
+      if (first == null || first.extra.isEmpty || first.from != from) {
         return false;
       }
       try {
@@ -4576,13 +4652,17 @@ class Client {
   /// already gathered.
   final Map<String, Set<int>> _ticksGathered = {};
 
+  /// Likewise, the positions of those whose write was begun.
+  final Map<String, Set<int>> _ticksBegun = {};
+
   /// Ids of collected blobs handed to [_handle] in this run, by the collect
   /// or a drain, so neither hands one on twice. A blob about to be
   /// processed is also marked taken in [history], for after a restart.
   final Set<String> _taken = {};
 
   /// Welcomes not yet taken by the server, per conversation (hex).
-  final Map<String, ({String peer, Uint8List welcome})> _unwelcomed = {};
+  final Map<String, ({String peer, String name, Uint8List welcome})>
+  _unwelcomed = {};
 
   /// The commit this phone last offered in each conversation, until it is
   /// applied or dropped: [_applyOwn] merges a held change only for the
@@ -4622,8 +4702,14 @@ class Client {
     await _register();
     // The Device the peer has now: sent to the one it had when the chat
     // was made, an invitation kept over a dead link reached nobody (W1,
-    // forty-first fresh review 2026-12-31, measured).
-    final to = (await _others(c, all: true)).single;
+    // forty-first fresh review 2026-12-31, measured). Asked for by the
+    // name it was opened to, not as the one other member: with a third
+    // phone in the chat there are two, and every collect threw (B1,
+    // forty-second, measured).
+    final to = await mailbox.findDevice(w.name);
+    if (to == null) {
+      throw MailboxError('no Device for member ${w.name}');
+    }
     await mailbox.send(
       to: to,
       label: Label.welcome,
@@ -4730,6 +4816,10 @@ class Client {
   /// this run, whose processing the key store then failed, by blob id
   /// (see [_handleMessage]).
   final Map<String, void Function()> _owedHandOn = {};
+
+  /// Calls whose taken mark was begun in this run and that have not been
+  /// read, by blob id ([_handleMessage]).
+  final Set<String> _callsBegun = {};
 
   /// When the server stored [e] (its meta.lastUpdated), or null if it did
   /// not say or said something unreadable.
@@ -4843,6 +4933,7 @@ class Client {
         return () {
           _ticksToHandOn.remove(key);
           _ticksGathered.remove(key);
+          _ticksBegun.remove(key);
           _handOnTicks(c, who, changed);
         };
       case textType:
@@ -5016,6 +5107,7 @@ class Client {
     // position: by value, a report naming a message as [2, 0, 2] lost the
     // second 2 (fifteenth fresh review 2026-12-28, traced).
     final gathered = _ticksGathered[key] ??= {};
+    final begun = _ticksBegun[key] ??= {};
     for (final (i, t) in entries.indexed) {
       final row = history.findId(t.messageId);
       if (row != null && _sameBytes(row.conversation, c.id)) {
@@ -5026,9 +5118,20 @@ class Client {
           // already. Compared with the row alone, a retry of [delivered,
           // read] applied delivered again (sixteenth fresh review
           // 2026-12-28, measured: [1, 2, 1, 2]).
-          if (gathered.contains(i) || ticks[name] == t.status) {
+          if (gathered.contains(i)) {
             continue;
           }
+          if (ticks[name] == t.status) {
+            // By this report, in an attempt whose write was made and then
+            // failed: still to be handed on (K2, forty-second fresh review
+            // 2026-12-31, measured).
+            if (begun.contains(i)) {
+              gathered.add(i);
+              changed.add(t);
+            }
+            continue;
+          }
+          begun.add(i);
           await _mergeTicks(t.messageId, (now) => {...now, name: t.status});
           gathered.add(i);
           changed.add(t);
@@ -5054,9 +5157,12 @@ class Client {
       final last =
           n > 0 &&
           history.marked(MarkKind.status, markOf('#${n - 1}=${t.status}'));
-      if (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last)) {
+      final unfinished = begun.contains(i) && !gathered.contains(i);
+      if (!unfinished &&
+          (_lastTick[tk] == t.status || (!_lastTick.containsKey(tk) && last))) {
         continue;
       }
+      begun.add(i);
       if (history.outbox().any((q) => _sameBytes(q.id, t.messageId))) {
         final hex = hexOf(t.messageId);
         final had = _earlyTicks[hex]?[name];
@@ -5225,7 +5331,11 @@ class Client {
       },
       'welcomes': {
         for (final MapEntry(:key, :value) in _unwelcomed.entries)
-          key: {'peer': value.peer, 'welcome': hexOf(value.welcome)},
+          key: {
+            'peer': value.peer,
+            'name': value.name,
+            'welcome': hexOf(value.welcome),
+          },
       },
       'opening': _opening,
       'devices': _myDevices.toList(),
@@ -5358,6 +5468,7 @@ class Client {
       final w = value! as Map<String, Object?>;
       _unwelcomed[key] = (
         peer: w['peer']! as String,
+        name: w['name']! as String,
         welcome: bytesOfHex(w['welcome']! as String),
       );
     }
