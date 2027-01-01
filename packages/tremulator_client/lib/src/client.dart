@@ -1054,12 +1054,14 @@ class Client {
           // one another phone had posted as the peer's let it read what was
           // written to the peer (K1, fifty-third fresh review 2027-01-01,
           // measured). RFC 9420 section 5.3.1 has the application check a
-          // credential when a member is added.
+          // credential when a member is added. And whole: each damaged copy
+          // of a good one cost a failed tap (K1, fifty-fourth, measured).
           final kp = await mailbox.takeKeyPackage(
             peer,
             isTheirs: (bytes) {
               try {
-                return _sameBytes(signerKeyOfPackage(bytes), peerKey);
+                return _sameBytes(signerKeyOfPackage(bytes), peerKey) &&
+                    keys.packageStands(bytes);
               } on KeysError {
                 return false;
               }
@@ -2154,7 +2156,7 @@ class Client {
         await _catchUpNow(c);
       } on _Unanswered {
         final epoch = await c.epoch();
-        if (must || _peerIn[k] != epoch) {
+        if (must || !await _allIn(c, epoch)) {
           rethrow;
         }
         // The server no longer has the change and this phone cannot give it
@@ -2202,10 +2204,59 @@ class Client {
     );
   }
 
-  /// The last epoch another member was heard from in, by conversation (hex):
-  /// it made the change into it, or wrote something in it this phone could
-  /// decrypt.
-  final Map<String, BigInt> _peerIn = {};
+  /// The last epoch another member was heard from in, by conversation (hex),
+  /// and who was (places in the key tree): it made the change into it, or
+  /// wrote something in it this phone could decrypt.
+  final Map<String, ({BigInt epoch, Set<int> from})> _peerIn = {};
+
+  /// Notes that the member at [index] is in [epoch] of [k].
+  void _heard(String k, BigInt epoch, int? index) {
+    final now = _peerIn[k];
+    if (index == null ||
+        (now != null &&
+            (now.epoch > epoch ||
+                (now.epoch == epoch && now.from.contains(index))))) {
+      return;
+    }
+    _peerIn[k] = (
+      epoch: epoch,
+      from: {if (now?.epoch == epoch) ...now!.from, index},
+    );
+    _trySave();
+  }
+
+  /// Whether every other member was heard from in [epoch] of [c]: with one
+  /// of them not, what this phone writes there may be unreadable to it and
+  /// stand as sent (G3, fifty-fourth fresh review 2027-01-01, measured).
+  Future<bool> _allIn(Conversation c, BigInt epoch) async {
+    final heard = _peerIn[conversationKey(c.id)];
+    if (heard == null || heard.epoch != epoch) {
+      return false;
+    }
+    final me = await c.ownIndex();
+    return (await c.members()).every(
+      (m) => m.index == me || heard.from.contains(m.index),
+    );
+  }
+
+  /// The place of whoever made the commit [e] in [c], now in the epoch it
+  /// led to, by the snapshot beside it. Null if that cannot be said.
+  Future<int?> _madeBy(Conversation c, Envelope e) async {
+    if (e.extra.isEmpty) {
+      return null;
+    }
+    try {
+      final key = signerKeyOf(e.extra[0]);
+      for (final m in await c.members()) {
+        if (_sameBytes(m.publicKey, key)) {
+          return m.index;
+        }
+      }
+    } on KeysError {
+      // Nobody is noted.
+    }
+    return null;
+  }
 
   /// The commit each conversation (hex) came to its epoch by, by the
   /// server's id; a null id for an epoch the server holds none for and this
@@ -3415,8 +3466,11 @@ class Client {
               ),
             ),
           );
-          final queued = _pendingTicks[k]!;
-          queued.removeRange(0, min(entries.length, queued.length));
+          // These ones, wherever they are by now: others queued in front of
+          // them meanwhile ([_queueAgain]) were taken out instead, and
+          // never sent (T1, T4, fifty-fourth fresh review 2027-01-01,
+          // measured).
+          entries.forEach(_pendingTicks[k]!.remove);
           _readyReports[k] = ready;
           _saveState();
         }
@@ -4606,7 +4660,17 @@ class Client {
             });
             return;
           }
+          // Whoever invited this phone is in the chat's epoch.
+          final into = await c.epoch();
+          final me = await c.ownIndex();
+          final others = [
+            for (final m in await c.members())
+              if (m.index != me) m.index,
+          ];
           _takeSettled(joined, c);
+          for (final other in others) {
+            _heard(joined, into, other);
+          }
           report({
             'event': 'joined',
             'conversation': conversationKey(c.id),
@@ -4771,12 +4835,8 @@ class Client {
     }
     _callsBegun.remove(e.id);
     _owedHandOn.remove(e.id);
-    final k = conversationKey(id);
-    if (_peerIn[k] != at) {
-      _peerIn[k] = at;
-      _trySave();
-    }
     if (r is ReceivedMessage) {
+      _heard(conversationKey(id), at, r.senderIndex);
       if (e.label == Label.call) {
         // Matrix client-server API v1.13, Call Event Liveness: "the
         // event's age field in the sync response plus the time since it
@@ -5096,7 +5156,7 @@ class Client {
             mine = await mailbox.commitAfter(c.id, current - BigInt.one);
           }
         } on MailboxError catch (e) {
-          if (!_refusedForGood(e) || _peerIn[k] != current) {
+          if (!_refusedForGood(e) || !await _allIn(c, current)) {
             rethrow;
           }
           // The other has been heard from in this epoch: this phone goes on
@@ -5194,6 +5254,7 @@ class Client {
       // one an invitation led to (R4, fifty-second fresh review 2027-01-01,
       // measured: the phone could not give it back).
       _keepCommit(k, current, ours.bytes, ours.extra);
+      _heard(k, current, await _madeBy(c, ours));
     }
     _refusedRejoin.remove(k);
     if (rejoinUnoffered) {
@@ -5273,11 +5334,17 @@ class Client {
         if (joins) {
           _tellAgain(c, k, epoch + BigInt.one);
         } else {
-          _peerIn[k] = epoch + BigInt.one;
           // Another member's own change: it had read what was sent to it
           // before, and made the change in the epoch this phone wrote in.
-          _told.remove(k);
+          // With three in the chat that says nothing of the third (G1,
+          // fifty-fourth fresh review 2027-01-01, measured).
+          if ((await c.members()).length == 2) {
+            _told.remove(k);
+          }
         }
+        // Whoever made it is in the epoch it led to, one that joined again
+        // too (P1, fifty-fourth, measured: each waited for the other).
+        _heard(k, epoch + BigInt.one, await _madeBy(c, next));
       } on BytesRefused catch (err) {
         if (joins) {
           _joining.remove(k);
@@ -5380,13 +5447,21 @@ class Client {
     }
   }
 
-  /// Forgets the commits kept of [k]: this phone goes by another copy of the
-  /// conversation from here.
-  void _dropCommits(String k) {
-    _unkept.remove(k);
+  /// Forgets the commits kept of [k] that lead past [epoch], the newest the
+  /// server holds as this phone joins again: they are of another line than
+  /// the one it goes on in.
+  void _dropCommits(String k, BigInt epoch) {
+    bool past(String e, Object? _) => BigInt.parse(e) > epoch;
+    _unkept[k]?.removeWhere(past);
     try {
-      if (history.state('commits-$k') != null) {
-        history.setState('commits-$k', null);
+      final kept = _commitsOf(k);
+      final had = kept.length;
+      kept.removeWhere(past);
+      if (kept.length < had) {
+        history.setState(
+          'commits-$k',
+          Uint8List.fromList(utf8.encode(jsonEncode(kept))),
+        );
       }
     } on KeysError {
       // Left: [_putBack] offers only those that lead to its own epoch, and
@@ -5556,8 +5631,10 @@ class Client {
     }
     // Those that lead to the epoch it joins from: a phone that was away
     // needs them if the server loses them (H1, fifty-third fresh review
-    // 2027-01-01, measured: two messages each way lost, shown as sent).
-    _dropCommits(k);
+    // 2027-01-01, measured: two messages each way lost, shown as sent). So
+    // it does those before them (H1, H3, fifty-fourth, measured: a phone
+    // away for two changes and the rejoin stayed where it was).
+    _dropCommits(k, epoch);
     for (final (into, e) in walked) {
       _keepCommit(k, into, e.bytes, e.extra);
     }
@@ -7120,7 +7197,8 @@ class Client {
       'devices': _myDevices.toList(),
       'subscriptions': _subscriptions.toList(),
       'peerIn': {
-        for (final MapEntry(:key, :value) in _peerIn.entries) key: '$value',
+        for (final MapEntry(:key, :value) in _peerIn.entries)
+          key: {'epoch': '${value.epoch}', 'from': value.from.toList()},
       },
       'unsettled': _unsettled,
       'peers': _peers,
@@ -7230,7 +7308,11 @@ class Client {
       _joining[key] = BigInt.parse(value! as String);
     }
     for (final MapEntry(:key, :value) in part('peerIn').entries) {
-      _peerIn[key] = BigInt.parse(value! as String);
+      final m = value! as Map<String, Object?>;
+      _peerIn[key] = (
+        epoch: BigInt.parse(m['epoch']! as String),
+        from: (m['from']! as List<Object?>).cast<int>().toSet(),
+      );
     }
     for (final MapEntry(:key, :value) in part('told').entries) {
       _told[key] = (value! as Map<String, Object?>).cast<String, int>();

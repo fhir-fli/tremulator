@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openmls/openmls.dart';
+import 'package:openmls/openmls.dart' as openmls show keyPackageLifetime;
 
 import 'package:tremulator_keys/src/age_store.dart';
 import 'package:tremulator_keys/src/age_store_io.dart'
@@ -166,6 +167,21 @@ class KeyStore {
     return made != null &&
         !made.isAfter(now()) &&
         now().difference(made) < keyPackageLifetime * (2 / 3);
+  }
+
+  /// Whether [keyPackage] can be added: the library reads its lifetime only
+  /// out of one that passes its checks, its signatures and the lifetime
+  /// itself, by this phone's clock, among them (openmls 3.3.0,
+  /// `keyPackageLifetime`; RFC 9420 section 10.1). Writes nothing.
+  bool packageStands(Uint8List keyPackage) {
+    try {
+      openmls.keyPackageLifetime(keyPackageBytes: unwrapKeyPackage(keyPackage));
+      return true;
+    } on Object {
+      // The library throws plain strings; whatever it says, [Conversation.add]
+      // would say the same.
+      return false;
+    }
   }
 
   /// Starts a conversation with only this phone in it. Add others with
