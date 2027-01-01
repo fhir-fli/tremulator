@@ -178,6 +178,9 @@ class Outgoing {
   /// Rebuilt from what was kept (after a restart): encrypted at the first
   /// [Client.deliver], under the conversation's lock.
   bool _needsSeal = false;
+
+  /// Key changes that got in front of nothing ([Client._crossed]).
+  final Set<String> _past = {};
 }
 
 /// The id of the one conversation between the phones whose signing keys
@@ -1971,6 +1974,7 @@ class Client {
         // per conversation after start (a change lost before a restart: its
         // self-check finds it).
         c = await _inStep(c);
+        o._past.addAll([?_lookedAt[k]]);
         final epoch = await c.epoch();
         if (o._needsSeal) {
           await _seal(o, c);
@@ -2106,10 +2110,9 @@ class Client {
     return true;
   }
 
-  /// The change beyond this phone's epoch it last looked at before it
-  /// encrypted something, by conversation (hex). Still beyond its epoch
-  /// after, it is one nobody can follow (a junk commit anyone can post), and
-  /// gets in front of nothing.
+  /// The change beyond this phone's epoch the last send looked at before it
+  /// encrypted, by conversation (hex): each send takes its own note of it
+  /// ([_crossed]), since one already on its way has not looked.
   final Map<String, String> _lookedAt = {};
 
   static const _rejoinTries = 5;
@@ -2122,17 +2125,28 @@ class Client {
   /// E3, forty-sixth fresh review 2027-01-01, measured). One stored before
   /// the change is read: a phone reads what waits once the server has the
   /// change and before it moves ([_drain]). One read per send.
+  ///
+  /// Not one in [past], which it adds to: changes this send has looked at
+  /// before it encrypted, and did not follow, or has been sent again for. A
+  /// junk commit, which anyone can post and nobody can follow, stays beyond
+  /// the phone's epoch and gets in front of nothing (the whole suite of
+  /// 2027-01-01, measured: every send after one failed).
   Future<bool> _crossed(
     Conversation c,
     BigInt epoch,
     DateTime? stored,
+    Set<String> past,
   ) async {
     final change = await mailbox.commitAfter(c.id, epoch);
-    if (change == null || change.id == _lookedAt[conversationKey(c.id)]) {
+    if (change == null || past.contains(change.id)) {
       return false;
     }
     final at = DateTime.tryParse(change.stored ?? '');
-    return at == null || stored == null || !at.isAfter(stored);
+    if (at != null && stored != null && at.isAfter(stored)) {
+      return false;
+    }
+    past.add(change.id);
+    return true;
   }
 
   /// False if a key change got in first ([_crossed]): not filed as sent, to
@@ -2180,7 +2194,7 @@ class Client {
       );
     }
     if (o.recipients.isNotEmpty &&
-        await _crossed(c, o.epoch, dated ? last : null)) {
+        await _crossed(c, o.epoch, dated ? last : null, o._past)) {
       _forgetFirst(o);
       return false;
     }
@@ -2480,6 +2494,7 @@ class Client {
               keys.conversation(q.conversation),
               first.epoch,
               first.time,
+              {},
             )) {
           _forgetFirst(o);
         }
@@ -3242,6 +3257,7 @@ class Client {
     late Conversation c;
     late Uint8List blob;
     late BigInt epoch;
+    final past = <String>{};
     final mine = _callsSent[k] = (_callsSent[k] ?? 0) + 1;
     // As a chat message is ([_deliverNow]): under the conversation's lock,
     // caught up first, so it is written in the epoch the others are in,
@@ -3253,6 +3269,7 @@ class Client {
       await _locked(k, () async {
         c = _conversations[k] ?? conversation;
         c = await _inStep(c);
+        past.addAll([?_lookedAt[k]]);
         if (_unwelcomed.containsKey(k)) {
           await _sendWelcome(k);
         }
@@ -3276,7 +3293,7 @@ class Client {
         }
       }
       // As a message is: lost otherwise, and nothing rings.
-      if (!any || !await _crossed(c, epoch, dated ? last : null)) {
+      if (!any || !await _crossed(c, epoch, dated ? last : null, past)) {
         return;
       }
       report({'event': 'crossed-key-change', 'conversation': k});
