@@ -415,8 +415,10 @@ class Client {
     _collectOrRetry();
     unawaited(flushTicks());
     // Wake-ups the refusal stopped come back too (nineteenth fresh review
-    // 2026-12-28, measured: they never did).
-    if (_wantWakeups && _wakeup == null) {
+    // 2026-12-28, measured: they never did). Also when one was being put in
+    // another's place as the refusal came: the old one is still here, and
+    // hears nothing (A1, A2, fifty-ninth fresh review 2027-01-01, measured).
+    if (_wantWakeups && (_wakeup == null || _deaf)) {
       _relisten();
     }
   }
@@ -583,8 +585,24 @@ class Client {
       ..addAll(_myDevices)
       ..remove(deviceId);
     report({'event': 'registered', 'device': deviceId});
-    await _topUp();
+    try {
+      await _topUp();
+    } on MailboxSignInError {
+      rethrow;
+    } on MailboxError catch (e) {
+      if (!_answered(e)) {
+        rethrow;
+      }
+      // The server answers, and will not take or list key packages: nobody
+      // new can start a chat with this phone, and the rest goes on. Thrown,
+      // nothing was ever collected (K1, ours, after the fifty-ninth fresh
+      // review 2027-01-01). Tried again by [_look].
+      report({'event': 'key-packages-refused', 'error': e.message});
+    }
     _registered = true;
+    if (_stockTaken) {
+      _look();
+    }
     if (_wakeup != null) {
       // The wake-ups asked for are for the id that is gone.
       _relisten();
@@ -3164,7 +3182,14 @@ class Client {
   /// shown. True if every queued tick has gone; false if some wait for the
   /// link, and will go on their own (after a sign-in refusal, once
   /// [resume] is called).
-  Future<bool> markSeen(Conversation conversation, List<Uint8List> messageIds) {
+  ///
+  /// Throws if this phone could not save them. They go all the same, if it
+  /// runs on: with nothing else to send them, they stayed (M1, fifty-ninth
+  /// fresh review 2027-01-01, measured).
+  Future<bool> markSeen(
+    Conversation conversation,
+    List<Uint8List> messageIds,
+  ) async {
     // Read before the tick is queued, and kept, with the queue, until the
     // read is noted in its row: a copy of the message kept meanwhile, or
     // after a restart, must not queue delivered behind the read, which the
@@ -3181,9 +3206,15 @@ class Client {
     for (final id in read) {
       _readUnnoted[hexOf(id)] = k;
     }
-    _queueTicks(conversation, [
-      for (final id in read) (messageId: id, status: Status.read.code),
-    ]);
+    try {
+      _queueTicks(conversation, [
+        for (final id in read) (messageId: id, status: Status.read.code),
+      ]);
+    } on Object {
+      _noteReads();
+      unawaited(flushTicks());
+      rethrow;
+    }
     _noteReads();
     return flushTicks();
   }
@@ -4345,6 +4376,7 @@ class Client {
       return;
     }
     await _register();
+    final device = mailbox.device;
     final old = _wakeup;
     _wakeup = null;
     if (old != null) {
@@ -4400,6 +4432,11 @@ class Client {
       // message (W2, W4, forty-eighth fresh review 2027-01-01, measured).
       _deaf = false;
       _collectOrRetry();
+    }
+    if (mailbox.device != device) {
+      // Registered again meanwhile: these are for the id that is gone (A3,
+      // fifty-ninth fresh review 2027-01-01, measured).
+      _relisten();
     }
   }
 

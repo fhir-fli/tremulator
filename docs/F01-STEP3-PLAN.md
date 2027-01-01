@@ -2164,6 +2164,33 @@ seconds).
   3. A Subscription turned `off` with the socket open woke nobody and was
      taken as good (S2). The phone listens again. Closed on r58-fixes.
 
+- **Fifty-ninth fresh review (2027-01-01)**, on 2e4dab47: 37 new tests
+  (review59_test.dart), 13 failing each time: seven faults, all also on
+  16948521, closed the same day on branch r59-fixes.
+  1. Wake-ups stayed off when a sign-in refusal came as the phone was about
+     to listen again in place of a connection that heard nothing (A1, A2).
+     `resume` listens again then too.
+  2. A phone registered anew while it began to listen, and listened for the
+     Device that was gone (A3). It listens again.
+  3. Read ticks whose save failed stayed queued with nothing to send them
+     (M1). The app is told, and they go if the phone runs on.
+  4. Start chat said "no key packages left" when the server had refused to
+     give one (F2). It gives the server's reason.
+  5. A second Device with this phone's name and key stopped it registering
+     for good (J3). It takes the oldest with its own key, and reads what is
+     sent to the others. `findDevice` takes the oldest of a name too. With
+     that, review33's D1 passes, and D2 passes where the false Device is the
+     later one, as it is in that test. One posted first still takes a new
+     phone's name: that waits for the signed roster (F26), as D3 does.
+  6. An empty first page with a `next` link crashed the collect (P1). The
+     link is followed, on this server only, up to 50 in a row.
+  7. Reading back this phone's own uncollected messages never ended with
+     more than 200 stored in one millisecond (P3). It goes by the
+     millisecond, as the server pages.
+  Ours, from what the review named and did not reach: a server that takes no
+  key package from a phone kept it from registering, and it collected
+  nothing (K1: fails without the change). Only a new chat with it is lost.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

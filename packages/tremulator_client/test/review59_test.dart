@@ -478,6 +478,40 @@ void main() {
     }
   });
 
+  // Ours, for what the review named and did not reach.
+  test('K1 the server takes no key package from him, ever, and his app starts. '
+      'He still reads what was sent to him, and writes (the plan, fiftieth, '
+      '8: one refused request stops nothing else)', () async {
+    final (d, b, c) = await pair();
+    await d.client!.send(c, 'two');
+    await b.client!.close();
+    for (final r in await held(server.base, 'Communication')) {
+      if (jsonEncode(r).contains('"${Label.keyPackage.code}"') &&
+          jsonEncode(r['sender']).contains('/${b.client!.device}"')) {
+        await http.delete(server.base.resolve('Communication/${r['id']}'));
+      }
+    }
+    b.reply = (r) =>
+        r is http.Request &&
+            r.method == 'POST' &&
+            r.body.contains('"${Label.keyPackage.code}"')
+        ? (403, '{"resourceType":"OperationOutcome"}')
+        : null;
+    await b.restart();
+    await outcome(b.client!.collect);
+    await outcome(() => b.client!.send(its(b, c), 'his'));
+    await bothFinish(d, b);
+    expect(b.count('key-packages-refused'), isPositive, reason: told(b));
+    expect(
+      [b.got.last, d.got],
+      [
+        'two',
+        ['his'],
+      ],
+      reason: told(b),
+    );
+  });
+
   group('pages a FHIR server may give (the plan, D9: "The end is the '
       "server's last page (no next link), not a short one\")", () {
     for (final always in [false, true]) {

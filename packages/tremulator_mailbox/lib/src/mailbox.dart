@@ -208,8 +208,44 @@ class Mailbox {
         client: _client,
       ).sendRequest(),
     );
+    if (r.statusCode == 412) {
+      // More than one of this name (FHIR R4B http.html, conditional create).
+      // With this phone's own key, each is this phone (two servers' records
+      // merged, a copy): the oldest is taken, as [findDevice] does, and what
+      // is sent to another is read too (J3, fifty-ninth fresh review
+      // 2027-01-01, measured: never registered again).
+      final mine = await _devicesNamed(deviceName, publicKey);
+      if (mine.isNotEmpty) {
+        formerDevices.addAll(mine.skip(1));
+        return _device = mine.first;
+      }
+    }
     _check(r, [200, 201]);
     return _device = _idOf(r);
+  }
+
+  /// The Devices named [deviceName] that list [publicKey], oldest first.
+  Future<List<String>> _devicesNamed(
+    String deviceName,
+    Uint8List publicKey,
+  ) async {
+    final bundle = await _search('Device', {
+      'identifier': _named(deviceName),
+      '_sort': '_lastUpdated',
+      '_count': '100',
+    });
+    final key = base64Url.encode(publicKey);
+    return [
+      for (final e in bundle.entry ?? const <BundleEntry>[])
+        if (e.resource case final Device d)
+          if (d.id?.valueString case final String id
+              when (d.identifier ?? const <Identifier>[]).any(
+                (i) =>
+                    i.system?.valueString == signingKeySystem &&
+                    i.value?.valueString == key,
+              ))
+            id,
+    ];
   }
 
   /// The token search value for [deviceName].
@@ -239,6 +275,8 @@ class Mailbox {
   Future<String?> findDevice(String deviceName) async {
     final bundle = await _search('Device', {
       'identifier': _named(deviceName),
+      // The oldest, as [register] takes where there are several.
+      '_sort': '_lastUpdated',
       '_count': '1',
     });
     final entries = bundle.entry ?? const [];
@@ -364,6 +402,7 @@ class Mailbox {
     bool Function(Uint8List keyPackage)? isTheirs,
   }) async {
     const page = 20;
+    MailboxError? refused;
     for (var looked = 0; looked < 50 * page; looked += page) {
       final bundle = await _search('Communication', {
         'sender': 'Device/$deviceId',
@@ -409,6 +448,18 @@ class Mailbox {
         if (r.statusCode == 200 || r.statusCode == 204) {
           return _firstPayload(c);
         }
+        try {
+          // Gone: another took it.
+          _check(r, [404, 410]);
+        } on MailboxError catch (e) {
+          // Another may still be given. If none is, the server's reason is
+          // told, not that the stock is empty (F2, fifty-ninth fresh review
+          // 2027-01-01, measured).
+          refused = e;
+        }
+      }
+      if (refused != null) {
+        throw refused;
       }
       if (entries.length < page) {
         return null;
@@ -617,7 +668,7 @@ class Mailbox {
     String? since,
     int offset = 0,
   }) async {
-    final (bundle, date) = await _searchDated('Communication', {
+    var (bundle, date) = await _searchDated('Communication', {
       'recipient': _me,
       'status': 'in-progress',
       'category': _collectable,
@@ -626,16 +677,44 @@ class Mailbox {
       if (since != null) '_lastUpdated': 'ge$since',
       if (offset > 0) '_offset': '$offset',
     });
+    if (since == null && offset == 0) {
+      // An empty first page with a `next` link gives no time to go on from,
+      // so the link is followed (P1, fifty-ninth fresh review 2027-01-01,
+      // measured: a null check, and nothing was read).
+      for (var empty = 0; bundle.entry?.isEmpty ?? true; empty++) {
+        final link = _nextOf(bundle);
+        if (link == null) {
+          break;
+        }
+        final next = base.resolve(link);
+        // The sign-in token goes with the request.
+        if (empty >= 50 || next.origin != base.origin) {
+          throw MailboxError('no page to go on from after an empty one: $next');
+        }
+        final r = await _send((h) => _client.get(next, headers: h));
+        _check(r, [200]);
+        bundle = _read(r, Bundle.fromJsonString);
+        date = dateOf(r);
+      }
+    }
     return (
       envelopes: [
         for (final e in bundle.entry ?? const <BundleEntry>[])
           if (e.resource case final Communication c) _envelope(c),
       ],
-      more: (bundle.link ?? const <BundleLink>[]).any(
-        (l) => l.relation.valueString == 'next',
-      ),
+      more: _nextOf(bundle) != null,
       date: date,
     );
+  }
+
+  /// The `next` link of [bundle], if it has one.
+  static String? _nextOf(Bundle bundle) {
+    for (final l in bundle.link ?? const <BundleLink>[]) {
+      if (l.relation.valueString == 'next') {
+        return l.url.valueString ?? '';
+      }
+    }
+    return null;
   }
 
   /// Deletes a collected blob so the server keeps nothing (D8).
@@ -683,6 +762,10 @@ class Mailbox {
   /// recipients have not collected.
   Future<List<Envelope>> uncollected() => _sentBy(_me, Label.message);
 
+  static bool _sameMillisecond(String a, String b) =>
+      DateTime.parse(a).millisecondsSinceEpoch ==
+      DateTime.parse(b).millisecondsSinceEpoch;
+
   /// Every blob labelled [label] the server holds from [sender], oldest
   /// first. Each page starts at the time the last one ended, as
   /// [collectPage]'s do: by offset alone, blobs collected between two pages
@@ -713,7 +796,10 @@ class Mailbox {
         return found.values.toList();
       }
       final last = got.last.stored;
-      if (last == null || last == since) {
+      // By the millisecond, which is what the server keeps and pages by: by
+      // the whole time, two full pages of one millisecond were read by turns
+      // for good (P3, fifty-ninth fresh review 2027-01-01, measured).
+      if (last == null || (since != null && _sameMillisecond(last, since))) {
         offset += got.length;
       } else {
         since = last;
