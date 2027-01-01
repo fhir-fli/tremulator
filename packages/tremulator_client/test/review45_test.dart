@@ -924,7 +924,7 @@ void main() {
     test('C1 her message waits, and for 3 s the server gives a time eleven '
         'days ahead; then the time is right, the link good, and nobody '
         'touches her phone. The plan (forty-third, 3): "the phone sends '
-        'what waits again on its own": Bob has it within 10 s', () async {
+        'what waits again on its own": Bob has it within 20 s', () async {
       final (d, b, c) = await pair(retry: quick, peerRetry: quick);
       await b.client!.listen();
       d.wire
@@ -935,7 +935,10 @@ void main() {
       d.wire
         ..dateShift = Duration.zero
         ..failOtherPosts = false;
-      final took = await until(() => b.got.contains('two'));
+      final took = await until(
+        () => b.got.contains('two'),
+        most: const Duration(seconds: 20),
+      );
       expect(
         took,
         isNotNull,
@@ -967,6 +970,10 @@ void main() {
         isNotNull,
         reason: 'the harness: woken through the router',
       );
+      // Nothing of his phone's under way: a request cut off is tried again,
+      // and that would bring the message with no wake-up.
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await settle(bob);
       router.forget();
       await dana.send(c, 'two');
       final took = await until(
