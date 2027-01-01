@@ -988,13 +988,7 @@ class _Patient extends http.BaseClient {
         .send(request)
         .timeout(limit + (body > _most ? _most : body));
     return http.StreamedResponse(
-      // The time between two pieces of it, not for the whole.
-      r.stream.timeout(
-        limit,
-        onTimeout: (sink) => sink
-          ..addError(TimeoutException('nothing more came', limit))
-          ..close(),
-      ),
+      _watched(r.stream),
       r.statusCode,
       contentLength: r.contentLength,
       request: r.request,
@@ -1003,6 +997,56 @@ class _Patient extends http.BaseClient {
       persistentConnection: r.persistentConnection,
       reasonPhrase: r.reasonPhrase,
     );
+  }
+
+  /// [pieces], ended with an error once none has come for [limit]. Not
+  /// `Stream.timeout`: its error waits until the stream under it has been
+  /// cancelled, which one that hangs may not answer (measured 2027-01-01
+  /// with a stand-in link: 7 s for a limit of 1 s).
+  Stream<List<int>> _watched(Stream<List<int>> pieces) {
+    final out = StreamController<List<int>>(sync: true);
+    StreamSubscription<List<int>>? from;
+    Timer? silent;
+    void watch() {
+      silent?.cancel();
+      silent = Timer(limit, () {
+        unawaited(from?.cancel().then((_) {}, onError: (_) {}));
+        out.addError(TimeoutException('nothing more came', limit));
+        unawaited(out.close());
+      });
+    }
+
+    out
+      ..onListen = () {
+        watch();
+        from = pieces.listen(
+          (piece) {
+            watch();
+            out.add(piece);
+          },
+          onError: (Object e, StackTrace st) {
+            silent?.cancel();
+            out.addError(e, st);
+          },
+          onDone: () {
+            silent?.cancel();
+            unawaited(out.close());
+          },
+        );
+      }
+      ..onPause = () {
+        silent?.cancel();
+        from?.pause();
+      }
+      ..onResume = () {
+        from?.resume();
+        watch();
+      }
+      ..onCancel = () {
+        silent?.cancel();
+        unawaited(from?.cancel().then((_) {}, onError: (_) {}));
+      };
+    return out.stream;
   }
 
   @override
