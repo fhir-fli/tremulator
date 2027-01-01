@@ -176,7 +176,7 @@ class Mailbox {
       identifier: [
         Identifier(
           system: FhirUri(deviceNameSystem),
-          value: FhirString(deviceName),
+          value: FhirString(_nameValue(deviceName)),
         ),
         Identifier(
           system: FhirUri(signingKeySystem),
@@ -184,6 +184,13 @@ class Mailbox {
         ),
       ],
       status: FHIRDeviceStatus.active,
+      deviceName: [
+        if (deviceName.isNotEmpty)
+          DeviceDeviceName(
+            name: FhirString(deviceName),
+            type: DeviceNameType.userFriendlyName,
+          ),
+      ],
     );
     final r = await _send(
       (h) => FhirCreateRequest(
@@ -196,7 +203,7 @@ class Mailbox {
           // create), so percent-encoded as a URL is.
           'If-None-Exist':
               'identifier='
-              '${Uri.encodeComponent(_token(deviceNameSystem, deviceName))}',
+              '${Uri.encodeComponent(_named(deviceName))}',
         },
         client: _client,
       ).sendRequest(),
@@ -205,24 +212,33 @@ class Mailbox {
     return _device = _idOf(r);
   }
 
-  /// A token search value, [value] escaped as FHIR R4B search.html,
-  /// "Escaping Search Parameters", has it: `\`, `$`, `,` and `|` "must be
-  /// prepended by the character \". Unescaped, a phone named "Nambi, Grace"
-  /// was given the Device of the one named "Nambi", and took its messages
-  /// off the server (H1, H2, forty-third fresh review 2026-12-31,
-  /// measured).
-  static String _token(String system, String value) {
-    final escaped = value.replaceAllMapped(
-      RegExp(r'[\\$,|]'),
-      (m) => '\\${m[0]}',
-    );
-    return '$system|$escaped';
-  }
+  /// The token search value for [deviceName].
+  static String _named(String deviceName) =>
+      '$deviceNameSystem|${_nameValue(deviceName)}';
+
+  /// [deviceName] as its Device's identifier. One a search value cannot
+  /// carry as it is goes as base64url with `b64.` before it: one holding a
+  /// character that hl7.org/fhir/R4B/search.html (read) has escaped, since
+  /// fhir_db 0.16.8 leaves the escape on a token's code, and one that is
+  /// empty or has a blank at either end, which a server may take off
+  /// for comparing (hl7.fhir.r4b.core 4.3.0, the comment on Identifier.value
+  /// in StructureDefinition-Identifier.json, read). Sent as they were,
+  /// a phone was given the Device of another whose name differed by a
+  /// comma or a blank and took its messages off the server, and one with a
+  /// dollar sign was never found (H1, H2, forty-third fresh review
+  /// 2026-12-31; D1 to D4, forty-fourth, measured).
+  static String _nameValue(String deviceName) =>
+      deviceName.isEmpty ||
+          deviceName.trim() != deviceName ||
+          deviceName.startsWith('b64.') ||
+          deviceName.contains(RegExp(r'[\\$,|]'))
+      ? 'b64.${base64Url.encode(utf8.encode(deviceName))}'
+      : deviceName;
 
   /// The Device id for [deviceName], or null if it is not registered.
   Future<String?> findDevice(String deviceName) async {
     final bundle = await _search('Device', {
-      'identifier': _token(deviceNameSystem, deviceName),
+      'identifier': _named(deviceName),
       '_count': '1',
     });
     final entries = bundle.entry ?? const [];
@@ -570,6 +586,41 @@ class Mailbox {
       '_summary': 'count',
     });
     return bundle.total?.valueInt ?? 0;
+  }
+
+  /// How many key packages the server holds for others to take to reach
+  /// this phone.
+  Future<int> keyPackagesHeld() async {
+    final bundle = await _search('Communication', {
+      'sender': 'Device/$device',
+      'category': '$labelSystem|${Label.keyPackage.code}',
+      '_summary': 'count',
+    });
+    return bundle.total?.valueInt ?? 0;
+  }
+
+  /// Messages this phone sent that their recipients have not collected.
+  Future<List<Envelope>> uncollected() async {
+    const page = 100;
+    final found = <Envelope>[];
+    while (true) {
+      final bundle = await _search('Communication', {
+        'sender': 'Device/$device',
+        'category': '$labelSystem|${Label.message.code}',
+        '_sort': '_lastUpdated',
+        '_count': '$page',
+        if (found.isNotEmpty) '_offset': '${found.length}',
+      });
+      final entries = bundle.entry ?? const <BundleEntry>[];
+      for (final e in entries) {
+        if (e.resource case final Communication c) {
+          found.add(_envelope(c));
+        }
+      }
+      if (entries.length < page) {
+        return found;
+      }
+    }
   }
 
   /// Opens the wake-up connection: a Subscription on everything addressed to

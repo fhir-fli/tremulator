@@ -235,6 +235,7 @@ class Client {
     required this.keyChangeAfterMessages,
     required this.keyChangeAfter,
     required this.limit,
+    required this.deviceCheck,
     required int? Function() bootCount,
   }) : clock = ServerClock(
          history: history,
@@ -245,6 +246,12 @@ class Client {
          bootCount: bootCount,
          phone: mailbox.phoneClock,
        );
+
+  /// How often a listening client asks whether its Device is still on the
+  /// server, beside each collect's asking: nothing can wake a phone whose
+  /// Device was removed (C6, forty-fourth fresh review 2026-12-31,
+  /// measured). Our choice.
+  final Duration deviceCheck;
 
   /// The key store.
   final KeyStore keys;
@@ -397,6 +404,7 @@ class Client {
       _tickRetry = null;
       _sendRetry?.cancel();
       _sendRetry = null;
+      _sendAgain.clear();
       _relistenTimer?.cancel();
       _relistenTimer = null;
       report({'event': 'sign-in-refused', 'error': e.message});
@@ -419,6 +427,7 @@ class Client {
     required History history,
     int? Function()? bootCount,
     Duration limit = const Duration(days: 10),
+    Duration deviceCheck = const Duration(hours: 1),
   }) async {
     final client = Client._(
       keys: keys,
@@ -431,6 +440,7 @@ class Client {
       keyChangeAfterMessages: keyChangeAfterMessages,
       keyChangeAfter: keyChangeAfter,
       limit: limit,
+      deviceCheck: deviceCheck,
       bootCount: bootCount ?? () => null,
     );
     final before = mailbox.onReading;
@@ -450,6 +460,7 @@ class Client {
         .._purgeTimer?.cancel()
         .._retry?.cancel()
         .._tickRetry?.cancel()
+        .._sendRetry?.cancel()
         .._relistenTimer?.cancel();
       rethrow;
     }
@@ -538,9 +549,28 @@ class Client {
       ..addAll(_myDevices)
       ..remove(deviceId);
     report({'event': 'registered', 'device': deviceId});
+    if (_publishedFor == deviceId) {
+      // The Device it had all along: its key packages are there.
+      _registered = true;
+      return;
+    }
+    await _publish(_stock);
+    _publishedFor = deviceId;
+    _registered = true;
+    if (_wakeup != null) {
+      // The wake-ups asked for are for the id that is gone.
+      _relisten();
+    }
+  }
+
+  /// The Device id this run published key packages for.
+  String? _publishedFor;
+
+  /// Makes [count] key packages and puts them on the server.
+  Future<void> _publish(int count) async {
     final List<Uint8List> packages;
     try {
-      packages = [for (var i = 0; i < _stock; i++) await keys.makeKeyPackage()];
+      packages = [for (var i = 0; i < count; i++) await keys.makeKeyPackage()];
     } on KeysError catch (e) {
       // Reported as registration not finished, the server step it stops:
       // a KeysError from a send means "cannot encrypt to the conversation",
@@ -549,9 +579,76 @@ class Client {
       throw MailboxError('registration not finished: ${e.message}');
     }
     await mailbox.publishKeyPackages(packages);
-    report({'event': 'key-packages-published', 'count': _stock});
-    _registered = true;
+    report({'event': 'key-packages-published', 'count': count});
   }
+
+  /// Whether key packages may have been taken since the last count.
+  bool _stockTaken = false;
+  Future<void>? _looking;
+  Timer? _lookTimer;
+
+  /// Looks in a row at which the server did not know this Device.
+  int _goneRounds = 0;
+
+  /// Beside a collect, and every [deviceCheck] while listening: whether the
+  /// server still holds this phone's Device, and enough of its key packages.
+  ///
+  /// Nothing waits for it. A phone whose Device was removed while its app
+  /// ran was told nothing and could not be written to (L1, forty-third fresh
+  /// review 2026-12-31, measured); asked inside the collect, one answer that
+  /// hung held new messages back (C3, forty-fourth, measured).
+  void _look() {
+    if (_closed || _refused || !_registered || _looking != null) {
+      return;
+    }
+    _looking = _lookNow()
+        .then(
+          (_) {},
+          // The next one asks again.
+          onError: (Object e) =>
+              report({'event': 'look-failed', 'error': '$e'}),
+        )
+        .whenComplete(() => _looking = null);
+  }
+
+  Future<void> _lookNow() async {
+    if (!await mailbox.deviceHeld()) {
+      if (_closed) {
+        return;
+      }
+      report({'event': 'device-gone', 'device': mailbox.device});
+      _registered = false;
+      // At once, then further apart: a server that says so of a Device it
+      // finds by name was asked without a pause (C2, forty-fourth,
+      // measured).
+      if (_goneRounds++ == 0) {
+        _collectOrRetry();
+      } else {
+        _retryCollect(after: _backOff(_goneRounds - 2));
+      }
+      return;
+    }
+    _goneRounds = 0;
+    if (_stockTaken && !_closed) {
+      // Each chat somebody opens takes one (rfc9420.txt section 16.8, read:
+      // once used, a key package is to be deleted from the server). Made at
+      // registration only, the sixth person could not open a chat (H1,
+      // forty-fourth, measured).
+      _stockTaken = false;
+      try {
+        final short = _stock - await mailbox.keyPackagesHeld();
+        if (short > 0 && !_closed) {
+          await (_publishing = _publish(short));
+        }
+      } on Object {
+        _stockTaken = true;
+        rethrow;
+      }
+    }
+  }
+
+  /// Key packages being made: [close] waits, the key store in use.
+  Future<void>? _publishing;
 
   /// One server answer's clock reading: kept, outbox stamps from this boot
   /// dated by it, then a purge if an hour has ended (F01-STEP3-PLAN.md: a
@@ -1128,6 +1225,7 @@ class Client {
   /// conversation checked again after some later start against a server
   /// that may no longer hold its first commit.
   void _takeSettled(String k, Conversation c) {
+    _stockTaken = true;
     final from = _unsettled.remove(k);
     try {
       _saveState();
@@ -1584,6 +1682,7 @@ class Client {
     } on Object catch (e) {
       // In the outbox, and given to nobody to deliver: [resendOutbox]'s.
       _prepared.remove(hexOf(o.messageId));
+      _retrySends(conversationKey(conversation.id));
       if (e is KeysError) {
         throw _notSentYet(e);
       }
@@ -1620,6 +1719,7 @@ class Client {
       // Written, and failed after: in the outbox all the same, and sent
       // from there.
       if (history.outbox().any((q) => _sameBytes(q.id, o.messageId))) {
+        _retrySends(conversationKey(conversation.id));
         throw _notSentYet(e);
       }
       rethrow;
@@ -1628,7 +1728,11 @@ class Client {
     // again once the server answers.
     try {
       await _finishWaitingRejoin(conversationKey(conversation.id));
+    } on MailboxError {
+      _retrySends(conversationKey(conversation.id));
+      rethrow;
     } on KeysError catch (e) {
+      _retrySends(conversationKey(conversation.id));
       // In the outbox, and not sent: the app is told so, as when the link
       // is down.
       throw MailboxError('not sent yet: rejoining (${e.message})');
@@ -1636,6 +1740,7 @@ class Client {
     try {
       await _seal(o, conversation);
     } on KeysError catch (e) {
+      _retrySends(conversationKey(conversation.id));
       // In the outbox, and not sent, as on a dead link: [resendOutbox]
       // seals it again. Thrown as the key store's own error, an app that
       // took that for "failed" and let the person send again delivered
@@ -1723,7 +1828,7 @@ class Client {
       // sent again in that run, nor could it be discarded (D1,
       // forty-second fresh review 2026-12-31, measured).
       _prepared.remove(id);
-      _retrySends();
+      _retrySends(conversationKey(o.conversation));
       throw _notSentYet(e);
     }
     if (!waiting.any(
@@ -1742,11 +1847,11 @@ class Client {
       // it waited for the next collect (K1, forty-third fresh review
       // 2026-12-31, measured).
       if (!_stopIfRefused(e)) {
-        _retrySends();
+        _retrySends(conversationKey(o.conversation));
       }
       rethrow;
     } on KeysError catch (e) {
-      _retrySends();
+      _retrySends(conversationKey(o.conversation));
       throw _notSentYet(e);
     }
   }
@@ -1864,6 +1969,12 @@ class Client {
   Future<Conversation> _inStep(Conversation given) async {
     final k = conversationKey(given.id);
     var c = given;
+    if (!_conversations.containsKey(k) &&
+        !_rejoining.containsKey(k) &&
+        !await keys.holds(c.id)) {
+      // Given up already, by an earlier call (E1, forty-fourth).
+      throw MailboxError('$k is not joined yet');
+    }
     if (!_checked.contains(k) ||
         _rejoining.containsKey(k) ||
         _unoffered.containsKey(k) ||
@@ -2046,6 +2157,9 @@ class Client {
               _ => '${e.runtimeType}: $e',
             },
           });
+          if (!_stopIfRefused(e)) {
+            _retrySends();
+          }
         },
       ),
     );
@@ -2060,16 +2174,45 @@ class Client {
   final Set<String> _prepared = {};
 
   Timer? _sendRetry;
-  int _sendRetries = 0;
+  final Stopwatch _since = Stopwatch()..start();
 
-  /// Sends what waits in the outbox again after [_backOff].
-  void _retrySends() {
+  /// Conversations (hex) with a message to send again: how often it was
+  /// tried, and when next on [_since]. Under '' what is not one
+  /// conversation's: the outbox unread, a filing that failed. Each its own,
+  /// or a message to one person waited as long as another's dead chat (A4,
+  /// forty-fourth fresh review 2026-12-31, measured).
+  final Map<String, ({int tries, Duration due})> _sendAgain = {};
+
+  /// Sends what waits in the outbox again, after [_backOff] for [k].
+  void _retrySends([String k = '']) {
     if (_closed || _refused) {
       return;
     }
-    _sendRetry ??= Timer(_backOff(_sendRetries), () {
+    final tries = _sendAgain[k]?.tries ?? 0;
+    _sendAgain[k] = (tries: tries + 1, due: _since.elapsed + _backOff(tries));
+    _armSends();
+  }
+
+  void _armSends() {
+    _sendRetry?.cancel();
+    _sendRetry = null;
+    if (_closed || _refused || _sendAgain.isEmpty) {
+      return;
+    }
+    final next = _sendAgain.values
+        .map((a) => a.due)
+        .reduce((a, b) => a < b ? a : b);
+    final wait = next - _since.elapsed;
+    _sendRetry = Timer(wait.isNegative ? Duration.zero : wait, () {
       _sendRetry = null;
-      _sendRetries++;
+      // Put off now, whatever the run does: one that ends early leaves none
+      // of them due at once again.
+      _sendAgain.updateAll(
+        (_, a) => a.due > _since.elapsed
+            ? a
+            : (tries: a.tries, due: _since.elapsed + _backOff(a.tries)),
+      );
+      _armSends();
       _resendOnItsOwn();
     });
   }
@@ -2086,7 +2229,23 @@ class Client {
     // first failure, one message to somebody the server no longer knew
     // held every other person's.
     final failed = <String>{};
-    for (final q in history.outbox()) {
+    final before = {..._sendAgain};
+    final waiting = history.outbox();
+    if (waiting.isNotEmpty && clock.confirmed == null) {
+      // After the phone itself restarted no message's age is known until
+      // the server answers something, and with none sent nothing asked (A1,
+      // forty-fourth fresh review 2026-12-31, measured).
+      try {
+        await (_registered ? mailbox.deviceHeld() : _register());
+      } on MailboxError catch (e) {
+        report({'event': 'resend-failed', 'error': e.message});
+        if (!_stopIfRefused(e)) {
+          _retrySends();
+        }
+        return;
+      }
+    }
+    for (final q in waiting) {
       final id = hexOf(q.id);
       if (failed.contains(conversationKey(q.conversation))) {
         continue;
@@ -2144,11 +2303,11 @@ class Client {
         failed.add(conversationKey(q.conversation));
       }
     }
-    if (failed.isNotEmpty) {
-      _retrySends();
-    } else if (_unfiled.isEmpty) {
-      _sendRetries = 0;
-    }
+    // What was waited for and did not fail again is done; what failed
+    // beside this run has an entry of its own by now.
+    _sendAgain.removeWhere((k, a) => before[k] == a && !failed.contains(k));
+    failed.forEach(_retrySends);
+    _armSends();
   }
 
   /// Messages of [conversation] in the outbox, not yet taken by the server
@@ -2187,6 +2346,11 @@ class Client {
     final done = Completer<void>();
     _delivering[id] = done.future;
     try {
+      if (await _wentAlready(m)) {
+        // Filed as sent by the next try, whose copy the peer drops.
+        _retrySends(conversationKey(m.conversation));
+        return false;
+      }
       await history.dropQueued(m.row, m.id);
       final hex = hexOf(m.id);
       final hadFirst = _firstTimes.remove(hex) != null;
@@ -2206,6 +2370,49 @@ class Client {
     }
     return true;
   }
+
+  /// Whether unsent [m] reached the server after all, its answer lost: its
+  /// recipient has ticked it, or a copy waits there, known by the franking
+  /// tag every copy carries ([_frankAad]). Given up on as unsent, it was
+  /// gone from this phone and read on the other (G2, forty-fourth fresh
+  /// review 2026-12-31, measured). With no answer within [_askFor] it is
+  /// taken as not sent: nobody can know.
+  Future<bool> _wentAlready(UnsentMessage m) async {
+    final hex = hexOf(m.id);
+    bool ticked() => _earlyTicks[hex]?.isNotEmpty ?? false;
+    if (ticked()) {
+      return true;
+    }
+    final String tag;
+    try {
+      final q = history.outbox().firstWhere(
+        (q) => q.row == m.row && _sameBytes(q.id, m.id),
+      );
+      final plain = bytesOfHex(_recordOf(q.record)['plain']! as String);
+      tag = hexOf(frankingTag(Content.decode(plain).salt, plain));
+    } on Object {
+      // A record that cannot be read is never sent either ([_resendNow]).
+      return false;
+    }
+    try {
+      return await () async {
+        await _register();
+        final there = await mailbox.uncollected();
+        if (there.any((e) => _frankOf(e.bytes) == tag)) {
+          return true;
+        }
+        // Collected already: its tick then waits here.
+        await collect();
+        await _inFlight;
+        return ticked();
+      }().timeout(_askFor);
+    } on Object catch (e) {
+      report({'event': 'discard-unasked', 'message-id': hex, 'error': '$e'});
+      return ticked();
+    }
+  }
+
+  static const _askFor = Duration(seconds: 5);
 
   /// Message sends past their check and not yet taken by the server for
   /// every recipient, by conversation (hex).
@@ -2710,8 +2917,9 @@ class Client {
       // Not from an epoch the server refused: a change made there was
       // taken, and the message after it nobody could read (B1, forty-third
       // fresh review 2026-12-31, measured).
-      await _catchUpNow(given);
-      var conversation = await _inStep(_conversations[k] ?? given);
+      var conversation = await _inStep(given);
+      await _catchUpNow(conversation);
+      conversation = await _inStep(_conversations[k] ?? conversation);
       String? reason;
       if (onlyIfDue) {
         // The catch-up may have applied a change of this phone's own that
@@ -2723,12 +2931,12 @@ class Client {
           return;
         }
       }
+      // Read before the change: failing after it, the change stood with no
+      // offer and every later one was refused (F1, F2, forty-fourth fresh
+      // review 2026-12-31, measured).
+      final epoch = await conversation.epoch() + BigInt.one;
       final change = await conversation.refreshKeys();
-      final accepted = await _offer(
-        conversation,
-        change,
-        epoch: await conversation.epoch() + BigInt.one,
-      );
+      final accepted = await _offer(conversation, change, epoch: epoch);
       report({
         'event': 'refreshed-keys',
         'conversation': k,
@@ -2838,7 +3046,10 @@ class Client {
   /// Completes when the pass of [_collectNow] running now ends.
   late Completer<void> _pass;
 
-  Future<int> _collectNow() async {
+  /// [folded]: a round for a wake-up that came during the one before, whose
+  /// caller has gone: a failure is the retry timer's (B1, forty-fourth fresh
+  /// review 2026-12-31, measured: nothing tried again).
+  Future<int> _collectNow({bool folded = false}) async {
     _brokeOff = false;
     final pass = _pass = Completer<void>();
     // Mostly nobody listens.
@@ -2846,10 +3057,6 @@ class Client {
     try {
       // A start without the server left this undone.
       await _register();
-      // Beside the collect, not before it: a phone whose Device was removed
-      // while its app ran was told nothing and could not be written to (L1,
-      // forty-third fresh review 2026-12-31, measured).
-      final held = mailbox.deviceHeld().catchError((Object _) => true);
       await _settleAll();
       var handled = 0;
       // Every page first, then in write order: a millisecond split across
@@ -2935,7 +3142,6 @@ class Client {
       // Further apart each time: a chat that can never be rejoined cost
       // some 18,500 requests an hour (B2, forty-third, measured).
       if (_conversations.keys.any(_refusedRejoin.contains)) {
-        _brokeOff = true;
         _retryCollect(after: _backOff(_refusedRounds++));
       } else {
         _refusedRounds = 0;
@@ -2953,19 +3159,11 @@ class Client {
       // them gone wait on [flushTicks].
       unawaited(flushTicks());
       _resendOnItsOwn();
-      if (!await held) {
-        report({'event': 'device-gone', 'device': mailbox.device});
-        _registered = false;
-        _again = true;
-        if (_wantWakeups) {
-          // The wake-ups asked for are for the id that is gone.
-          _relisten();
-        }
-      }
+      _look();
       if (_again) {
         _again = false;
         pass.complete();
-        return handled + await _collectNow();
+        return handled + await _collectNow(folded: true);
       }
       return handled;
     } on Object catch (e, at) {
@@ -2977,7 +3175,7 @@ class Client {
       // again on the retry timer, as one that breaks off does. The caller
       // still gets the error (seventeenth fresh review 2026-12-28,
       // measured: the folded message never came).
-      if (_again) {
+      if (_again || folded) {
         _again = false;
         _brokeOff = true;
         _retryCollect();
@@ -3081,6 +3279,7 @@ class Client {
     }
     _wakeup = w;
     report({'event': 'listening', 'subscription': w.subscriptionId});
+    _lookTimer ??= Timer.periodic(deviceCheck, (_) => _look());
     w.pings.listen(
       (_) => _collectOrRetry(),
       onError: (Object e) => report({'event': 'wake-up-error', 'error': '$e'}),
@@ -3157,13 +3356,29 @@ class Client {
   /// Collects in a row that left a rejoin refused.
   int _refusedRounds = 0;
 
+  /// When [_retry] fires, on [_since].
+  Duration _retryDue = Duration.zero;
+
   void _retryCollect({Duration? after}) {
-    if (!_closed && !_refused) {
-      _retry ??= Timer(after ?? collectRetry, () {
-        _retry = null;
-        _collectOrRetry();
-      });
+    if (_closed || _refused) {
+      return;
     }
+    final wait = after ?? collectRetry;
+    final due = _since.elapsed + wait;
+    if (_retry != null) {
+      if (_retryDue <= due) {
+        return;
+      }
+      // One further off stands, for a chat that cannot be rejoined: what
+      // asks now does not wait for it (B2, forty-fourth fresh review
+      // 2026-12-31, measured).
+      _retry!.cancel();
+    }
+    _retryDue = due;
+    _retry = Timer(wait, () {
+      _retry = null;
+      _collectOrRetry();
+    });
   }
 
   /// Closes everything, after any collect still running. A collect that
@@ -3175,6 +3390,7 @@ class Client {
     _retry?.cancel();
     _tickRetry?.cancel();
     _sendRetry?.cancel();
+    _lookTimer?.cancel();
     _relistenTimer?.cancel();
     _purgeTimer?.cancel();
     await _wakeup?.close();
@@ -3224,8 +3440,14 @@ class Client {
     await _ticks.close();
     mailbox.close();
     await _purges;
-    await keys.close();
-    await history.close();
+    await _publishing?.then((_) {}, onError: (_) {});
+    try {
+      await keys.close();
+    } finally {
+      // Whatever the key store did (G1, forty-fourth fresh review
+      // 2026-12-31, measured).
+      await history.close();
+    }
   }
 
   /// Handles one collected blob. [locked]: the caller holds its

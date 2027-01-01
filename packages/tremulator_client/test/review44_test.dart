@@ -71,6 +71,10 @@ class RPhone extends Phone {
   RPhone(super.name, super.dir, super.base);
 
   int boot = 3;
+
+  /// How often a listening phone asks for its own Device: an hour in the
+  /// app, set short by the test of it.
+  Duration deviceCheck = const Duration(hours: 1);
   bool startsOffline = false;
   bool inMemory = false;
 
@@ -110,6 +114,7 @@ class RPhone extends Phone {
       inviteWait: inviteWait ?? const Duration(seconds: 10),
       bootCount: () => boot,
       limit: limit,
+      deviceCheck: deviceCheck,
     );
     c.incoming.listen((m) => (m.label == Label.call ? rang : got).add(m.text));
     c.unreadable.listen((m) => told.add(m.unreadable));
@@ -988,6 +993,8 @@ void main() {
         'noticed"; every collect looks, and no wake-up can start one now: '
         'he reads it within 15 s', () async {
       final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+      b.deviceCheck = const Duration(seconds: 2);
+      await b.restart();
       await b.client!.listen();
       await removeDevice(server.base, b.client!.device);
       await outcome(() => d.client!.send(c, 'two'));
