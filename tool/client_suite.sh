@@ -27,7 +27,10 @@ pids=()
 for ((i = 0; i < parts; i++)); do
   mkdir -p "$mem/$i/tmp"
   rsync -a --exclude='/packages/*/build' \
-    --exclude='/packages/*/.dart_tool/test' packages "$mem/$i/" || exit 2
+    --exclude='/packages/*/.dart_tool/test' packages "$mem/$i/"
+  # 24: a file went while it was copied, as another test run's do.
+  code=$?
+  [[ $code == 0 || $code == 24 ]] || exit 2
 done
 for ((i = 0; i < parts; i++)); do
   (
