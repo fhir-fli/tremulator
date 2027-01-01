@@ -1590,9 +1590,13 @@ void main() {
       expect(counted, 7, reason: told(d));
     });
 
-    test('F6 one message lost twice, in two epochs, then read: both rows go '
-        'and the app is told both count nothing; a loss since, in one of '
-        'the epochs, is counted 1', () async {
+    test('F6 one message lost in four copies, in two epochs, then read: it '
+        'is counted once, the row goes and the app is told it counts '
+        'nothing; a loss since, in one of the epochs, is counted '
+        '1', () async {
+      // It expected a count for each copy, [1, 2] in two rows, until
+      // 2027-01-01: a message is counted once (the plan, forty-seventh,
+      // 10).
       final (d, dana, b, bob, c) = await pair();
       await loseAndKeep(d, dana, b, bob, c);
       // The bytes of the first copy, for its tag; a forged blob in another
@@ -1629,14 +1633,14 @@ void main() {
       await finish(dana, times: 2);
       expect(
         [for (final r in rows(dana, c)) r.unreadable]..sort(),
-        [1, 2],
+        [1],
         reason: 'the harness: ${told(d)}',
       );
       await bob.collect();
       await bob.resendOutbox();
       await finish(dana);
       settledRow(d, dana, c);
-      expect(d.told.where((t) => t == 0), hasLength(2), reason: '${d.told}');
+      expect(d.told.where((t) => t == 0), hasLength(1), reason: '${d.told}');
       await put(
         copyIn(
           1,

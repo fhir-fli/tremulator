@@ -1794,7 +1794,8 @@ seconds).
   that, since one already on its way has not looked (X2, X3 and X6 failed
   when they shared one).
 
-  Tests changed: client_test's count of requests (15 to 20 for five sends:
+  Tests changed: review40's F6 expected each copy of one message to be
+  counted, and now expects one (10); client_test's count of requests (15 to 20 for five sends:
   the second check); review34's N3, which held the loss fix 8 closed, now
   expects the message; review47's slow link gives an answer in pieces, as a
   real one does, not the whole after a wait.
