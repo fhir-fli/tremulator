@@ -406,6 +406,7 @@ void main() {
         final looks = b.count('look-failed') - from;
         await d.client!.send(c, 'two');
         final heard = await until(() => b.got.contains('two'));
+        b.reply = null;
         final there = await d.client!.mailbox.keyPackagesHeld();
         final his = await b.client!.mailbox.keyPackagesHeld();
         // ignore: avoid_print
