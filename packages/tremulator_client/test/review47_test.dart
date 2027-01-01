@@ -463,7 +463,10 @@ void main() {
       await finish(b.client!);
       expect(
         b.calls,
-        anyOf(equals(['hangup']), equals(['offer', 'hangup'])),
+        // It wanted the offer first or not at all until 2027-01-01, when
+        // calls.dart came to know a call hung up before its offer came
+        // (the plan, forty-eighth, 2): now both, in either order.
+        unorderedEquals(['offer', 'hangup']),
         reason: told(b),
       );
       expect(

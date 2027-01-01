@@ -117,7 +117,7 @@ class Mailbox {
   /// phone talking to a main server known by its pinned certificate passes
   /// one built on the pinned client, as it passes [client] for HTTP.
   final SocketConnector? connectSocket;
-  final http.Client _client;
+  final _Patient _client;
   String? _device;
 
   /// The Device ids this phone had before [device], what was sent to them
@@ -712,6 +712,10 @@ class Mailbox {
     }
   }
 
+  /// From now on no request takes longer than [requestTimeout] in all, those
+  /// running counted from now: for a client about to close.
+  void hurry() => _client.hurry();
+
   /// Releases the HTTP client.
   void close() => _client.close();
 
@@ -981,14 +985,47 @@ class _Patient extends http.BaseClient {
   /// The longest wait a body adds, for a link that hangs.
   static const _most = Duration(minutes: 10);
 
+  bool _hurried = false;
+
+  /// What cuts each request still running short, [limit] after [hurry].
+  final Set<Completer<Never>> _running = {};
+
+  void hurry() {
+    if (!_hurried) {
+      _hurried = true;
+      _running.toList().forEach(_cutLater);
+    }
+  }
+
+  void _cutLater(Completer<Never> cut) => unawaited(
+    Future<void>.delayed(limit).then((_) {
+      if (_running.remove(cut)) {
+        cut.completeError(TimeoutException('closing', limit));
+      }
+    }),
+  );
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final cut = Completer<Never>();
+    cut.future.ignore();
+    _running.add(cut);
+    if (_hurried) {
+      _cutLater(cut);
+    }
     final body = Duration(seconds: (request.contentLength ?? 0) ~/ _slowest);
-    final r = await _inner
-        .send(request)
-        .timeout(limit + (body > _most ? _most : body));
+    final http.StreamedResponse r;
+    try {
+      r = await Future.any([
+        _inner.send(request),
+        cut.future,
+      ]).timeout(limit + (body > _most ? _most : body));
+    } on Object {
+      _running.remove(cut);
+      rethrow;
+    }
     return http.StreamedResponse(
-      _watched(r.stream),
+      _watched(r.stream, cut),
       r.statusCode,
       contentLength: r.contentLength,
       request: r.request,
@@ -1003,17 +1040,35 @@ class _Patient extends http.BaseClient {
   /// `Stream.timeout`: its error waits until the stream under it has been
   /// cancelled, which one that hangs may not answer (measured 2027-01-01
   /// with a stand-in link: 7 s for a limit of 1 s).
-  Stream<List<int>> _watched(Stream<List<int>> pieces) {
+  Stream<List<int>> _watched(
+    Stream<List<int>> pieces,
+    Completer<Never> cut,
+  ) {
     final out = StreamController<List<int>>(sync: true);
     StreamSubscription<List<int>>? from;
     Timer? silent;
+    void ended() {
+      silent?.cancel();
+      _running.remove(cut);
+    }
+
+    void giveUp(Object e) {
+      if (out.isClosed) {
+        return;
+      }
+      ended();
+      unawaited(from?.cancel().then((_) {}, onError: (_) {}));
+      out.addError(e);
+      unawaited(out.close());
+    }
+
+    unawaited(cut.future.then<void>((_) {}, onError: giveUp));
     void watch() {
       silent?.cancel();
-      silent = Timer(limit, () {
-        unawaited(from?.cancel().then((_) {}, onError: (_) {}));
-        out.addError(TimeoutException('nothing more came', limit));
-        unawaited(out.close());
-      });
+      silent = Timer(
+        limit,
+        () => giveUp(TimeoutException('nothing more came', limit)),
+      );
     }
 
     out
@@ -1025,11 +1080,11 @@ class _Patient extends http.BaseClient {
             out.add(piece);
           },
           onError: (Object e, StackTrace st) {
-            silent?.cancel();
+            ended();
             out.addError(e, st);
           },
           onDone: () {
-            silent?.cancel();
+            ended();
             unawaited(out.close());
           },
         );
@@ -1043,7 +1098,7 @@ class _Patient extends http.BaseClient {
         watch();
       }
       ..onCancel = () {
-        silent?.cancel();
+        ended();
         unawaited(from?.cancel().then((_) {}, onError: (_) {}));
       };
     return out.stream;

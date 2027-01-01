@@ -452,6 +452,40 @@ void main() {
     },
   );
 
+  // Two setups sent close together can arrive in either order, and one a
+  // key change got in front of is sent again (Client.sendCall; found by the
+  // forty-eighth review).
+  testWidgets(
+    'an offer that comes after its own hang-up, twice, does not ring and is '
+    'reported missed once; the next call rings',
+    (_) async {
+      final bobCalls = Calls(bob);
+      final rang = <Call>[];
+      final missed = <MissedCall>[];
+      bobCalls.ringing.listen(rang.add);
+      bobCalls.missed.listen(missed.add);
+      String offer(String id) => Signal(
+        type: SignalType.offer,
+        call: id,
+        sdp: 'v=0',
+        number: 0,
+      ).encode();
+      await alice.sendCall(
+        conversation,
+        const Signal(type: SignalType.hangup, call: 'over').encode(),
+      );
+      await _until(() => bobLog.any((e) => e['type'] == 'hangup'));
+      await alice.sendCall(conversation, offer('over'));
+      await alice.sendCall(conversation, offer('over'));
+      await alice.sendCall(conversation, offer('next'));
+      await _until(() => rang.isNotEmpty);
+      expect([for (final c in rang) c.id], ['next']);
+      expect([for (final m in missed) m.id], ['over']);
+      expect(bobLog.where((e) => e['event'] == 'offer-over'), hasLength(2));
+      await bobCalls.close();
+    },
+  );
+
   testWidgets(
     'a ringing call nobody answers stops ringing when its offer reaches '
     'the lifetime, and is reported missed',

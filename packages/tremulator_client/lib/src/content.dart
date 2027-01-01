@@ -105,6 +105,7 @@ class Content {
     this.roomUri,
     this.replaces,
     this.inReplyTo,
+    this.times,
   });
 
   /// A new message, with a fresh random salt (section 9.2: from a
@@ -115,6 +116,7 @@ class Content {
     required Uint8List content,
     required String senderUri,
     required String roomUri,
+    List<DateTime?>? times,
   }) {
     final rng = Random.secure();
     return Content(
@@ -123,6 +125,7 @@ class Content {
       content: content,
       senderUri: senderUri,
       roomUri: roomUri,
+      times: times,
     );
   }
 
@@ -147,8 +150,18 @@ class Content {
   /// Field {4}, if not null.
   final Uint8List? inReplyTo;
 
+  /// Our own extension, for a status report only: for each message it
+  /// names, in order, the time the reporting phone shows for it, or null
+  /// where it has none. draft-ietf-mimi-content-10 section 4.3 leaves text
+  /// string keys to private use; draft-mahy-mimi-message-status-02 section 4
+  /// gives an entry an id and a status and no place for a time.
+  final List<DateTime?>? times;
+
+  static const _timesKey = 'tremulator.times';
+
   /// Deterministic CBOR (section 6.1): the encoder writes definite lengths
-  /// in their shortest form, and the one map has keys 1 and 2 in order.
+  /// in their shortest form, and the one map has keys 1, 2 and the text
+  /// string in order.
   Uint8List encode() => Uint8List.fromList(
     cbor.encode(
       CborList([
@@ -160,6 +173,14 @@ class Content {
         CborMap({
           if (senderUri != null) const CborSmallInt(1): CborString(senderUri!),
           if (roomUri != null) const CborSmallInt(2): CborString(roomUri!),
+          if (times != null)
+            CborString(_timesKey): CborList([
+              for (final t in times!)
+                if (t == null)
+                  const CborNull()
+                else
+                  CborInt(BigInt.from(t.microsecondsSinceEpoch)),
+            ]),
         }),
         CborList([
           const CborSmallInt(_render),
@@ -209,6 +230,7 @@ class Content {
       inReplyTo: _nullableId(v[4], 'inReplyTo'),
       senderUri: _text(ext[const CborSmallInt(1)]),
       roomUri: _text(ext[const CborSmallInt(2)]),
+      times: _times(ext[CborString(_timesKey)]),
       contentType: _text(body[3]) ?? (throw const FormatException('no type')),
       content: _bytes(body[4], 'content'),
     );
@@ -218,6 +240,7 @@ class Content {
       inReplyTo: c.inReplyTo,
       senderUri: c.senderUri,
       roomUri: c.roomUri,
+      times: c.times,
       contentType: c.contentType,
       content: c.content,
     ).encode();
@@ -226,7 +249,7 @@ class Content {
       // Topics and expiry are not built yet; refusing beats dropping them.
       throw const FormatException('topicId or expires set: not supported');
     }
-    if (_int(body[0]) != _render || _text(body[1]) != '' || ext.length > 2) {
+    if (_int(body[0]) != _render || _text(body[1]) != '' || ext.length > 3) {
       throw const FormatException('disposition, language or extension set');
     }
     if (!_same(again, bytes)) {
@@ -325,6 +348,28 @@ Uint8List? _nullableId(CborValue v, String what) {
 }
 
 String? _text(CborValue? v) => v is CborString ? v.toString() : null;
+
+List<DateTime?>? _times(CborValue? v) {
+  if (v == null) {
+    return null;
+  }
+  if (v is! CborList) {
+    throw const FormatException('times is not an array');
+  }
+  return [
+    for (final t in v)
+      if (t is CborNull)
+        null
+      else if (t is CborInt && t.toBigInt().abs() < _latest)
+        DateTime.fromMicrosecondsSinceEpoch(t.toInt(), isUtc: true)
+      else
+        throw const FormatException('a time is not one'),
+  ];
+}
+
+/// Past the year 2200, in microseconds since 1970, and within what the web
+/// counts exactly (2^53).
+final _latest = BigInt.from(8000000000000000);
 
 int? _int(CborValue v) => v is CborInt ? v.toInt() : null;
 

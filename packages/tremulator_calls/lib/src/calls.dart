@@ -259,6 +259,16 @@ class Calls {
 
   late final StreamSubscription<Incoming> _subscription;
   final Map<String, Call> _calls = {};
+
+  /// Calls that are over, in this run: two setups sent close
+  /// together can arrive in either order, and one sent again can come twice
+  /// (`Client.sendCall`), so an offer may come after its own hang-up and
+  /// must not ring for a call that is over (C3, forty-eighth fresh review
+  /// 2027-01-01).
+  final Set<String> _over = {};
+
+  /// Those of [_over] this phone had no call for when the hang-up came.
+  final Set<String> _neverRang = {};
   final Set<Future<void>> _ending = {};
   final StreamController<Call> _ringing = StreamController.broadcast();
   final StreamController<MissedCall> _missed = StreamController.broadcast();
@@ -321,6 +331,20 @@ class Calls {
           report({'event': 'restart-ignored', 'call': s.call, 'n': s.number});
           return;
         }
+        if (_over.contains(s.call)) {
+          report({'event': 'offer-over', 'call': s.call});
+          // Told once, and only if it never rang here.
+          if (_neverRang.remove(s.call)) {
+            _missed.add(
+              MissedCall(
+                conversation: m.conversation,
+                from: m.from,
+                id: s.call,
+              ),
+            );
+          }
+          return;
+        }
         final age = m.age;
         if (age == null || age >= offerLifetime) {
           report({
@@ -349,6 +373,9 @@ class Calls {
         }
         await known._serial(() => known._answer(s.sdp!, s.number!));
       case SignalType.hangup:
+        if (_over.add(s.call) && known == null) {
+          _neverRang.add(s.call);
+        }
         await known?._end('remote-hangup', tell: false);
     }
   }
@@ -1146,6 +1173,7 @@ class Call {
       return;
     }
     _calls._calls.remove(id);
+    _calls._over.add(id);
     _calls.report({'event': 'call-ended', 'call': id, 'why': why});
     _ended.complete(why);
     final done = Completer<void>();

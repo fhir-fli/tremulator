@@ -359,9 +359,15 @@ class Client {
   final Map<String, int> _tickKeyFailures = {};
   Timer? _tickRetry;
 
-  /// Retries of ticks in a row in which none went.
-  int _tickRounds = 0;
+  /// Conversations (hex) whose ticks did not go: how often they were
+  /// tried, and when next on [_since]. Each its own: one person's dead
+  /// Device slowed every other's (U1, forty-eighth fresh review 2027-01-01,
+  /// measured: 5.2 s at 200 ms).
+  final Map<String, ({int tries, Duration due})> _tickAgain = {};
   Future<bool>? _flushing;
+
+  /// Whether the flush running now leaves out what is not due yet.
+  bool _flushingDue = false;
 
   Wakeup? _wakeup;
   bool _collecting = false;
@@ -387,6 +393,7 @@ class Client {
       return;
     }
     _refused = false;
+    _relistens = 0;
     report({'event': 'resumed'});
     _collectOrRetry();
     unawaited(flushTicks());
@@ -408,6 +415,7 @@ class Client {
       _retry = null;
       _tickRetry?.cancel();
       _tickRetry = null;
+      _tickAgain.clear();
       _sendRetry?.cancel();
       _sendRetry = null;
       _sendAgain.clear();
@@ -1976,6 +1984,16 @@ class Client {
         c = await _inStep(c);
         o._past.addAll([?_lookedAt[k]]);
         final epoch = await c.epoch();
+        // The link failed before the first copy could be asked about, and
+        // this phone has followed a change since. Not for one it could not
+        // follow: that got in front of nothing (O2, O4, forty-eighth fresh
+        // review 2027-01-01, measured).
+        final first = _firstTimes[hexOf(o.messageId)];
+        if (first != null &&
+            first.epoch != epoch &&
+            await _crossed(c, first.epoch, first.time, {})) {
+          _forgetFirst(o);
+        }
         if (o._needsSeal) {
           await _seal(o, c);
           o._needsSeal = false;
@@ -2074,11 +2092,15 @@ class Client {
       // Given up already, by an earlier call (E1, forty-fourth).
       throw MailboxError('$k is not joined yet');
     }
-    if (!_checked.contains(k) ||
+    // Asked first, whatever else is to be caught up on: a junk commit not
+    // noted here had everything sent twice after a start (J1, forty-eighth
+    // fresh review 2027-01-01, measured).
+    final behind = !_rejoining.containsKey(k) && await _changeAfter(c, k);
+    if (behind ||
+        !_checked.contains(k) ||
         _rejoining.containsKey(k) ||
         _unoffered.containsKey(k) ||
-        _refusedRejoin.contains(k) ||
-        await _changeAfter(c, k)) {
+        _refusedRejoin.contains(k)) {
       await _catchUpNow(c);
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
         await _catchUpNow(_conversations[k] ?? c);
@@ -2297,21 +2319,76 @@ class Client {
   /// collect; one run at a time, and a message being sent meanwhile is
   /// left to its sender. Asked for while one runs, it goes round again: the
   /// run may be past a message that can go now.
-  Future<void> resendOutbox() {
-    if (_resending != null) {
-      _resendAgain = true;
+  ///
+  /// Each conversation's messages in their order, and the conversations
+  /// beside each other: one long message on a link that lets only small
+  /// ones through held everybody else's (P1, forty-eighth fresh review
+  /// 2027-01-01, measured: 66 s at a limit of 1 s).
+  Future<void> resendOutbox() async {
+    final before = _sendAgain[''];
+    final waiting = {
+      for (final q in history.outbox()) conversationKey(q.conversation),
+    };
+    if (waiting.isNotEmpty && clock.confirmed == null && !await _askTime()) {
+      return;
     }
-    return _resending ??= _resendRounds().whenComplete(() => _resending = null);
+    await Future.wait(waiting.map(_resendIn));
+    // What was waited for and did not fail again is done; what failed
+    // beside this run has an entry of its own by now.
+    if (_sendAgain[''] == before) {
+      _sendAgain.remove('');
+    }
+    _sendAgain.removeWhere(
+      (k, _) =>
+          k.isNotEmpty &&
+          !waiting.contains(k) &&
+          !history.outbox().any((q) => conversationKey(q.conversation) == k),
+    );
+    _armSends();
   }
 
-  Future<void>? _resending;
-  bool _resendAgain = false;
+  /// Asks the server for the time; false if it did not answer. After the
+  /// phone itself restarted no message's age is known until the server
+  /// answers something, and with none sent nothing asked (A1, forty-fourth
+  /// fresh review 2026-12-31, measured).
+  Future<bool> _askTime() => _asking ??=
+      () async {
+        try {
+          await (_registered ? mailbox.deviceHeld() : _register());
+          return true;
+        } on MailboxError catch (e) {
+          report({'event': 'resend-failed', 'error': e.message});
+          if (!_stopIfRefused(e)) {
+            _retrySends();
+          }
+          return false;
+        }
+      }().whenComplete(() {
+        _asking = null;
+      });
 
-  Future<void> _resendRounds() async {
-    do {
-      _resendAgain = false;
-      await _resendNow();
-    } while (_resendAgain && !_closed && !_refused);
+  Future<bool>? _asking;
+
+  /// The resends running, by conversation (hex), and those asked for again
+  /// meanwhile.
+  final Map<String, Future<void>> _resending = {};
+  final Set<String> _resendAgain = {};
+
+  Future<void> _resendIn(String k) {
+    final running = _resending[k];
+    if (running != null) {
+      _resendAgain.add(k);
+      return running;
+    }
+    return _resending[k] =
+        () async {
+          do {
+            _resendAgain.remove(k);
+            await _resendNow(k);
+          } while (_resendAgain.contains(k) && !_closed && !_refused);
+        }().whenComplete(() {
+          _resending.remove(k)?.ignore();
+        });
   }
 
   /// The resend a start or a collect begins and nobody waits for. Its
@@ -2412,32 +2489,18 @@ class Client {
   /// read 2026-12-31); the cap is ours.
   Duration _backOff(int n) => collectRetry * (1 << (n < 5 ? n : 5));
 
-  Future<void> _resendNow() async {
-    // Conversations whose message did not go: what was written after it
-    // waits behind it, and the other conversations' still go. Ended at the
-    // first failure, one message to somebody the server no longer knew
-    // held every other person's.
-    final failed = <String>{};
-    final before = {..._sendAgain};
-    final waiting = history.outbox();
-    if (waiting.isNotEmpty && clock.confirmed == null) {
-      // After the phone itself restarted no message's age is known until
-      // the server answers something, and with none sent nothing asked (A1,
-      // forty-fourth fresh review 2026-12-31, measured).
-      try {
-        await (_registered ? mailbox.deviceHeld() : _register());
-      } on MailboxError catch (e) {
-        report({'event': 'resend-failed', 'error': e.message});
-        if (!_stopIfRefused(e)) {
-          _retrySends();
-        }
-        return;
-      }
-    }
+  Future<void> _resendNow(String k) async {
+    final before = _sendAgain[k];
+    final waiting = history.outbox().where(
+      (q) => conversationKey(q.conversation) == k,
+    );
+    // Ended at the first that does not go: what was written after it waits
+    // behind it.
+    var failed = false;
     for (final q in waiting) {
       final id = hexOf(q.id);
-      if (failed.contains(conversationKey(q.conversation))) {
-        continue;
+      if (failed) {
+        break;
       }
       if (_closed || _delivering.containsKey(id) || _prepared.contains(id)) {
         continue;
@@ -2487,17 +2550,6 @@ class Client {
             .._sentAt = _firstTimes[hexOf(q.id)]?.time
             .._needsSeal = true;
       try {
-        // The link failed before the first copy could be asked about.
-        final first = _firstTimes[id];
-        if (first != null &&
-            await _crossed(
-              keys.conversation(q.conversation),
-              first.epoch,
-              first.time,
-              {},
-            )) {
-          _forgetFirst(o);
-        }
         await _deliverRow(q.row, o);
         report({'event': 'resent', 'message-id': hexOf(q.id)});
       } on TooLarge catch (e) {
@@ -2515,20 +2567,21 @@ class Client {
         if (_stopIfRefused(e)) {
           return;
         }
-        failed.add(conversationKey(q.conversation));
+        failed = true;
       } on KeysError catch (e) {
         report({
           'event': 'resend-failed',
           'message-id': hexOf(q.id),
           'error': e.message,
         });
-        failed.add(conversationKey(q.conversation));
+        failed = true;
       }
     }
-    // What was waited for and did not fail again is done; what failed
-    // beside this run has an entry of its own by now.
-    _sendAgain.removeWhere((k, a) => before[k] == a && !failed.contains(k));
-    failed.forEach(_retrySends);
+    if (failed) {
+      _retrySends(k);
+    } else if (_sendAgain[k] == before) {
+      _sendAgain.remove(k);
+    }
     _armSends();
   }
 
@@ -2603,7 +2656,8 @@ class Client {
       _refusedSize.remove(id);
       _wasRefused.remove(id);
       final hadFirst = _firstTimes.remove(id) != null;
-      final hadEarly = _earlyTicks.remove(id) != null;
+      final hadEarly =
+          (_shownBy.remove(id) != null) | (_earlyTicks.remove(id) != null);
       if (hadFirst || hadEarly) {
         try {
           _saveState();
@@ -2686,6 +2740,10 @@ class Client {
     final id = bytesOfHex(hex);
     // Noted first: taken by everyone, so that no resend takes it up.
     _unfiled[hex] = g.shown;
+    // Saved before its row is: a death between the two had it sent again,
+    // and shown after what was written after it (G1, forty-eighth fresh
+    // review 2027-01-01, measured).
+    _saveState();
     Queued? row() =>
         history.outbox().where((q) => _sameBytes(q.id, id)).firstOrNull;
     if (row() == null && history.findId(id) == null) {
@@ -2893,6 +2951,7 @@ class Client {
     String contentType,
     Uint8List body, {
     bool seal = true,
+    List<DateTime?>? times,
   }) async {
     final room = roomUri(conversation.id);
     final sender = senderUri(keys.identity.name);
@@ -2901,6 +2960,7 @@ class Client {
       content: body,
       senderUri: sender,
       roomUri: room,
+      times: times,
     );
     final plain = content.encode();
     final id = messageId(
@@ -3085,17 +3145,30 @@ class Client {
   /// some wait for the link (and will go on their own) or were dropped.
   /// One flush runs at a time and every caller shares it; a failed one
   /// keeps the ticks and tries again after [collectRetry]. It never throws.
-  Future<bool> flushTicks() async {
+  Future<bool> flushTicks() => _flush();
+
+  Future<bool> _flush({bool dueOnly = false}) async {
     if (_refused) {
       // Nothing can go until [resume]: one token request per conversation
       // would only be refused again.
       return false;
     }
     while (true) {
-      final f = _flushing ??= _flushNow().whenComplete(() {
+      if (_flushing == null) {
+        _flushingDue = dueOnly;
+      }
+      final f = _flushing ??= _flushNow(dueOnly: dueOnly).whenComplete(() {
         _flushing = null;
       });
+      final partial = _flushingDue && !dueOnly;
       final ok = await f;
+      if (!ok && partial && !_closed && !_refused) {
+        // It left out what was not due yet; this one leaves out nothing.
+        if (identical(_flushing, f)) {
+          _flushing = null;
+        }
+        continue;
+      }
       // A flush shared after it had finished but before it was cleared
       // never saw ticks queued since: go again for them (eleventh fresh
       // review 2026-12-28: markSeen answered true with its tick unsent).
@@ -3116,9 +3189,35 @@ class Client {
   /// The flush running now, if any; null when none is.
   Future<bool>? get flushInFlight => _flushing;
 
-  Future<bool> _flushNow() async {
-    // Conversations that failed this pass; tried again by the timer.
-    final failed = <String>{};
+  void _armTicks() {
+    _tickRetry?.cancel();
+    _tickRetry = null;
+    _tickAgain.removeWhere(
+      (k, _) =>
+          !_readyReports.containsKey(k) && (_pendingTicks[k]?.isEmpty ?? true),
+    );
+    if (_closed || _refused || _tickAgain.isEmpty) {
+      return;
+    }
+    final next = _tickAgain.values
+        .map((a) => a.due)
+        .reduce((a, b) => a < b ? a : b);
+    final wait = next - _since.elapsed;
+    _tickRetry = Timer(wait.isNegative ? Duration.zero : wait, () {
+      _tickRetry = null;
+      unawaited(_flush(dueOnly: true));
+    });
+  }
+
+  Future<bool> _flushNow({required bool dueOnly}) async {
+    // Conversations that failed this pass, or wait for their turn; tried
+    // again by the timer.
+    final failed = <String>{
+      if (dueOnly)
+        for (final MapEntry(:key, :value) in _tickAgain.entries)
+          if (value.due > _since.elapsed) key,
+    };
+    final waiting = {...failed};
     var allWent = true;
     while (true) {
       final k =
@@ -3128,15 +3227,17 @@ class Client {
               .map((e) => e.key)
               .firstOrNull;
       if (k == null) {
-        if (failed.isNotEmpty && !_closed && !_refused) {
-          // Each wait twice the last while nothing goes: to a phone the
-          // server no longer knows a tick never will (U2, forty-seventh
-          // fresh review 2027-01-01, measured: 95 requests in 10 s).
-          _tickRetry ??= Timer(_backOff(_tickRounds++), () {
-            _tickRetry = null;
-            unawaited(flushTicks());
-          });
+        // Each wait twice the last while nothing goes: to a phone the
+        // server no longer knows a tick never will (U2, forty-seventh
+        // fresh review 2027-01-01, measured: 95 requests in 10 s).
+        for (final k in failed.difference(waiting)) {
+          final tries = _tickAgain[k]?.tries ?? 0;
+          _tickAgain[k] = (
+            tries: tries + 1,
+            due: _since.elapsed + _backOff(tries),
+          );
         }
+        _armTicks();
         return allWent && failed.isEmpty;
       }
       final c = _tickConversations[k]!;
@@ -3158,7 +3259,14 @@ class Client {
           final entries = List.of(_pendingTicks[k]!);
           ready = (
             entries: entries,
-            outgoing: await _prepare(c, statusType, encodeStatus(entries)),
+            outgoing: await _prepare(
+              c,
+              statusType,
+              encodeStatus(entries),
+              times: [
+                for (final e in entries) history.findId(e.messageId)?.time,
+              ],
+            ),
           );
           final queued = _pendingTicks[k]!;
           queued.removeRange(0, min(entries.length, queued.length));
@@ -3166,7 +3274,7 @@ class Client {
           _saveState();
         }
         await deliver(ready.outgoing);
-        _tickRounds = 0;
+        _tickAgain.remove(k);
         _readyReports.remove(k);
         _saveState();
         _tickKeyFailures.remove(k);
@@ -3240,12 +3348,10 @@ class Client {
 
   /// Encrypts call setup [text] and sends it to every other member of
   /// [conversation], labelled [Label.call] so the receiver hands it to the
-  /// call code and not to the chat.
+  /// call code and not to the chat. Two at once can arrive in either order:
+  /// the call code knows an offer whose hang-up came first (`Calls`).
   Future<void> sendCall(Conversation conversation, String text) =>
       _sendAs(Label.call, conversation, text);
-
-  /// How many call setups this run has begun to send, by conversation (hex).
-  final Map<String, int> _callsSent = {};
 
   Future<void> _sendAs(
     Label label,
@@ -3258,7 +3364,6 @@ class Client {
     late Uint8List blob;
     late BigInt epoch;
     final past = <String>{};
-    final mine = _callsSent[k] = (_callsSent[k] ?? 0) + 1;
     // As a chat message is ([_deliverNow]): under the conversation's lock,
     // caught up first, so it is written in the epoch the others are in,
     // and after the welcome, which goes first or the setup waits. Sent
@@ -3297,13 +3402,6 @@ class Client {
         return;
       }
       report({'event': 'crossed-key-change', 'conversation': k});
-      if (_callsSent[k] != mine) {
-        // Something later has been sent: an offer that came after its own
-        // hang-up would ring for a call that is over (X2, forty-seventh
-        // fresh review 2027-01-01, measured).
-        report({'event': 'call-setup-overtaken', 'conversation': k});
-        return;
-      }
       if (tries == _rejoinTries) {
         throw MailboxError('key changes in $k kept getting in first');
       }
@@ -3715,6 +3813,7 @@ class Client {
     _wakeup = w;
     _relistenTimer?.cancel();
     _relistenTimer = null;
+    _relistens = 0;
     report({'event': 'listening', 'subscription': w.subscriptionId});
     _lookTimer ??= Timer.periodic(deviceCheck, (_) => _look());
     w.pings.listen(
@@ -3735,19 +3834,34 @@ class Client {
         _relisten();
       },
     );
+    if (_deaf || old != null) {
+      // Whoever asked for this connection: the app's own [listen] took the
+      // place of the phone's, and what came meanwhile waited for the next
+      // message (W2, W4, forty-eighth fresh review 2027-01-01, measured).
+      _deaf = false;
+      _collectOrRetry();
+    }
   }
 
-  /// Listens again after [collectRetry], until it works or the client
-  /// closes, then collects.
+  /// Whether wake-ups were asked for and could not come for a while: what
+  /// came meanwhile is collected once they can.
+  bool _deaf = false;
+
+  /// Tries in a row to listen again that failed.
+  int _relistens = 0;
+
+  /// Listens again after [_backOff], until it works or the client closes:
+  /// a network may let no websocket through at all (W1, forty-eighth fresh
+  /// review 2027-01-01, measured: 92 requests in 10 s at 200 ms).
   void _relisten() {
+    _deaf = true;
     if (_closed || _refused) {
       return;
     }
-    _relistenTimer ??= Timer(collectRetry, () async {
+    _relistenTimer ??= Timer(_backOff(_relistens++), () async {
       _relistenTimer = null;
       try {
         await listen();
-        _collectOrRetry();
       } on MailboxSignInError catch (e) {
         report({'event': 'relisten-failed', 'error': e.message});
         // Stopped like every other retry; [resume] listens again.
@@ -3824,6 +3938,10 @@ class Client {
   /// in the outage and close() threw it again, so the app exited 2).
   Future<void> close() async {
     _closed = true;
+    // A slow answer that never falls silent is not waited out (P2,
+    // forty-eighth fresh review 2027-01-01, measured: 91 s at a limit of
+    // 1 s).
+    mailbox.hurry();
     _retry?.cancel();
     _tickRetry?.cancel();
     _sendRetry?.cancel();
@@ -3851,10 +3969,12 @@ class Client {
     // offer failed stays held in the key store, and the next start's
     // first catch-up drops it unless the server took it.
     await keyChangesSettled;
-    try {
-      await _resending;
-    } on Object catch (e) {
-      report({'event': 'resend-failed-at-close', 'error': '$e'});
+    for (final f in [?_asking, ..._resending.values]) {
+      try {
+        await f;
+      } on Object catch (e) {
+        report({'event': 'resend-failed-at-close', 'error': '$e'});
+      }
     }
     // Sends started before close end first, so one the server takes is
     // filed before history closes (fifth fresh review 2026-12-27: filed
@@ -5137,6 +5257,17 @@ class Client {
       }
       await mailbox.acknowledge(e.id);
     }
+    if (ticksWaiting > 0) {
+      // Once the change under way is done. No collect may come for a while,
+      // and the sender waited for it to know the message had arrived (O1,
+      // forty-eighth fresh review 2027-01-01, measured).
+      unawaited(
+        _locked(
+          conversationKey(c.id),
+          () async {},
+        ).then((_) => flushTicks()),
+      );
+    }
   }
 
   /// The id of the row that stands for what could not be read in
@@ -5735,7 +5866,15 @@ class Client {
         // (seventh fresh review 2026-12-27).
         final changed = _ticksToHandOn[key] ??= [];
         await _stored(
-          () => _recordTicks(c, who, entries, changed, date, key),
+          () => _recordTicks(
+            c,
+            who,
+            entries,
+            changed,
+            date,
+            key,
+            content.times,
+          ),
         );
         // In memory only once the mark is written: a failed write leaves
         // the blob for the next collect, which must not take it for a
@@ -5913,6 +6052,7 @@ class Client {
     List<PerMessageStatus> changed,
     DateTime date,
     String key,
+    List<DateTime?>? times,
   ) async {
     final k = conversationKey(c.id);
     // Entries already gathered by an attempt a store failure cut short, by
@@ -5924,6 +6064,13 @@ class Client {
       final back = hexOf(t.messageId);
       if (_sameBytes(_givenUp[back]?.conversation ?? Uint8List(0), c.id)) {
         await _comeBack(back);
+      }
+      // One time for each entry, or the sender is not one of ours.
+      final shown = times?.length == entries.length ? times![i] : null;
+      if (shown != null &&
+          !shown.isAfter(date) &&
+          shown.isAfter(date.subtract(limit))) {
+        await _adoptTime(c, t.messageId, shown);
       }
       final row = history.findId(t.messageId);
       if (row != null && _sameBytes(row.conversation, c.id)) {
@@ -6026,6 +6173,66 @@ class Client {
     }
   }
 
+  /// Shows this phone's message [id] in [c] at [shown], the time the phone
+  /// that read it shows. Which copy of a message sent more than once was
+  /// read, and when the server stored it, only that phone knows: with the
+  /// server's answer lost the two showed a question and its answer in
+  /// different orders (O1 to O4, forty-eighth fresh review 2027-01-01,
+  /// measured). When it is deleted stays this phone's own.
+  Future<void> _adoptTime(Conversation c, Uint8List id, DateTime shown) {
+    final next = _tickWrites.then((_) async {
+      final row = history.findId(id);
+      if (row != null) {
+        if (_sameBytes(row.conversation, c.id) &&
+            _recordOf(row.record)['out'] == true &&
+            !row.time.isAtSameMomentAs(shown)) {
+          await history.move(
+            row,
+            time: shown,
+            due: row.due,
+            record: row.record,
+          );
+        }
+        return;
+      }
+      final hex = hexOf(id);
+      if (_shownBy[hex] != shown &&
+          history.outbox().any(
+            (q) => _sameBytes(q.id, id) && _sameBytes(q.conversation, c.id),
+          )) {
+        _shownBy[hex] = shown;
+        _saveState();
+      }
+    });
+    _tickWrites = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  /// The time the other phone shows for messages still in the outbox when
+  /// its tick came, by message id (hex): used once the message lands in
+  /// history ([_adoptTime]).
+  final Map<String, DateTime> _shownBy = {};
+
+  /// Moves [hex], in history by now, to the time in [_shownBy], if any.
+  Future<void> _useShown(String hex) async {
+    final shown = _shownBy[hex];
+    if (shown == null) {
+      return;
+    }
+    final row = history.findId(bytesOfHex(hex));
+    if (row != null) {
+      await _stored(
+        () => _adoptTime(
+          keys.conversation(row.conversation),
+          bytesOfHex(hex),
+          shown,
+        ),
+      );
+    }
+    _shownBy.remove(hex);
+    _saveState();
+  }
+
   /// Statuses for this phone's messages still in the outbox when they
   /// came, by message id (hex), applied once the message lands in history.
   /// Kept in [history] with the rest of the client's state.
@@ -6038,6 +6245,7 @@ class Client {
     if (_firstTimes.remove(hex) != null) {
       _saveState();
     }
+    await _useShown(hex);
     final early = _earlyTicks[hex];
     if (early == null) {
       return;
@@ -6094,8 +6302,18 @@ class Client {
       _noteReads();
     }
     final unsent = {for (final q in history.outbox()) hexOf(q.id)};
-    for (final hex in List.of(_earlyTicks.keys)) {
+    for (final hex in {..._earlyTicks.keys, ..._shownBy.keys}) {
       if (unsent.contains(hex)) {
+        continue;
+      }
+      try {
+        await _useShown(hex);
+      } on MailboxError catch (e) {
+        report({
+          'event': 'early-ticks-unwritten',
+          'message-id': hex,
+          'error': e.message,
+        });
         continue;
       }
       // Another write (a filing beside a purge) may have taken it already.
@@ -6184,6 +6402,10 @@ class Client {
     // 2026-12-28: a leftover copy showed when each message was sent).
     final outboxState = {
       'early': _earlyTicks,
+      'shownBy': {
+        for (final MapEntry(:key, :value) in _shownBy.entries)
+          key: value.toIso8601String(),
+      },
       'read': _readUnnoted,
       'refused': {for (final id in _wasRefused) id: true},
       'givenUp': {
@@ -6330,6 +6552,9 @@ class Client {
           key: value! as int,
       };
     }
+    for (final MapEntry(:key, :value) in part('shownBy').entries) {
+      _shownBy[key] = DateTime.parse(value! as String);
+    }
     for (final MapEntry(:key, :value) in part('read').entries) {
       _readUnnoted[key] = value! as String;
     }
@@ -6444,12 +6669,13 @@ class Client {
   Kept _keptOf(Queued q, DateTime time) {
     final m = _recordOf(q.record);
     final early = _earlyTicks[hexOf(q.id)];
+    final shown = _shownBy[hexOf(q.id)] ?? time;
     return Kept(
       hour: -1,
       row: q.row,
       conversation: q.conversation,
       id: q.id,
-      time: time,
+      time: shown,
       due: time.add(limit),
       record: Uint8List.fromList(
         utf8.encode(
