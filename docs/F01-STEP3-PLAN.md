@@ -2065,6 +2065,36 @@ seconds).
   By reading, not tested: a package can be passed over when others are
   taken between two pages; the next tap finds it.
 
+- **Fifty-fifth fresh review (2027-01-01)**, on c82336e1: 42 new tests
+  (review55_test.dart), 10 failing, each 3 of 3: three faults, closed the
+  same day on branch r55-fixes. All three also fail on 3551fb13.
+  1. An honest invitation, and the snapshot beside a commit, were refused
+     when a member's key was outside its lifetime by this phone's clock: a
+     clock two hours wrong, or a phone back after 90 days (C1, C2, L1, L2,
+     L3). The invitation was deleted as forged, with nothing shown. Joining
+     no longer looks at lifetimes: RFC 9420 section 7.3 has whoever adds a
+     key check it, and only recommends the check for the tree of a group
+     being joined. Starting a chat still checks, as it must, and says the
+     clock may be wrong when none of the other's packages is good.
+  2. A server put back to before a chat got the chat's first commit back and
+     not the invitation (K5). The invitation is kept until the other is
+     heard from, and sent again with the commit.
+  3. Two chats failing by turns were tried at full pace for good (W1: 56
+     collects in 12 s). A count is forgotten only after as many good collects
+     in a row as there are chats counted.
+  The clock tests need the library's clock moved: tool/client_suite.sh
+  builds tool/clock.c and runs them after the parts.
+
+  Limit: a server put back to the moment between a chat's first commit and
+  its invitation shows neither phone that the invitation is lost; the other
+  tapping Start chat mends it.
+
+  The whole suite on c82336e1 had one failure besides the known four:
+  review49 W1 threw "StreamSink is closed". Only a plain dart:io socket says
+  that, and only the test's own go-between uses one (run 2027-01-01; the
+  client's sockets say "Cannot add event after closing"). It no longer
+  writes to a side that has closed.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

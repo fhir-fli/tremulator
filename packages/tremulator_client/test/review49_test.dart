@@ -892,8 +892,16 @@ Future<HttpServer> _passing(
       final near = await WebSocketTransformer.upgrade(q);
       final far = await WebSocket.connect('ws://${to.host}:${to.port}/ws');
       sockets.add(near);
-      near.listen(far.add, onDone: far.close, onError: (_) {});
-      far.listen(near.add, onDone: near.close, onError: (_) {});
+      // What comes for a side already closed goes nowhere, as on a dropped
+      // link; added to it, it threw out of the test.
+      void pass(WebSocket into, Object? m) {
+        if (into.readyState == WebSocket.open) {
+          into.add(m);
+        }
+      }
+
+      near.listen((m) => pass(far, m), onDone: far.close, onError: (_) {});
+      far.listen((m) => pass(near, m), onDone: near.close, onError: (_) {});
       return;
     }
     final out = await client.openUrl(
