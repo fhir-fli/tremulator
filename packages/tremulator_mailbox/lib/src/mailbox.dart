@@ -514,6 +514,42 @@ class Mailbox {
     return c is Communication ? _envelope(c) : null;
   }
 
+  /// The server's ids of the commit that moved [conversation] to [epoch] and
+  /// of the one that moves it on, each null if it holds none: one small
+  /// answer, without the commits. By the same rule as [commitAfter].
+  Future<({String? into, String? after})> commitIds(
+    Uint8List conversation,
+    BigInt epoch,
+  ) async {
+    final k = conversationKey(conversation);
+    final into = '$k:$epoch';
+    final after = '$k:${epoch + BigInt.one}';
+    const most = 10;
+    final bundle = await _search('Communication', {
+      'identifier': '$commitSystem|$into,$commitSystem|$after',
+      '_sort': '_lastUpdated',
+      '_count': '$most',
+      '_elements': 'identifier',
+    });
+    final ids = <String?, String?>{};
+    final entries = bundle.entry ?? const <BundleEntry>[];
+    for (final e in entries) {
+      if (e.resource case final Communication c) {
+        for (final i in c.identifier ?? const <Identifier>[]) {
+          ids.putIfAbsent(i.value?.valueString, () => c.id?.valueString);
+        }
+      }
+    }
+    if (entries.length >= most) {
+      // Others posted under one of the two may have kept the other out.
+      return (
+        into: (await commitAfter(conversation, epoch - BigInt.one))?.id,
+        after: (await commitAfter(conversation, epoch))?.id,
+      );
+    }
+    return (into: ids[into], after: ids[after]);
+  }
+
   /// Everything addressed to this phone that is not a commit, at most
   /// [count] of them, by stored millisecond (fhirant lists blobs within one
   /// millisecond by id, so not oldest first there: order by
@@ -651,8 +687,9 @@ class Mailbox {
   }
 
   /// Opens the wake-up connection: a Subscription on everything addressed to
-  /// this phone, bound over the server's websocket.
-  Future<Wakeup> wakeups() async {
+  /// this phone, bound over the server's websocket. [made] is told its id
+  /// before it is bound: a link that goes then leaves it on the server.
+  Future<Wakeup> wakeups({void Function(String id)? made}) async {
     final sub = Subscription(
       status: SubscriptionStatusCodes.requested,
       reason: FhirString('tremulator wake-up for Device/$device'),
@@ -664,6 +701,7 @@ class Mailbox {
       ),
     );
     final id = await _create(sub);
+    made?.call(id);
     final socket = base.replace(
       scheme: base.scheme == 'https' ? 'wss' : 'ws',
       path: '${base.path}/ws',

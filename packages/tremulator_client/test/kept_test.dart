@@ -980,9 +980,11 @@ void main() {
         expect(alice.messages(c.id).single.text, 'lost answer');
         await alice.close();
       }
+      // Two starts, and since the forty-ninth fresh review (T2) each resend
+      // tries again as well.
       expect(
-        a.log.where((e) => e['event'] == 'early-ticks-unwritten'),
-        hasLength(2),
+        a.log.where((e) => e['event'] == 'early-ticks-unwritten').length,
+        greaterThanOrEqualTo(2),
       );
       alice = await a.start();
       expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});

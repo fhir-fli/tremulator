@@ -1922,6 +1922,47 @@ seconds).
      send grew slower over N1 even with one Subscription left (15 to 25 ms):
      not looked into.
 
+- **Fifty-first fresh review (2027-01-01)**, on 92fbf9b1: 47 new tests
+  (review51_test.dart), 13 failing, each 3 of 3: nine faults, closed the
+  same day on branch r51-fixes. Number 8 came with the fiftieth's fixes; the
+  rest are older (all 13 also fail on 5ab233f0, H1 and M1 there for another
+  reason).
+  1. A link lost as the wake-up connection was made left its Subscription
+     on the server (W1). Its id is kept before it is bound. Limit: one whose
+     answer was lost has no id to keep, and the server lets a person who may
+     not read Subscriptions reach only one by its id (fhirant
+     stored_resource.dart, read 2027-01-01).
+  2. A server put back from a backup while an app ran: what it then wrote
+     could not be read by a phone that had been away (P2, P4). Before each
+     send the phone asks whether the server still holds the change it came
+     to its epoch by, in the one request it made already
+     (`Mailbox.commitIds`, ids only), and after each new epoch it runs the
+     self-check once.
+  3. One wrong empty answer and a message was deleted unread (E4). A message
+     of an epoch not reached is left for three more collects (ours), then
+     counted as unreadable: anyone can write an epoch on a blob.
+  4. A message once refused as too large, which then arrived, did not come
+     back after being given up (G1). The change is saved before it goes.
+  5. A chat whose first change the server never takes stopped every chat
+     (O1). Whatever the server answers, the phone asks whether it holds
+     another for that epoch, and goes by it. A later key change refused for
+     good (4xx but 401, 408, 429) is dropped, as one too large is.
+  6. An invitation that could not be handled ended the collect (E2). What is
+     for its chat, or for one this phone does not hold, waits with it; the
+     other chats are read.
+  7. An invitation the server never takes stopped the chat both ways (O2).
+     The walk goes on, and the invitation is dropped once the other has
+     changed the chat from inside.
+  8. A report split in halves could turn read back to delivered for a
+     moment (H1). Each message's last status only.
+  9. A tick written late was not told to the app (M1): `Client.moved`.
+
+  The whole suite on 92fbf9b1 found two more. review46 W1: closing on a
+  dead link waited 30 s to remove the Subscription (the fiftieth's, 11); now
+  2 s at most (ours). kept_test "a row that cannot take an early status":
+  it counted two reports, and since the forty-ninth each resend tries
+  again; the count is now at least two.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
