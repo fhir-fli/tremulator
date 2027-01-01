@@ -3157,9 +3157,10 @@ class Client {
       // beside the collect, not in it: a tick caught by an outage would
       // otherwise hold the collect for a request timeout. Callers that need
       // them gone wait on [flushTicks].
-      unawaited(flushTicks());
+      //
+      // Then this phone's Device and key packages: the ticks go first.
+      unawaited(flushTicks().whenComplete(_look));
       _resendOnItsOwn();
-      _look();
       if (_again) {
         _again = false;
         pass.complete();

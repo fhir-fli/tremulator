@@ -1181,38 +1181,21 @@ void main() {
       });
     }
 
-    test('D3 what the server answers for a name with a dollar or a '
-        'backslash, escaped as search.html has it, and the Devices there '
-        'are after three starts of one phone', () async {
+    // It asked the server for the escaped name; such a name is now kept on
+    // the Device in another form (Mailbox, _nameValue), so it asks as the
+    // client does.
+    test('D3 a phone whose name has a dollar, a backslash, a comma or a bar '
+        'is found by it, and is one Device after three starts', () async {
       final bad = <String>[];
-      for (final (name, escaped) in [
-        (r'Grace$', r'Grace\$'),
-        (r'ward\3', r'ward\\3'),
-        ('a,b', r'a\,b'),
-        ('a|b', r'a\|b'),
-      ]) {
+      for (final name in [r'Grace$', r'ward\3', 'a,b', 'a|b']) {
         final g = phone(name);
         final ids = {(await g.start()).device};
         for (var i = 0; i < 2; i++) {
           ids.add((await g.restart()).device);
         }
-        Future<int> found(String v) async {
-          final r = await http.get(
-            server.base
-                .resolve('Device')
-                .replace(
-                  queryParameters: {'identifier': '$deviceNameSystem|$v'},
-                ),
-          );
-          final b = jsonDecode(r.body) as Map<String, dynamic>;
-          return (b['entry'] as List<dynamic>? ?? const []).length;
-        }
-
-        final n = (await found(escaped), await found(name));
-        // ignore: avoid_print
-        print('D3 $name: escaped finds ${n.$1}, as it is ${n.$2}; $ids');
-        if (n.$1 != 1 || ids.length != 1) {
-          bad.add('$name: found ${n.$1} escaped, ${ids.length} Devices');
+        final found = await g.client!.mailbox.findDevice(name);
+        if (ids.length != 1 || found != ids.single) {
+          bad.add('$name: found $found, Devices $ids');
         }
       }
       expect(bad, isEmpty, reason: bad.join('\n'));

@@ -1632,6 +1632,50 @@ seconds).
   the web history, three or more people opening chats at once, a purge or
   a new registration in the random runs.
 
+- **Forty-fourth fresh review (2026-12-31)**, on e97c016c: 89 new tests
+  (review44_test.dart), 32 failing, each 3 of 3; fifteen faults and one
+  thing to rule on, all closed the same day on branch r44-fixes. Three
+  and a half came with the forty-third's fixes (3 in part, 9, 10, 11).
+  1. Key packages were made at registration only, five of them, so the
+     sixth person could not start a chat (H1). Topped up after a chat is
+     joined. Five people at the same moment can still use them up.
+  2. After the phone itself restarted with no link, a message written was
+     not sent when the link came back (A1). What waits asks the server for
+     the time first.
+  3. A name with a dollar or a backslash was never found (D1, D3): fhir_db
+     0.16.8 leaves the escape on a token's code (`fhir_dao.dart`, line
+     4119; line 4088 reads the same way). Such a name now goes as
+     base64url, with the name as written in Device.deviceName. fhir_db is
+     still to be mended.
+  4. "Grace " was given the Device of "Grace" (D2, D4). As 3.
+  5. `discard` answered "removed" for a message whose answer was lost and
+     which its reader had (G2). It looks for the reader's tick and for a
+     copy on the server first, 5 s at most. With no answer it removes the
+     message, and nobody can know.
+  6. A send stopped by the phone's own store was not tried again (A2).
+  7. Nor was anything after one failed read of the outbox (A3).
+  8. One chat's long waits held another's message (A4). Each has its own.
+  9. A chat that cannot be rejoined slowed every other chat's retry (B2).
+  10. A hung read of this phone's Device held new messages (C3). Nothing
+      waits for it now.
+  11. A server that denies a Device it finds by name was asked without a
+      pause (C2). Spaced, and key packages are not made again for it.
+  12. A wake-up folded into a collect was lost if its round failed (B1).
+  13. A second call or key change into a chat given up got a key store
+      error (E1).
+  14. A failed read after a key change left it standing for good (F1, F2).
+  15. `close()` left the history open if the key store threw (G1).
+  16. Ruled: a listening phone asks for its own Device every hour too
+      (C6), since nothing can wake one whose Device is gone.
+
+  The whole run on the forty-third's fixes found two more: a resend asked
+  for while one ran was dropped (review14 E1, review15 S1), and
+  `refreshKeys` no longer looked behind its own epoch (review34 S3).
+  Tests changed: kept_test's discard with a failing state save expected
+  "removed" for a message its reader had ticked, which is fault 5; D3 asked
+  the server for the escaped name; C6 sets the hour to 2 s. Not settled: a
+  new message can overtake an older unsent one in the same chat.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

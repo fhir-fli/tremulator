@@ -1011,8 +1011,12 @@ void main() {
       await bob.close();
     });
 
-    test('a discard whose state save fails still reports the message '
-        'removed', () async {
+    // Until the forty-fourth fresh review this expected the message removed.
+    // Bob has it and has ticked it, so answering "removed" was the fault
+    // that review found (its G2).
+    test('a discard of a message its reader has ticked, the state save '
+        'failing, answers that it is not removed, and it is filed as '
+        'sent', () async {
       final (a, _, bob, c) = await earlyStatus();
       final h = CrashingHistory(await a.history(), 'none');
       final alice = await a.start(history: h);
@@ -1023,8 +1027,13 @@ void main() {
       h
         ..crashAt = 'state'
         ..storeFails = 1;
-      expect(await alice.discard(m), isTrue);
+      expect(await alice.discard(m), isFalse);
+      h
+        ..crashAt = 'none'
+        ..storeFails = 0;
+      await alice.resendOutbox();
       expect(alice.unsent(c.id), isEmpty);
+      expect(alice.messages(c.id).single.ticks, {'bob-phone': 1});
       await alice.close();
       await bob.close();
     });
