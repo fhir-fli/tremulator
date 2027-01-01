@@ -2038,6 +2038,33 @@ seconds).
   by a rejoin whose commit the server never had, so nobody else was in its
   epoch: the test now posts that commit.
 
+- **Fifty-fourth fresh review (2027-01-01)**, on 3551fb13: 30 new tests
+  (review54_test.dart), 11 failing, each 3 of 3: six faults, closed the
+  same day on branch r54-fixes. 3 came with the fifty-third's fixes; 1, 2
+  (H1), 4, 5 and 6 also fail on 73133967.
+  1. A tick was lost for good when the chat was opened just as the phone
+     followed the other's rejoin (T1: 6 of 63 store calls; T4: 11 to 17 of
+     50 random rounds). A report took its entries out of the queue by
+     number, and the ones to be sent again had been put in front meanwhile.
+     It takes out the ones it holds.
+  2. A phone that changed its key and then rejoined gave a restored server
+     only the last commits, and the other stayed behind (H1, H3). It keeps
+     all up to the one it rejoins from, and drops those past it.
+  3. Both phones in step and neither could write, the server refusing the
+     lost commit (P1). Whoever made the commit into an epoch is in it: a
+     phone that rejoined, and the one that sent the invitation, count as
+     heard from. Each commit's maker is read from the snapshot beside it.
+  4. Each damaged copy of a good key package cost a failed tap on Start chat
+     (K1). A package is checked by the library before it is taken
+     (`KeyStore.packageStands`; RFC 9420 section 10.1).
+  5. Three in a chat: a third's key change made a phone forget ticks the
+     second had lost (G1). Forgotten on a change only with two in the chat.
+  6. Three in a chat: having heard from one, a phone wrote in an epoch the
+     other was not in, and it showed as sent (G3). All must have been heard
+     from. Chats are for two until adding is built (F26).
+  By reading, not tested: a package can be passed over when others are
+  taken between two pages; the next tap finds it.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
