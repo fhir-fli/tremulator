@@ -405,6 +405,8 @@ class Client {
       _sendRetry?.cancel();
       _sendRetry = null;
       _sendAgain.clear();
+      _lookAgain?.cancel();
+      _lookAgain = null;
       _relistenTimer?.cancel();
       _relistenTimer = null;
       report({'event': 'sign-in-refused', 'error': e.message});
@@ -549,13 +551,7 @@ class Client {
       ..addAll(_myDevices)
       ..remove(deviceId);
     report({'event': 'registered', 'device': deviceId});
-    if (_publishedFor == deviceId) {
-      // The Device it had all along: its key packages are there.
-      _registered = true;
-      return;
-    }
-    await _publish(_stock);
-    _publishedFor = deviceId;
+    await _topUp();
     _registered = true;
     if (_wakeup != null) {
       // The wake-ups asked for are for the id that is gone.
@@ -563,8 +559,40 @@ class Client {
     }
   }
 
-  /// The Device id this run published key packages for.
-  String? _publishedFor;
+  /// Brings the key packages waiting on the server to [_stock]: those near
+  /// the end of their lifetime, or not of this key store, are taken away
+  /// and made anew. Made at every start with none counted, ten starts left
+  /// fifty, and the old ones were handed out after their lifetime (S3, S4,
+  /// forty-fifth fresh review 2026-12-31, measured).
+  Future<void> _topUp() async {
+    final stale = <String>[];
+    var fresh = 0;
+    for (final p in await mailbox.ownKeyPackages()) {
+      final bool good;
+      try {
+        good = await keys.packageFresh(p.bytes);
+      } on KeysError catch (e) {
+        throw MailboxError('key packages not counted: ${e.message}');
+      }
+      if (good) {
+        fresh++;
+      } else {
+        stale.add(p.id);
+      }
+    }
+    if (fresh < _stock && !_closed) {
+      await _publish(_stock - fresh);
+    }
+    // After the new ones are there, so that one can be taken all along.
+    for (final id in stale) {
+      await mailbox.acknowledge(id);
+    }
+    _stockTaken = false;
+    _stockLooked = _since.elapsed;
+  }
+
+  /// When [_topUp] last ran, on [_since].
+  Duration _stockLooked = Duration.zero;
 
   /// Makes [count] key packages and puts them on the server.
   Future<void> _publish(int count) async {
@@ -601,15 +629,34 @@ class Client {
     if (_closed || _refused || !_registered || _looking != null) {
       return;
     }
+    _lookAgain?.cancel();
+    _lookAgain = null;
     _looking = _lookNow()
         .then(
-          (_) {},
-          // The next one asks again.
-          onError: (Object e) =>
-              report({'event': 'look-failed', 'error': '$e'}),
+          (_) {
+            _lookFailures = 0;
+          },
+          onError: (Object e) {
+            if (_stopIfRefused(e)) {
+              return;
+            }
+            report({'event': 'look-failed', 'error': '$e'});
+            // Nobody new can wake a phone that has no key packages out, so
+            // the next collect may be an hour off (S2, forty-fifth fresh
+            // review 2026-12-31, measured).
+            if (!_closed) {
+              _lookAgain = Timer(_backOff(_lookFailures++), _look);
+            }
+          },
         )
         .whenComplete(() => _looking = null);
   }
+
+  Timer? _lookAgain;
+  int _lookFailures = 0;
+
+  /// Completes when the look running now ([_look]), if any, has ended.
+  Future<void> get lookSettled => _looking ?? Future.value();
 
   Future<void> _lookNow() async {
     if (!await mailbox.deviceHeld()) {
@@ -629,21 +676,14 @@ class Client {
       return;
     }
     _goneRounds = 0;
-    if (_stockTaken && !_closed) {
-      // Each chat somebody opens takes one (rfc9420.txt section 16.8, read:
-      // once used, a key package is to be deleted from the server). Made at
-      // registration only, the sixth person could not open a chat (H1,
-      // forty-fourth, measured).
-      _stockTaken = false;
-      try {
-        final short = _stock - await mailbox.keyPackagesHeld();
-        if (short > 0 && !_closed) {
-          await (_publishing = _publish(short));
-        }
-      } on Object {
-        _stockTaken = true;
-        rethrow;
-      }
+    // Each chat somebody opens takes one (rfc9420.txt section 16.8, read:
+    // once used, a key package is to be deleted from the server). Made at
+    // registration only, the sixth person could not open a chat (H1,
+    // forty-fourth, measured). And every [deviceCheck]: one taken by an open
+    // that never ended brings no invitation (S1, forty-fifth, measured).
+    if (!_closed &&
+        (_stockTaken || _since.elapsed - _stockLooked >= deviceCheck)) {
+      await (_publishing = _topUp());
     }
   }
 
@@ -698,6 +738,11 @@ class Client {
           final now = clock.confirmed;
           if (now == null || _closed) {
             return;
+          }
+          final kept = _givenUp.length;
+          _givenUp.removeWhere((_, g) => !g.written.add(limit).isAfter(now));
+          if (_givenUp.length != kept) {
+            _saveState();
           }
           final first = history.earliest;
           if (first != null && !hourEnd(first).isAfter(now)) {
@@ -1715,6 +1760,7 @@ class Client {
         uptime: s.uptime,
         floor: s.floor,
       );
+      _queuedAt[hexOf(o.messageId)] = mailbox.uptime();
     } on KeysError catch (e) {
       // Written, and failed after: in the outbox all the same, and sent
       // from there.
@@ -2011,6 +2057,7 @@ class Client {
     // 2026-12-31, measured). This phone's own key change waits for it, as
     // for the sending ([_sendsTaken]).
     o._recipients = await _others(c, all: true);
+    _begun.add(hexOf(o.messageId));
     for (final to in o.recipients) {
       final a = await mailbox.sendAnswer(
         to: to,
@@ -2217,6 +2264,16 @@ class Client {
     });
   }
 
+  /// Outbox messages written in this run, by message id (hex): when, on
+  /// [Mailbox.uptime].
+  final Map<String, Duration> _queuedAt = {};
+
+  /// Outbox messages the server will not take for their size, by id (hex).
+  final Set<String> _refusedSize = {};
+
+  /// Messages a send of which began in this run, by id (hex).
+  final Set<String> _begun = {};
+
   /// The wait before try [n] (from 0) of something that may go on failing:
   /// [collectRetry], doubled each time up to 32 times that. Signal doubles
   /// its jobs' waits too (Signal-Android, jobmanager/impl/BackoffUtil.java,
@@ -2265,7 +2322,18 @@ class Client {
         await _fileSent(q.row, q.id, q.time ?? _unfiled[id]!);
         continue;
       }
-      if (!clock.mayResend(q, limit)) {
+      if (_refusedSize.contains(id)) {
+        continue;
+      }
+      // Younger than the limit by the time since boot, if written in this
+      // run, whatever the server's clock says: one that jumped ahead for 3 s
+      // ended the tries (C1, forty-fifth fresh review 2026-12-31,
+      // measured).
+      final queued = _queuedAt[id];
+      if (!clock.mayResend(q, limit) &&
+          (queued == null ||
+              clock.confirmed == null ||
+              mailbox.uptime() - queued >= limit)) {
         continue;
       }
       final String hex;
@@ -2288,6 +2356,16 @@ class Client {
       try {
         await _deliverRow(q.row, o);
         report({'event': 'resent', 'message-id': hexOf(q.id)});
+      } on TooLarge catch (e) {
+        // Refused again however often it is sent: it stays, shown not sent,
+        // and what was written after it goes (O1, forty-fifth fresh review
+        // 2026-12-31, measured). Tried once more after a restart.
+        report({
+          'event': 'resend-refused',
+          'message-id': id,
+          'error': e.message,
+        });
+        _refusedSize.add(id);
       } on MailboxError catch (e) {
         report({'event': 'resend-failed', 'error': e.message});
         if (_stopIfRefused(e)) {
@@ -2347,14 +2425,35 @@ class Client {
     _delivering[id] = done.future;
     try {
       if (await _wentAlready(m)) {
-        // Filed as sent by the next try, whose copy the peer drops.
-        _retrySends(conversationKey(m.conversation));
         return false;
       }
-      await history.dropQueued(m.row, m.id);
-      final hex = hexOf(m.id);
-      final hadFirst = _firstTimes.remove(hex) != null;
-      final hadEarly = _earlyTicks.remove(hex) != null;
+      // Unless it was written in this run and no send of it began, it may
+      // have arrived all the same: kept aside until its limit, to come back
+      // if its recipient's tick does ([_comeBack]).
+      if (_begun.contains(id) || !_queuedAt.containsKey(id)) {
+        final q = _queuedAs(m);
+        if (q != null) {
+          _givenUp[id] = (
+            conversation: q.conversation,
+            record: q.record,
+            written: clock.writtenOf(q) ?? clock.hiding,
+          );
+          _saveState();
+        }
+      }
+      try {
+        await history.dropQueued(m.row, m.id);
+      } on KeysError {
+        // Removed, and failed after: removed all the same.
+        if (_queuedAs(m) != null) {
+          rethrow;
+        }
+      }
+      _queuedAt.remove(id);
+      _begun.remove(id);
+      _refusedSize.remove(id);
+      final hadFirst = _firstTimes.remove(id) != null;
+      final hadEarly = _earlyTicks.remove(id) != null;
       if (hadFirst || hadEarly) {
         try {
           _saveState();
@@ -2364,6 +2463,15 @@ class Client {
           report({'event': 'state-save-failed', 'error': e.message});
         }
       }
+    } on Object catch (e) {
+      // Not removed, so it is still to be sent (G1, forty-fifth fresh
+      // review 2026-12-31, measured: it was not tried again).
+      _givenUp.remove(id);
+      _retrySends(conversationKey(m.conversation));
+      if (e is KeysError) {
+        throw MailboxError('not removed: the key store (${e.message})');
+      }
+      rethrow;
     } finally {
       _delivering.remove(id)?.ignore();
       done.complete();
@@ -2371,45 +2479,121 @@ class Client {
     return true;
   }
 
-  /// Whether unsent [m] reached the server after all, its answer lost: its
-  /// recipient has ticked it, or a copy waits there, known by the franking
-  /// tag every copy carries ([_frankAad]). Given up on as unsent, it was
-  /// gone from this phone and read on the other (G2, forty-fourth fresh
-  /// review 2026-12-31, measured). With no answer within [_askFor] it is
-  /// taken as not sent: nobody can know.
+  Queued? _queuedAs(UnsentMessage m) => history
+      .outbox()
+      .where((q) => q.row == m.row && _sameBytes(q.id, m.id))
+      .firstOrNull;
+
+  /// Messages given up on that may have arrived, by id (hex), until they
+  /// are older than the limit ([discard]).
+  final Map<
+    String,
+    ({Uint8List conversation, Uint8List record, DateTime written})
+  >
+  _givenUp = {};
+
+  /// Files given-up message [hex] as sent: a tick for it has come, so it
+  /// was. Ruled 2026-12-31 (G8, forty-fifth fresh review): until the tick
+  /// nobody can know, and the person may not be held to a message they gave
+  /// up on; after it, the message stands for both.
+  Future<void> _comeBack(String hex) async {
+    final g = _givenUp[hex]!;
+    final id = bytesOfHex(hex);
+    // Noted first: taken by everyone, so that no resend takes it up.
+    _unfiled[hex] = g.written;
+    Queued? row() =>
+        history.outbox().where((q) => _sameBytes(q.id, id)).firstOrNull;
+    if (row() == null && history.findId(id) == null) {
+      await _stored(
+        () => history.queue(
+          conversation: g.conversation,
+          id: id,
+          record: g.record,
+          written: g.written,
+        ),
+      );
+    }
+    final q = row();
+    if (q != null) {
+      await _fileSent(q.row, q.id, g.written);
+    } else {
+      _unfiled.remove(hex);
+    }
+    _givenUp.remove(hex);
+    _saveState();
+    report({'event': 'given-up-had-gone', 'message-id': hex});
+  }
+
+  /// Whether unsent [m] reached the server after all, its answer lost. Its
+  /// recipient has ticked it: it is filed as sent, since a resend may no
+  /// longer be able to (too old, or the recipient's Device gone: G2, G3,
+  /// forty-fifth fresh review 2026-12-31, measured). Or copies wait there,
+  /// known by the franking tag every copy carries ([_frankAad]): they are
+  /// taken back. Given up on as unsent, it was gone from this phone and
+  /// read on the other (G2, forty-fourth, measured). No answer within
+  /// [_askFor] is taken as not sent ([_comeBack] mends that if it was).
   Future<bool> _wentAlready(UnsentMessage m) async {
     final hex = hexOf(m.id);
-    bool ticked() => _earlyTicks[hex]?.isNotEmpty ?? false;
-    if (ticked()) {
+    Future<bool> ticked() async {
+      if (_earlyTicks[hex]?.isEmpty ?? true) {
+        return false;
+      }
+      final q = _queuedAs(m);
+      if (q != null) {
+        await _fileSent(
+          q.row,
+          q.id,
+          _firstTimes[hex] ?? clock.writtenOf(q) ?? clock.hiding,
+        );
+      }
+      return true;
+    }
+
+    if (await ticked()) {
       return true;
     }
     final String tag;
     try {
-      final q = history.outbox().firstWhere(
-        (q) => q.row == m.row && _sameBytes(q.id, m.id),
+      final plain = bytesOfHex(
+        _recordOf(_queuedAs(m)!.record)['plain']! as String,
       );
-      final plain = bytesOfHex(_recordOf(q.record)['plain']! as String);
       tag = hexOf(frankingTag(Content.decode(plain).salt, plain));
     } on Object {
       // A record that cannot be read is never sent either ([_resendNow]).
       return false;
     }
     try {
-      return await () async {
+      await () async {
         await _register();
-        final there = await mailbox.uncollected();
-        if (there.any((e) => _frankOf(e.bytes) == tag)) {
-          return true;
+        for (final e in await mailbox.uncollected()) {
+          if (_frankOf(e.bytes) == tag) {
+            await mailbox.acknowledge(e.id);
+          }
         }
-        // Collected already: its tick then waits here.
-        await collect();
-        await _inFlight;
-        return ticked();
+        // Collected already: its tick then waits here. Again if the collect
+        // broke off, a store's failure among the causes (G1, forty-fifth,
+        // measured).
+        for (var i = 0; i < 3; i++) {
+          try {
+            await collect();
+            await _inFlight;
+            if (!_brokeOff) {
+              break;
+            }
+          } on MailboxSignInError {
+            rethrow;
+          } on Object catch (e) {
+            report({'event': 'collect-failed', 'error': '$e'});
+          }
+          if (_earlyTicks[hex]?.isNotEmpty ?? false) {
+            break;
+          }
+        }
       }().timeout(_askFor);
     } on Object catch (e) {
       report({'event': 'discard-unasked', 'message-id': hex, 'error': '$e'});
-      return ticked();
     }
+    return ticked();
   }
 
   static const _askFor = Duration(seconds: 5);
@@ -3392,6 +3576,7 @@ class Client {
     _tickRetry?.cancel();
     _sendRetry?.cancel();
     _lookTimer?.cancel();
+    _lookAgain?.cancel();
     _relistenTimer?.cancel();
     _purgeTimer?.cancel();
     await _wakeup?.close();
@@ -5450,6 +5635,10 @@ class Client {
     final gathered = _ticksGathered[key] ??= {};
     final begun = _ticksBegun[key] ??= {};
     for (final (i, t) in entries.indexed) {
+      final back = hexOf(t.messageId);
+      if (_sameBytes(_givenUp[back]?.conversation ?? Uint8List(0), c.id)) {
+        await _comeBack(back);
+      }
       final row = history.findId(t.messageId);
       if (row != null && _sameBytes(row.conversation, c.id)) {
         final m = _recordOf(row.record);
@@ -5710,6 +5899,14 @@ class Client {
     final outboxState = {
       'early': _earlyTicks,
       'read': _readUnnoted,
+      'givenUp': {
+        for (final MapEntry(:key, :value) in _givenUp.entries)
+          key: {
+            'conversation': hexOf(value.conversation),
+            'record': hexOf(value.record),
+            'written': value.written.toIso8601String(),
+          },
+      },
       'first': {
         for (final MapEntry(:key, :value) in _firstTimes.entries)
           key: value.toIso8601String(),
@@ -5775,6 +5972,14 @@ class Client {
             .._needsSeal = true;
       _readyReports[key] = (entries: entries(r['entries']), outgoing: o);
       _tickConversations[key] = conversationOf(key);
+    }
+    for (final MapEntry(:key, :value) in part('givenUp').entries) {
+      final g = value! as Map<String, Object?>;
+      _givenUp[key] = (
+        conversation: bytesOfHex(g['conversation']! as String),
+        record: bytesOfHex(g['record']! as String),
+        written: DateTime.parse(g['written']! as String),
+      );
     }
     for (final MapEntry(:key, :value) in part('offered').entries) {
       _offeredCommits[key] = bytesOfHex(value! as String);

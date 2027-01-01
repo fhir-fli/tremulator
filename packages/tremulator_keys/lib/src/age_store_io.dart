@@ -178,6 +178,14 @@ class _SqliteAgeStore implements AgeStore {
   }
 
   @override
+  DateTime? packageMade(Uint8List leafKey) => _guard(() {
+    final r = _db.select('SELECT made FROM key_package WHERE leaf_key = ?', [
+      leafKey,
+    ]).firstOrNull;
+    return r == null ? null : _time(r['made']);
+  });
+
+  @override
   void forgetPackagesBefore(DateTime cutoff) => _guard(
     () => _db.execute(
       'DELETE FROM key_package WHERE made < ?',

@@ -670,6 +670,10 @@ void main() {
         n = f.seen;
       }
       final problems = <String>[];
+      // The kill may fall in the look at her own Device, which nothing waits
+      // for and which can end after the open has (measured 2026-12-31: dead
+      // at that read, counted as alive).
+      await a.client!.lookSettled;
       if (a.faults.dead) {
         alice = await a.restart();
       } else {

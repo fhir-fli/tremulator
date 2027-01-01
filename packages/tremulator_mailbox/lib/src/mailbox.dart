@@ -350,7 +350,10 @@ class Mailbox {
     final bundle = await _search('Communication', {
       'sender': 'Device/$deviceId',
       'category': '$labelSystem|${Label.keyPackage.code}',
-      '_sort': '_lastUpdated',
+      // The newest: the oldest is the first to pass its lifetime, and five
+      // such in front of five good ones were five taps on Start chat that
+      // failed (S3, forty-fifth fresh review 2026-12-31, measured).
+      '_sort': '-_lastUpdated',
       '_count': '5',
     });
     for (final e in bundle.entry ?? const <BundleEntry>[]) {
@@ -599,26 +602,50 @@ class Mailbox {
     return bundle.total?.valueInt ?? 0;
   }
 
-  /// Messages this phone sent that their recipients have not collected.
-  Future<List<Envelope>> uncollected() async {
+  /// The key packages the server holds for others to take to reach this
+  /// phone.
+  Future<List<Envelope>> ownKeyPackages() =>
+      _sentBy('Device/$device', Label.keyPackage);
+
+  /// Messages this phone sent, under any of its Device ids, that their
+  /// recipients have not collected.
+  Future<List<Envelope>> uncollected() => _sentBy(_me, Label.message);
+
+  /// Every blob labelled [label] the server holds from [sender], oldest
+  /// first. Each page starts at the time the last one ended, as
+  /// [collectPage]'s do: by offset alone, blobs collected between two pages
+  /// moved later ones past unread (G5, forty-fifth fresh review 2026-12-31,
+  /// measured).
+  Future<List<Envelope>> _sentBy(String sender, Label label) async {
     const page = 100;
-    final found = <Envelope>[];
+    final found = <String, Envelope>{};
+    String? since;
+    var offset = 0;
     while (true) {
       final bundle = await _search('Communication', {
-        'sender': 'Device/$device',
-        'category': '$labelSystem|${Label.message.code}',
+        'sender': sender,
+        'category': '$labelSystem|${label.code}',
         '_sort': '_lastUpdated',
         '_count': '$page',
-        if (found.isNotEmpty) '_offset': '${found.length}',
+        if (since != null) '_lastUpdated': 'ge$since',
+        if (offset > 0) '_offset': '$offset',
       });
-      final entries = bundle.entry ?? const <BundleEntry>[];
-      for (final e in entries) {
-        if (e.resource case final Communication c) {
-          found.add(_envelope(c));
-        }
+      final got = [
+        for (final e in bundle.entry ?? const <BundleEntry>[])
+          if (e.resource case final Communication c) _envelope(c),
+      ];
+      for (final e in got) {
+        found[e.id] = e;
       }
-      if (entries.length < page) {
-        return found;
+      if (got.length < page) {
+        return found.values.toList();
+      }
+      final last = got.last.stored;
+      if (last == null || last == since) {
+        offset += got.length;
+      } else {
+        since = last;
+        offset = 0;
       }
     }
   }
@@ -922,6 +949,9 @@ class Mailbox {
   }
 
   void _check(http.Response r, List<int> ok) {
+    if (r.statusCode == 413) {
+      throw TooLarge('${r.request?.method} ${r.request?.url}: 413 ${r.body}');
+    }
     if (!ok.contains(r.statusCode)) {
       throw MailboxError(
         '${r.request?.method} ${r.request?.url}: ${r.statusCode} ${r.body}',

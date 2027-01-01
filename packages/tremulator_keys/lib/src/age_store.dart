@@ -53,6 +53,10 @@ abstract class AgeStore {
   /// it (a key package is used once); null if this store never noted it.
   DateTime? takePackage(Uint8List leafKey);
 
+  /// When the key package whose leaf key is [leafKey] was made; null if
+  /// this store never noted it, or it was taken.
+  DateTime? packageMade(Uint8List leafKey);
+
   /// Forgets key packages made before [cutoff].
   void forgetPackagesBefore(DateTime cutoff);
 

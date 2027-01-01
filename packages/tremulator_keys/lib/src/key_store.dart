@@ -151,6 +151,20 @@ class KeyStore {
         return wrapKeyPackage(r.keyPackageBytes);
       });
 
+  /// Whether [keyPackage], one waiting on the server for others to take, is
+  /// this store's own and has a third of its [keyPackageLifetime] left: one
+  /// with less is replaced before anybody is refused it.
+  Future<bool> packageFresh(Uint8List keyPackage) async {
+    final DateTime? made;
+    try {
+      made = _ages.packageMade(leafKeyOfPackage(unwrapKeyPackage(keyPackage)));
+    } on BytesRefused {
+      return false;
+    }
+    return made != null &&
+        now().difference(made) < keyPackageLifetime * (2 / 3);
+  }
+
   /// Starts a conversation with only this phone in it. Add others with
   /// [Conversation.add].
   Future<Conversation> start({Uint8List? id}) =>

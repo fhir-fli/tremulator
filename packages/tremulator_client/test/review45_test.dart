@@ -897,9 +897,9 @@ void main() {
 
   group('giving up, and the clock', () {
     test('G8 her send was taken, its answer lost. Bob has read it, and his '
-        'slow link still holds his tick as she gives up on it. The plan '
-        '(forty-second, 8): discard must not answer "removed" for a '
-        'message already sent', () async {
+        'slow link still holds his tick as she gives up on it. Ruled '
+        '2026-12-31 (the plan, forty-fifth, 7): nobody can know yet, so it '
+        'is removed; when his tick comes it is back, as sent', () async {
       final (d, b, c) = await pair();
       final dana = d.client!;
       d.wire
@@ -917,8 +917,22 @@ void main() {
       final gave = await outcome(
         () => dana.discard(dana.unsent(c.id).single),
       );
+      expect(gave, true, reason: told(d));
+      expect(dana.messages(c.id).where((m) => m.text == 'two'), isEmpty);
       hold.complete();
-      expect(gave, isNot(true), reason: told(d));
+      await finish(b.client!);
+      await finish(dana);
+      expect(
+        [
+          for (final m in dana.messages(c.id))
+            if (m.text == 'two') m.ticks,
+        ],
+        [
+          {'bob-phone': 1},
+        ],
+        reason: told(d),
+      );
+      expect(dana.unsent(c.id), isEmpty);
     });
 
     test('C1 her message waits, and for 3 s the server gives a time eleven '

@@ -58,6 +58,9 @@ class _MemoryAgeStore implements AgeStore {
   DateTime? takePackage(Uint8List leafKey) => _packages.remove(_k(leafKey));
 
   @override
+  DateTime? packageMade(Uint8List leafKey) => _packages[_k(leafKey)];
+
+  @override
   void forgetPackagesBefore(DateTime cutoff) =>
       _packages.removeWhere((_, made) => made.isBefore(cutoff));
 

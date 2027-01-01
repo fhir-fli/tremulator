@@ -74,6 +74,13 @@ class MailboxError implements Exception {
   String toString() => 'MailboxError: $message';
 }
 
+/// The server will not take a body this large (HTTP 413). Not a failed link:
+/// sent again, it is refused again.
+class TooLarge extends MailboxError {
+  /// Wraps [message].
+  const TooLarge(super.message);
+}
+
 /// The server answered, and the signing key its Device lists cannot be
 /// read. Not a failed link: asking again gives the same answer.
 class KeyUnreadable extends MailboxError {
