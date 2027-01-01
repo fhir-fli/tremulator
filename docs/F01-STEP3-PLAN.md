@@ -1780,12 +1780,19 @@ seconds).
      its second try or after a restart (D1).
   9. Ticks to a phone the server no longer knows were tried for ever at one
      pace (U2). Each wait is twice the last, up to 32 times the first.
+  10. Found after: one message of which two copies could not be read, its
+     first answer lost, was counted as two (N3b, added to review34_test). A
+     copy whose franking tag a row counts already is not counted again.
+     The random test X6 once left one row too many, in about 30 runs of 120
+     rounds; the cause of that one is not shown, and may be this.
 
   The whole suite on 96c784e0's code (2027-01-01) showed what fix 8 of the forty-sixth had broken: after a junk commit, which
   anyone can post and nobody can follow, every send found a change in front
   of it, sent five times and failed (review23 W5, review24 R1 and R2,
   review25 W2 and K1). A change the phone looked at before it encrypted,
-  and did not follow, no longer counts.
+  and did not follow, no longer counts; each send keeps its own note of
+  that, since one already on its way has not looked (X2, X3 and X6 failed
+  when they shared one).
 
   Tests changed: client_test's count of requests (15 to 20 for five sends:
   the second check); review34's N3, which held the loss fix 8 closed, now

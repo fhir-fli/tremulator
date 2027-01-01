@@ -5264,6 +5264,33 @@ class Client {
     }
   }
 
+  /// Whether a row of [conversation] counts a blob that carried the
+  /// franking tag [frank]. Reads the history only if one was ever counted.
+  bool _countedWith(Uint8List conversation, String frank) {
+    if (!history.marked(MarkKind.frank, _frankMark(conversation, frank))) {
+      return false;
+    }
+    Place? after;
+    while (true) {
+      final page = history.messages(
+        conversation,
+        olderThan: after,
+        limit: 200,
+      );
+      if (page.any(
+        (kept) =>
+            _recordOf(kept.record).containsKey('franks') &&
+            ChatMessage.fromKept(kept).franks.containsValue(frank),
+      )) {
+        return true;
+      }
+      if (page.length < 200) {
+        return false;
+      }
+      after = page.last.place;
+    }
+  }
+
   Future<void> _countLost(Envelope e, Uint8List id, BigInt at) async {
     final k = conversationKey(id);
     final mark = _blobMark(e.bytes);
@@ -5322,6 +5349,13 @@ class Client {
         );
       }
       await history.mark(MarkKind.blob, mark, before.due.add(limit));
+      return;
+    }
+    if (frank != null && _countedWith(id, frank)) {
+      // Another copy of a message counted already, sent again after a lost
+      // answer: one message, counted once (the plan, forty-seventh, 10).
+      report({'event': 'lost-copy', 'id': e.id, 'conversation': k});
+      await history.mark(MarkKind.blob, mark, due.add(limit));
       return;
     }
     // The row stands for every message lost in the epoch, so it is as

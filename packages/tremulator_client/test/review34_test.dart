@@ -1777,6 +1777,37 @@ void main() {
       await flows(d, dana, b, bob, c, why: 'after the message sent again');
     });
 
+    test('N3b one message whose answer was lost and which was sent again, '
+        'neither copy readable: one message, counted once. Added '
+        '2027-01-01 (the plan, forty-seventh, 10)', () async {
+      final (d, dana, b, bob, c) = await pair();
+      await breakStep(d, dana, c);
+      await bob.collect();
+      b.wire
+        ..loseNextPostAnswer = true
+        ..failPostsAfterLoss = true;
+      try {
+        await bob.send(bob.keys.conversations().single, 'twice');
+      } on MailboxError {
+        // Its answer was lost.
+      }
+      b.wire
+        ..loseNextPostAnswer = false
+        ..failPostsAfterLoss = false
+        ..failPosts = false;
+      await bob.resendOutbox();
+      expect(bob.unsent(c.id), isEmpty, reason: '${b.events}');
+      await dana.collect();
+      await dana.collect();
+      expect(
+        d.events.where((e) => e == 'undecryptable'),
+        hasLength(2),
+        reason: 'the harness: ${d.events}',
+      );
+      expect(rows(dana, c).single.unreadable, 1, reason: '${d.events}');
+      expect(d.told, [1]);
+    });
+
     test('N4 the purge on a phone with a row, a read message and a sent '
         'one, each due in the same hour: all three go together, and a '
         'copy of the lost blob posted again after it makes no new row '
