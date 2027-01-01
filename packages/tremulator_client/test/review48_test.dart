@@ -13,6 +13,7 @@ import 'dart:math' show Random;
 
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
+import 'package:tremulator_client/src/content.dart';
 import 'package:tremulator_client/tremulator_client.dart';
 import 'package:tremulator_keys/tremulator_keys.dart';
 import 'package:tremulator_mailbox/tremulator_mailbox.dart';
@@ -337,6 +338,44 @@ void main() {
         expect(order(d, c), order(b, c), reason: times([d, b], c));
       },
     );
+
+    // Added with the fixes: the tick that carries the time
+    // (Content.times).
+    for (final (what, shown, adopted) in <(String, Duration, bool)>[
+      ('a second earlier', const Duration(seconds: -1), true),
+      ('an hour after the report', const Duration(hours: 1), false),
+      ('older than the limit', const Duration(days: -400), false),
+    ]) {
+      test('O5 a report names a time $what for her message: it is '
+          '${adopted ? 'the one she shows, after a restart too' : 'left '
+                    'alone'}, and the tick counts', () async {
+        final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+        final id = await d.client!.send(c, 'mine');
+        DateTime time() => d.client!
+            .messages(c.id)
+            .singleWhere((m) => hexOf(m.id) == hexOf(id))
+            .time;
+        final before = time();
+        final report = Content.create(
+          contentType: statusType,
+          content: encodeStatus([(messageId: id, status: Status.read.code)]),
+          senderUri: senderUri(b.name),
+          roomUri: roomUri(c.id),
+          times: [before.add(shown)],
+        );
+        await b.client!.mailbox.send(
+          to: d.client!.device,
+          label: Label.message,
+          bytes: await b.realKeys.conversation(c.id).encrypt(report.encode()),
+        );
+        await finish(d.client!);
+        expect(d.ticked, contains((conversationKey(id), 2)));
+        final after = adopted ? before.add(shown) : before;
+        expect(time(), after);
+        await d.restart();
+        expect(time(), after);
+      });
+    }
   });
 
   group('a commit nobody can follow', () {

@@ -124,6 +124,27 @@ void main() {
       expect(() => Content.decode(dup), throwsFormatException);
     });
 
+    test('the times of a status report (our extension, a text string key: '
+        'section 4.3, private use) come back as they went; a bad one is '
+        'refused', () {
+      final times = [DateTime.utc(2027, 1, 1, 2, 3, 4, 5, 678), null];
+      Content content(List<DateTime?>? times) => Content(
+        salt: Uint8List(16),
+        contentType: statusType,
+        content: encodeStatus(const []),
+        senderUri: 'a',
+        roomUri: 'b',
+        times: times,
+      );
+      expect(Content.decode(content(times).encode()).times, times);
+      expect(Content.decode(content(const []).encode()).times, isEmpty);
+      expect(Content.decode(content(null).encode()).times, isNull);
+      expect(
+        () => Content.decode(content([DateTime.utc(9999)]).encode()),
+        throwsFormatException,
+      );
+    });
+
     test('not MIMI content is refused', () {
       expect(
         () => Content.decode(Uint8List.fromList(utf8.encode('{"seq":1}'))),

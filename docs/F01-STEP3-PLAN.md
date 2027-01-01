@@ -1795,10 +1795,64 @@ seconds).
   when they shared one).
 
   Tests changed: review40's F6 expected each copy of one message to be
-  counted, and now expects one (10); client_test's count of requests (15 to 20 for five sends:
-  the second check); review34's N3, which held the loss fix 8 closed, now
+  counted, and now expects one (10); client_test's count of requests (15
+  to 20 for five sends: the second check); review34's N3, which held the loss fix 8 closed, now
   expects the message; review47's slow link gives an answer in pieces, as a
   real one does, not the whole after a wait.
+
+- **Forty-eighth fresh review (2027-01-01)**, on 7f7c827b: 38 new tests
+  (review48_test.dart), 16 failing, each 3 of 3; twelve faults and a retry
+  with no spacing, all closed the same day on branch r48-fixes. 1 to 7 came
+  with the forty-seventh's fixes.
+  1. After a drop, a message that came meanwhile was not fetched if the app
+     called `listen` before the phone's own retry (W2, W4). Whoever asked
+     for the new connection, what came meanwhile is collected.
+  2. One call's offer or hang-up was dropped because of another's (C1, C2).
+     Every call setup is sent again after a key change; the call code keeps
+     the ids of calls that are over, in memory, and an offer for one does
+     not ring. If it never rang here it is reported missed. This replaces
+     1 of the forty-seventh. Left: the app killed between the hang-up and a
+     late offer would ring for it.
+  3. One long message on a link that lets only small ones through held
+     everybody else's (P1). Each conversation's outbox goes by itself.
+  4. `close` waited out a slow answer, 91 s (P2). Once it is called every
+     request has the request limit in all (`Mailbox.hurry`).
+  5. One dead Device slowed everybody's ticks (U1). Each conversation has
+     its own wait.
+  6. to 9. The two phones showed different orders when the first copy was
+     read after all (O1), a junk commit stood (O2), only the server's
+     answer was lost (O3), or the app delivered again (O4). Only the phone
+     that read a message knows which copy it read and when the server
+     stored that one. **Ruled: its tick says so, and the sender shows that
+     time.** The message status draft (version 02, section 4) gives an entry
+     an id and a status only, so the times travel in a private extension of
+     the MIMI content around the report (content draft version 10, section
+     4.3 leaves text string keys to private use): `tremulator.times`, one
+     for each entry, in microseconds, or null. Taken only for this phone's
+     own message in that conversation, if not later than the report and
+     within the limit. When the message is deleted here stays as it was.
+     Until the tick comes the two can differ. The other member can so move
+     this phone's message in its own list, within those bounds. With more
+     than two members the last tick would win: to be settled with groups.
+     Also: the first copy's time is forgotten only if this phone has
+     followed a change since, and the ticks for what is read just before a
+     key change go at once, not at the next collect.
+  10. With a junk commit standing, everything was sent twice after a start
+      (J1). The change is noted before the first catch-up too: one more
+      read, once for each conversation after a start.
+  11. An offer could come after its own hang-up with no key change (C3):
+      closed by 2.
+  12. A death at one moment had a message that came back sent again and
+      shown in the wrong place (G1). Noted in the saved state first.
+  13. On a network that lets no websocket through, 92 requests in 10 s (W1,
+      listed as not measured since the nineteenth). Each wait is twice the
+      last, up to 32 times the first. Nothing is collected there unless the
+      app asks: open.
+
+  Tests changed: review47's X2 and review48's C3 wanted an offer first or
+  not at all; they now want both in either order, since the call code knows
+  a call that is over (tested in calls_test.dart). Added: O5 (the bounds of
+  a reported time, and a restart), one in content_test.dart.
 
 ## Proof
 

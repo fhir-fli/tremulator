@@ -196,6 +196,10 @@ conversation. Both drafts' printed examples are tests
 (`test/content_test.dart`). Carrying a report as the body of a MIMI content
 message is our choice; neither draft says how a report travels.
 
+- A tick also carries the time the recipient's phone shows for the message,
+  and the sender's phone shows that time (2027-01-01; our own extension, in
+  the range the content draft leaves to private use). Otherwise a lost
+  answer from the server left the two phones with different orders.
 - The phone ticks delivered on its own when it collects a message; seen is
   the app's call (`Client.markSeen`), made when the message is shown. A
   report gets no tick back.
