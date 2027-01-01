@@ -253,14 +253,19 @@ message is our choice; neither draft says how a report travels.
   each seen to fail with the fix removed. Cost: one more read per message
   (a 1:1 message is now two requests, not one); its bytes on the main
   server are unmeasured.
-- Still open on this: a commit that reaches the server after the check
-  and before the message does still loses the message, with no sign to
-  either side. How often, unmeasured; the next 24-hour run counts
-  `resealed` and `undecryptable`. Closing it needs either the server to
-  refuse a message for an epoch it holds a newer commit for, or members
-  to keep a past epoch's keys a while (openmls `max_past_epochs`, 0 by
-  default); each is its own decision. Call setup (`sendCall`) does not go
-  through `deliver` and still has the old loss.
+- **Closed 2027-01-01** (left open here until then): a commit that
+  reached the server after the check and before the message did still lost
+  the message, the sender shown it as sent. Once the server has a message,
+  tick report or call setup, the phone now asks again for a commit beyond
+  the epoch it was encrypted in. If one was stored first, it is encrypted
+  and sent again under the same message id (logged `crossed-key-change`).
+  Only then is a message shown as sent. One stored before the commit is
+  read, since a phone reads what waits before it moves on. Members still
+  keep no past epoch's keys (`max_past_epochs` 0; Wire keeps three), so
+  nothing is given up of what a key change protects. Cost: one more read
+  per send (a 1:1 message is now three requests); its bytes unmeasured.
+  Tests: X in `packages/tremulator_client/test/review46_test.dart`, each
+  seen to fail with the check off.
 - **Found 2026-12-13 by review, fixed the same day:** a phone whose own
   commit never reached the server (a refresh or a rejoin whose sending
   failed after the phone had moved to the new epoch) lost every later

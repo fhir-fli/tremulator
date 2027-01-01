@@ -6,22 +6,33 @@
 # The tests' stores go in memory (/dev/shm): the suite spends its time
 # waiting on the disk's syncs, not the processor (measured 2026-12-31: one
 # test 22 s on disk, 3 s in memory; five parts on disk ran past 7 hours at
-# 5% of a processor each). LOGDIR gets part-N.out, each ending "exit CODE".
+# 5% of a processor each). Each part runs in its own copy of packages/, also
+# in memory: every `dart test` writes .dart_tool/native_assets.yaml anew,
+# naming its own temporary folder, so parts sharing one wrote over each
+# other's. (In one whole run two parts could not load a file, "not formatted
+# as yaml"; 48 starts at once did not repeat it, so that this was the cause
+# is unproven.) The checkout can also be edited while the suite runs. LOGDIR
+# gets part-N.out, each ending "exit CODE".
 # Exits 0 only if every part did.
 set -u
 logs=${1:?a folder for the logs}
 parts=${2:-10}
 mkdir -p "$logs"
 logs=$(cd "$logs" && pwd)
-cd "$(dirname "$0")/../packages/tremulator_client" || exit 2
+cd "$(dirname "$0")/.." || exit 2
 git rev-parse HEAD > "$logs/commit.txt"
 mem=$(mktemp -d /dev/shm/claude-suite-XXXXXX) || exit 2
 trap 'rm -rf "$mem"' EXIT
 pids=()
 for ((i = 0; i < parts; i++)); do
-  mkdir "$mem/$i"
+  mkdir -p "$mem/$i/tmp"
+  rsync -a --exclude='/packages/*/build' \
+    --exclude='/packages/*/.dart_tool/test' packages "$mem/$i/" || exit 2
+done
+for ((i = 0; i < parts; i++)); do
   (
-    TMPDIR=$mem/$i dart test -j 1 -r expanded --timeout 3x \
+    cd "$mem/$i/packages/tremulator_client" || exit 2
+    TMPDIR=$mem/$i/tmp dart test -j 1 -r expanded --timeout 3x \
       --total-shards "$parts" --shard-index "$i" > "$logs/part-$i.out" 2>&1
     code=$?
     echo "exit $code" >> "$logs/part-$i.out"

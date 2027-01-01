@@ -1951,54 +1951,71 @@ class Client {
     await _register();
     final k = conversationKey(o.conversation);
     late Conversation sealedIn;
-    // Check and encrypt under the conversation's lock, so this phone's own
-    // key refresh cannot land between them and leave the message in an
-    // epoch the server does not hold (found in review 2026-12-13). The
-    // sending itself is outside it: a slow link must not hold a collect.
-    await _locked(k, () async {
-      var c = _conversations[k] ?? keys.conversation(o.conversation);
-      // One read when nothing moved (the usual case). The full catch-up
-      // when the server holds a commit beyond this phone's epoch, when a
-      // change of this phone's own has not reached the server, and once
-      // per conversation after start (a change lost before a restart: its
-      // self-check finds it).
-      c = await _inStep(c);
-      final epoch = await c.epoch();
-      if (o._needsSeal) {
-        await _seal(o, c);
-        o._needsSeal = false;
-      } else if (epoch != o.epoch ||
-          !_sameBytes(await c.confirmationTag(), o._tag)) {
-        final from = o.epoch;
-        await _seal(o, c);
-        o._resealed++;
-        report({
-          'event': 'resealed',
-          'conversation': k,
-          'message-id': hexOf(o.messageId),
-          'from-epoch': '$from',
-          'epoch': '$epoch',
-        });
+    for (var tries = 1; ; tries++) {
+      // Check and encrypt under the conversation's lock, so this phone's own
+      // key refresh cannot land between them and leave the message in an
+      // epoch the server does not hold (found in review 2026-12-13). The
+      // sending itself is outside it: a slow link must not hold a collect.
+      await _locked(k, () async {
+        var c = _conversations[k] ?? keys.conversation(o.conversation);
+        // One read when nothing moved (the usual case). The full catch-up
+        // when the server holds a commit beyond this phone's epoch, when a
+        // change of this phone's own has not reached the server, and once
+        // per conversation after start (a change lost before a restart: its
+        // self-check finds it).
+        c = await _inStep(c);
+        final epoch = await c.epoch();
+        if (o._needsSeal) {
+          await _seal(o, c);
+          o._needsSeal = false;
+        } else if (epoch != o.epoch ||
+            !_sameBytes(await c.confirmationTag(), o._tag)) {
+          final from = o.epoch;
+          await _seal(o, c);
+          o._resealed++;
+          report({
+            'event': 'resealed',
+            'conversation': k,
+            'message-id': hexOf(o.messageId),
+            'from-epoch': '$from',
+            'epoch': '$epoch',
+          });
+        }
+        // The peer can read nothing before the welcome: it goes first, and
+        // if it cannot the message waits (fifth fresh review 2026-12-27:
+        // sent ahead, it was lost).
+        if (_unwelcomed.containsKey(k)) {
+          await _sendWelcome(k);
+        }
+        if (_unwelcomed.containsKey(k)) {
+          throw MailboxError('the welcome for $k has not gone yet');
+        }
+        sealedIn = c;
+      });
+      final sending = _sendToAll(o, sealedIn);
+      final bool taken;
+      final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
+      try {
+        taken = await sending;
+      } finally {
+        inFlight.remove(sending);
+        if (inFlight.isEmpty && identical(_sending[k], inFlight)) {
+          _sending.remove(k);
+        }
       }
-      // The peer can read nothing before the welcome: it goes first, and
-      // if it cannot the message waits (fifth fresh review 2026-12-27:
-      // sent ahead, it was lost).
-      if (_unwelcomed.containsKey(k)) {
-        await _sendWelcome(k);
+      if (taken) {
+        break;
       }
-      if (_unwelcomed.containsKey(k)) {
-        throw MailboxError('the welcome for $k has not gone yet');
-      }
-      sealedIn = c;
-    });
-    final sending = _sendToAll(o, sealedIn);
-    final inFlight = _sending.putIfAbsent(k, () => {})..add(sending);
-    try {
-      await sending;
-    } finally {
-      inFlight.remove(sending);
-      if (inFlight.isEmpty && identical(_sending[k], inFlight)) {
-        _sending.remove(k);
+      // Encrypted again and sent again, until no key change gets in first:
+      // the same message id, so a member who did read a copy drops the
+      // other. Not under the lock while it goes, so again a change can.
+      report({
+        'event': 'crossed-key-change',
+        'conversation': k,
+        'message-id': hexOf(o.messageId),
+      });
+      if (tries == _rejoinTries) {
+        throw MailboxError('key changes in $k kept getting in first');
       }
     }
     // Counted once the server holds it for everyone, and once only,
@@ -2072,7 +2089,30 @@ class Client {
 
   static const _rejoinTries = 5;
 
-  Future<void> _sendToAll(Outgoing o, Conversation c) async {
+  /// Whether another member's key change that leaves epoch [epoch] of [c]
+  /// reached the server before a blob encrypted in that epoch did, stored
+  /// at [stored]. The others then may have moved on before they collected
+  /// it, and keep no keys for an epoch they have left: it was lost, with
+  /// this phone showing it sent (DECISIONS.md, 2026-12-13, left open there;
+  /// E3, forty-sixth fresh review 2027-01-01, measured). One stored before
+  /// the change is read: a phone reads what waits once the server has the
+  /// change and before it moves ([_drain]). One read per send.
+  Future<bool> _crossed(
+    Conversation c,
+    BigInt epoch,
+    DateTime? stored,
+  ) async {
+    final change = await mailbox.commitAfter(c.id, epoch);
+    if (change == null) {
+      return false;
+    }
+    final at = DateTime.tryParse(change.stored ?? '');
+    return at == null || stored == null || !at.isAfter(stored);
+  }
+
+  /// False if a key change got in first ([_crossed]): not filed as sent, to
+  /// be encrypted and sent again.
+  Future<bool> _sendToAll(Outgoing o, Conversation c) async {
     // At each delivery, a retry too: sent to the Devices remembered from
     // the first try, a message or a read tick went to one its member had
     // left meanwhile, was filed as sent and reached nobody (C2, fortieth
@@ -2083,6 +2123,8 @@ class Client {
     // for the sending ([_sendsTaken]).
     o._recipients = await _others(c, all: true);
     _begun.add(hexOf(o.messageId));
+    DateTime? last;
+    var dated = true;
     for (final to in o.recipients) {
       final a = await mailbox.sendAnswer(
         to: to,
@@ -2099,15 +2141,25 @@ class Client {
           'date': '${a.date}',
         });
       }
+      final at = a.stored;
+      if (at == null) {
+        dated = false;
+      } else if (last == null || at.isAfter(last)) {
+        last = at;
+      }
       final date = a.date;
       _tookFirst(
         o,
         date == null ? a.stored : _notAfter(a.stored, date),
       );
     }
+    if (o.recipients.isNotEmpty &&
+        await _crossed(c, o.epoch, dated ? last : null)) {
+      return false;
+    }
     final row = o._row;
     if (row == null) {
-      return;
+      return true;
     }
     // Every recipient has it. With no recipient (alone in the
     // conversation) the server took nothing: the time is the server's as
@@ -2115,10 +2167,11 @@ class Client {
     final time = o._sentAt ?? clock.confirmed;
     if (time == null) {
       report({'event': 'sent-undated', 'message-id': hexOf(o.messageId)});
-      return;
+      return true;
     }
     o._row = null;
     await _fileSent(row, o.messageId, time);
+    return true;
   }
 
   /// Moves a message every recipient has from the outbox to history, with
@@ -3116,25 +3169,47 @@ class Client {
     final k = conversationKey(conversation.id);
     late Conversation c;
     late Uint8List blob;
+    late BigInt epoch;
     // As a chat message is ([_deliverNow]): under the conversation's lock,
     // caught up first, so it is written in the epoch the others are in,
     // and after the welcome, which goes first or the setup waits. Sent
     // without either, a call after the other phone's key change, or after
     // a welcome that failed, could not be read and nothing rang
     // (twenty-sixth fresh review 2026-12-28, measured).
-    await _locked(k, () async {
-      c = _conversations[k] ?? conversation;
-      c = await _inStep(c);
-      if (_unwelcomed.containsKey(k)) {
-        await _sendWelcome(k);
+    for (var tries = 1; ; tries++) {
+      await _locked(k, () async {
+        c = _conversations[k] ?? conversation;
+        c = await _inStep(c);
+        if (_unwelcomed.containsKey(k)) {
+          await _sendWelcome(k);
+        }
+        if (_unwelcomed.containsKey(k)) {
+          throw MailboxError('the welcome for $k has not gone yet');
+        }
+        epoch = await c.epoch();
+        blob = await c.encrypt(Uint8List.fromList(utf8.encode(text)));
+      });
+      DateTime? last;
+      var dated = true;
+      var any = false;
+      for (final to in await _others(c, all: true)) {
+        any = true;
+        final a = await mailbox.sendAnswer(to: to, label: label, bytes: blob);
+        final at = a.stored;
+        if (at == null) {
+          dated = false;
+        } else if (last == null || at.isAfter(last)) {
+          last = at;
+        }
       }
-      if (_unwelcomed.containsKey(k)) {
-        throw MailboxError('the welcome for $k has not gone yet');
+      // As a message is: lost otherwise, and nothing rings.
+      if (!any || !await _crossed(c, epoch, dated ? last : null)) {
+        return;
       }
-      blob = await c.encrypt(Uint8List.fromList(utf8.encode(text)));
-    });
-    for (final to in await _others(c, all: true)) {
-      await mailbox.send(to: to, label: label, bytes: blob);
+      report({'event': 'crossed-key-change', 'conversation': k});
+      if (tries == _rejoinTries) {
+        throw MailboxError('key changes in $k kept getting in first');
+      }
     }
   }
 

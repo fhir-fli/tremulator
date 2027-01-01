@@ -1715,6 +1715,43 @@ seconds).
   its own Device had ended (found by the whole run on the forty-fourth's
   fixes, O4).
 
+- **Forty-sixth fresh review (2027-01-01)**, on 7bf40d4e: 44 new tests
+  (review46_test.dart), 8 failing, each 3 of 3; seven faults, all closed
+  the same day on branch r46-fixes. 1, 2 (its second direction) and 6 fail
+  on b1202729 too.
+  1. Key packages taken while the stock was being topped up were not
+     replaced until the hourly look (K1, K1b). The mark that one was taken
+     is cleared before the count, and a look asked for while one runs is
+     made after it.
+  2. Key packages made while the phone's clock was ahead counted as good
+     once it was right (K2). One made later than now is replaced.
+  3. `discard` went on past its 5 s and deleted the message's new copy,
+     which was shown as sent (G5). It takes nothing back after that, and a
+     deletion already begun ends before the message is sent again.
+  4. A message refused for its size was kept aside when given up on, and
+     17 MB slowed every save (G7). It never arrived, so it is not kept.
+  5. A tick read while the given-up message's removal waited was lost with
+     it (G3b). It waits for the removal.
+  6. A message written while the server's clock was ahead could go after
+     its limit (Q1). One written in this run is aged by the time since
+     boot alone.
+  7. A message that came back could stand before one sent up to a second
+     earlier (G1b). Our reading of the server's time is cut to the second,
+     so that second is added.
+
+  8. Found as the fixes were run: the review's random test (E3), which had
+     passed for the reviewer, lost one message of Dana's in 1 of 2 runs
+     with the fixes and 2 of 2 without them. A key change that got in
+     between a send's check and its arrival lost the message, left open in
+     DECISIONS.md since 2026-12-13. The check is made again once the server
+     has it, and it is sent again if need be; ticks and call setup too (X,
+     three tests added).
+
+  The whole suite on 7bf40d4e (2027-01-01): S1, D1 and D3, as expected
+  until the roster; and two of its twelve parts could not load
+  review7_order_test.dart, whose 3 tests pass when run alone. The parts
+  now run in copies of their own (tool/client_suite.sh).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

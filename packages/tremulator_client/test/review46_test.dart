@@ -1102,6 +1102,66 @@ void main() {
   });
 
   group('given up, beside other work', () {
+    for (final what in ['message', 'tick', 'call setup']) {
+      test('X ($what) Bob changes his key as hers is on its way, and the '
+          'server has his change first. Added with the fix (the plan, '
+          'forty-sixth, 8): he has it once, and no row is left', () async {
+        final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+        final dana = d.client!;
+        final bob = b.client!;
+        final bobs = b.realKeys.conversation(c.id);
+        final label = switch (what) {
+          'message' => Label.message.code,
+          'tick' => Label.status.code,
+          _ => Label.call.code,
+        };
+        final there = Completer<void>();
+        final go = Completer<void>();
+        d.wire.gate = (_, code) async {
+          if (code == label && !there.isCompleted) {
+            there.complete();
+            await go.future;
+          }
+        };
+        late final Future<Object?> hers;
+        switch (what) {
+          case 'message':
+            hers = outcome(() => dana.send(c, 'two'));
+          case 'tick':
+            await bob.send(bobs, 'from Bob');
+            hers = outcome(dana.collect);
+          default:
+            hers = outcome(() => dana.sendCall(c, 'ring'));
+        }
+        await there.future;
+        await bob.refreshKeys(bobs);
+        go.complete();
+        await hers;
+        await finish(bob);
+        await finish(dana);
+        await finish(bob);
+        switch (what) {
+          case 'message':
+            expect(b.got, ['one', 'two'], reason: told(b));
+            expect(bob.messages(c.id).where((m) => m.unreadable > 0), isEmpty);
+            expect(dana.unsent(c.id), isEmpty);
+          case 'tick':
+            expect(
+              bob.messages(c.id).singleWhere((m) => m.text == 'from Bob').ticks,
+              {'dana-phone': 1},
+              reason: told(b),
+            );
+          default:
+            expect(b.got, ['one', 'ring'], reason: told(b));
+        }
+        expect(
+          d.events.where((e) => e == 'crossed-key-change'),
+          hasLength(1),
+          reason: 'the harness: ${told(d)}',
+        );
+      }, timeout: long);
+    }
+
     test('E3 random: as E2, and he writes too, both change their keys, and '
         'either Device is removed from the server and made again. In the '
         'end each has what the other shows as sent, once, and no row was '
