@@ -17,6 +17,9 @@
 # for it. The checkout can also be edited while the suite runs. LOGDIR
 # gets part-N.out, each ending "exit CODE".
 # Exits 0 only if every part did.
+# One function, read whole before it runs: bash reads a script as it goes, and
+# this one edited during a run lost its last step (2027-01-01).
+main() {
 set -u
 logs=${1:?a folder for the logs}
 parts=${2:-10}
@@ -68,3 +71,5 @@ gcc -shared -fPIC -O1 -o "$mem/clock.so" \
   exit "$code"
 ) || bad=1
 exit "$bad"
+}
+main "$@"
