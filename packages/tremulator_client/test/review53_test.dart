@@ -965,8 +965,16 @@ void main() {
             await d.restart();
           }
           await finish(d.client!);
+          int unread() =>
+              rows(d.client!, c).fold(0, (n, m) => n + m.unreadable);
+          // The forged are given up at her own retries: no time is promised.
+          final w = Stopwatch()..start();
+          while ((unread() < 3 || await d.client!.mailbox.pending() > 0) &&
+              w.elapsed < const Duration(seconds: 30)) {
+            await finish(d.client!, times: 1);
+          }
           final shown = said(d, c).reversed.toList();
-          final lost = rows(d.client!, c).fold(0, (n, m) => n + m.unreadable);
+          final lost = unread();
           final left = await d.client!.mailbox.pending();
           if ('$shown' != '[one, his 0, his 1, his 2]' ||
               d.got.toSet().length != d.got.length ||
