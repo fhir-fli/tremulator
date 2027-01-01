@@ -2092,8 +2092,8 @@ seconds).
   The whole suite on c82336e1 had one failure besides the known four:
   review49 W1 threw "StreamSink is closed". Only a plain dart:io socket says
   that, and only the test's own go-between uses one (run 2027-01-01; the
-  client's sockets say "Cannot add event after closing"). It no longer
-  writes to a side that has closed.
+  client's sockets say "Cannot add event after closing"). What it writes to
+  a closed side now goes nowhere.
 
 ## Proof
 

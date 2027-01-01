@@ -895,8 +895,13 @@ Future<HttpServer> _passing(
       // What comes for a side already closed goes nowhere, as on a dropped
       // link; added to it, it threw out of the test.
       void pass(WebSocket into, Object? m) {
-        if (into.readyState == WebSocket.open) {
+        try {
           into.add(m);
+          // What dart:io throws for a closed one; its readyState can still
+          // say open then (measured 2027-01-01).
+          // ignore: avoid_catching_errors
+        } on StateError {
+          return;
         }
       }
 
