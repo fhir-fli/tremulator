@@ -278,10 +278,13 @@ class Mailbox {
 
   /// Whether the server still holds this phone's Device: false only on its
   /// own word that it does not.
-  Future<bool> deviceHeld() async {
-    final r = await _send(
-      (h) => _client.get(_uri('Device/$device'), headers: h),
-    );
+  Future<bool> deviceHeld() => _held('Device/$device');
+
+  /// Whether the server still holds Subscription [id], as [deviceHeld].
+  Future<bool> subscriptionHeld(String id) => _held('Subscription/$id');
+
+  Future<bool> _held(String what) async {
+    final r = await _send((h) => _client.get(_uri(what), headers: h));
     if ((r.statusCode == 404 || r.statusCode == 410) && _fromServer(r)) {
       return false;
     }

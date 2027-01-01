@@ -2121,6 +2121,30 @@ seconds).
   T1 needs the clock moved: tool/client_suite.sh runs it with the
   fifty-fifth's.
 
+- **Fifty-seventh fresh review (2027-01-01)**, on be407adc: 43 new tests
+  (review57_test.dart), 8 failing each time: four faults, closed the same day
+  on branch r57-fixes. All four also fail on 3f70c75d.
+  1. After a restore, a used key package was still handed out when the other
+     phone reached the server first and gave the commits back: the one who
+     had used it found nothing missing and did not count (K1, K2, R1). A
+     phone now counts its key packages when the commit it is in by stands on
+     the server under another id than before, or not at all.
+  2. An invitation whose sender's Device had gone was refused and deleted,
+     and nothing else brought this phone into the chat (V1). Its key is now
+     looked for as it is for a message that cannot be read: in the Device's
+     history, then under the chat's first commit if that Device sent it (V1's
+     third case, ours: fails without this last step).
+  3. A listening phone whose Subscription was removed with the socket left
+     open heard nothing more (R3). It asks for it each `deviceCheck` (an
+     hour), and listens again if it is gone. Until then it stays deaf,
+     unless something else makes it collect.
+  4. Start chat on a chat held failed when the link went while the phone
+     registered, its app having started offline (O1). The chat is given.
+  A limit, by the review's T1: a phone that registered with its clock a day
+  fast or 200 days slow, the clock then put right while the app runs, can
+  have no chat started with it until it next counts its key packages, up to
+  an hour. The one who tries is told that a clock may be wrong.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

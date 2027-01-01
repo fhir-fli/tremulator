@@ -733,6 +733,18 @@ class Client {
       return;
     }
     _goneRounds = 0;
+    final w = _wakeup;
+    if (_wakeupDue && w != null) {
+      // Taken off the server with the socket left open, it wakes nobody,
+      // and nothing says so (R3, fifty-seventh fresh review 2027-01-01,
+      // measured).
+      final held = await mailbox.subscriptionHeld(w.subscriptionId);
+      _wakeupDue = false;
+      if (!held && !_closed && identical(_wakeup, w)) {
+        report({'event': 'wake-up-gone', 'subscription': w.subscriptionId});
+        _relisten();
+      }
+    }
     // Each chat somebody opens takes one (rfc9420.txt section 16.8, read:
     // once used, a key package is to be deleted from the server). Made at
     // registration only, the sixth person could not open a chat (H1,
@@ -743,6 +755,10 @@ class Client {
       await (_publishing = _topUp());
     }
   }
+
+  /// Whether [deviceCheck] has gone since the server was last asked for the
+  /// Subscription this phone listens by.
+  bool _wakeupDue = false;
 
   /// Key packages being made: [close] waits, the key store in use.
   Future<void>? _publishing;
@@ -959,23 +975,24 @@ class Client {
         throw MailboxError('the conversation with $peerName is not open yet');
       }
     }
-    // The id is worked out from this phone's Device id: a phone started
-    // offline has none yet (R4, review12_order_test: "register() first").
-    await _register();
-    if (peer == mailbox.device) {
-      // Refused before one of this phone's own key packages is taken and
-      // a conversation made for it (O12, thirty-sixth fresh review
-      // 2026-12-30, measured: a key error "Duplicate signature key").
-      throw const MailboxError('this phone cannot open a chat with itself');
-    }
     final Uint8List? listed;
     try {
+      // The id is worked out from this phone's Device id: a phone started
+      // offline has none yet (R4, review12_order_test: "register() first").
+      await _register();
+      if (peer == mailbox.device) {
+        // Refused before one of this phone's own key packages is taken and
+        // a conversation made for it (O12, thirty-sixth fresh review
+        // 2026-12-30, measured: a key error "Duplicate signature key").
+        throw const MailboxError('this phone cannot open a chat with itself');
+      }
       listed = await mailbox.signingKeyOf(peer);
     } on KeyUnreadable {
       rethrow;
     } on MailboxError {
       // The link went since the name was looked up: as in [open] (O1,
-      // fifty-sixth fresh review 2027-01-01, measured).
+      // fifty-sixth fresh review 2027-01-01, measured; and while this phone
+      // registered, O1, fifty-seventh).
       final held = await _heldAs(peerName);
       if (held == null) {
         rethrow;
@@ -1344,7 +1361,7 @@ class Client {
     final id = bytesOfHex(k);
     if (from != null && _conversations[k] == null && await keys.holds(id)) {
       final c = keys.conversation(id);
-      final fromKey = await _keyOf(from);
+      final fromKey = await _keyOfSender(from, () async => id);
       var forged = fromKey == null ? 'its sender lists no signing key' : null;
       if (fromKey != null) {
         final pair = [keys.identity.publicKey, fromKey];
@@ -2226,6 +2243,7 @@ class Client {
   ) async {
     final epoch = await c.epoch();
     final ids = await mailbox.commitIds(c.id, epoch);
+    _seenInto(k, epoch, ids.into);
     final after = ids.after;
     if (after == null) {
       _lookedAt.remove(k);
@@ -2307,6 +2325,19 @@ class Client {
   /// server's id; a null id for an epoch the server holds none for and this
   /// phone cannot give it ([_putBack]). Looked up once in each epoch.
   final Map<String, ({BigInt epoch, String? id})> _cameBy = {};
+
+  /// Notes that the server now has the commit [k] came to [epoch] by as [id].
+  ///
+  /// Under another id than before, or none: the server was put back, and the
+  /// other phone may have given the commit back first. This phone then misses
+  /// nothing, but a key package it used is handed out again there, so they
+  /// are counted (K1, K2, fifty-seventh fresh review 2027-01-01, measured).
+  void _seenInto(String k, BigInt epoch, String? id) {
+    final was = _cameBy[k];
+    if (was != null && was.epoch == epoch && was.id != id) {
+      _stockTaken = true;
+    }
+  }
 
   /// The change beyond this phone's epoch the last send looked at before it
   /// encrypted, by conversation (hex): each send takes its own note of it
@@ -4324,7 +4355,10 @@ class Client {
     _relistenTimer = null;
     _relistens = 0;
     report({'event': 'listening', 'subscription': w.subscriptionId});
-    _lookTimer ??= Timer.periodic(deviceCheck, (_) => _look());
+    _lookTimer ??= Timer.periodic(deviceCheck, (_) {
+      _wakeupDue = true;
+      _look();
+    });
     w.pings.listen(
       (_) => _collectOrRetry(),
       onError: (Object e) => report({'event': 'wake-up-error', 'error': '$e'}),
@@ -4570,7 +4604,9 @@ class Client {
         // fails leaves the welcome on the server, its key package unspent,
         // and nothing is checked over the link after.
         final from = e.from;
-        final fromKey = from == null ? null : await _keyOf(from);
+        final fromKey = from == null
+            ? null
+            : await _keyOfSender(from, () => keys.inspect(e.bytes));
         if (from == null || fromKey == null) {
           report({
             'event': 'welcome-refused',
@@ -5369,6 +5405,7 @@ class Client {
       }
     }
     // Its epoch's commit is the server's, by the look above.
+    _seenInto(k, current, cameBy);
     _cameBy[k] = (epoch: current, id: cameBy);
     final joining = _joining[k];
     if (joining != null && current >= joining) {
@@ -6289,6 +6326,54 @@ class Client {
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
   }
 
+  /// The signing key of Device [from], which sent something for the
+  /// conversation [of] gives the id of; null if nothing says it.
+  ///
+  /// A Device gone from the server still counts, for an invitation too:
+  /// refused, it was deleted, and nothing else brought this phone into the
+  /// chat (V1, fifty-seventh fresh review 2027-01-01, measured).
+  Future<Uint8List?> _keyOfSender(
+    String from,
+    Future<Uint8List> Function() of,
+  ) async {
+    final listed = await _keyOf(from);
+    if (listed != null) {
+      return listed;
+    }
+    // One the server no longer holds still has its history.
+    try {
+      final was = await mailbox.removedKeyOf(from);
+      if (was != null) {
+        return was;
+      }
+    } on KeyUnreadable {
+      // As one that lists none.
+    }
+    // The Device it was sent from is gone from the server, its phone
+    // registered again under another id: the chat's maker is then the
+    // one whose key signed the snapshot beside its first commit. With no
+    // row the message was lost with nothing shown to either (K1,
+    // forty-first fresh review 2026-12-31, measured).
+    final Uint8List id;
+    try {
+      id = await of();
+    } on WelcomeUnmatched {
+      return null;
+    }
+    final first = await mailbox.commitAfter(id, BigInt.zero);
+    // And made from that same Device: else anyone naming a Device that
+    // is not there made a row in a chat of two others' (G1, forty-second
+    // fresh review 2026-12-31, measured).
+    if (first == null || first.extra.isEmpty || first.from != from) {
+      return null;
+    }
+    try {
+      return signerKeyOf(first.extra[0]);
+    } on KeysError {
+      return null;
+    }
+  }
+
   /// Whether [k], a conversation this phone is not in, is the one chat of
   /// this phone and [e]'s sender as the server shows it: the sender made
   /// it and wrote there, and this phone's invitation is lost or not here.
@@ -6300,31 +6385,9 @@ class Client {
     if (from == null) {
       return false;
     }
-    var fromKey = await _keyOf(from);
-    // One the server no longer holds still has its history.
-    try {
-      fromKey ??= await mailbox.removedKeyOf(from);
-    } on KeyUnreadable {
-      // As one that lists none.
-    }
+    final fromKey = await _keyOfSender(from, () async => bytesOfHex(k));
     if (fromKey == null) {
-      // The Device it was sent from is gone from the server, its phone
-      // registered again under another id: the chat's maker is then the
-      // one whose key signed the snapshot beside its first commit. With no
-      // row the message was lost with nothing shown to either (K1,
-      // forty-first fresh review 2026-12-31, measured).
-      final first = await mailbox.commitAfter(bytesOfHex(k), BigInt.zero);
-      // And made from that same Device: else anyone naming a Device that
-      // is not there made a row in a chat of two others' (G1, forty-second
-      // fresh review 2026-12-31, measured).
-      if (first == null || first.extra.isEmpty || first.from != from) {
-        return false;
-      }
-      try {
-        fromKey = signerKeyOf(first.extra[0]);
-      } on KeysError {
-        return false;
-      }
+      return false;
     }
     final slot = await _pairSlot(from, [keys.identity.publicKey, fromKey]);
     return slot.first != null && conversationKey(slot.id) == k;

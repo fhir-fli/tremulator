@@ -389,6 +389,13 @@ void main() {
             'collects',
         1,
       ),
+      // Ours, for what the review named and did not test.
+      (
+        'after his message, and his app registers again, before she '
+            'collects, and the server, put back to before he registered, has '
+            'no history of it',
+        2,
+      ),
     ]) {
       test('V1 Bob has his Device removed $what, and writes. Dana reads him '
           'without a tap of her own, or a row counts what she cannot and she '
@@ -415,6 +422,21 @@ void main() {
         if (at == 1) {
           await remove();
           await finish(b.client!);
+        }
+        if (at == 2) {
+          final was = b.client!.device;
+          await remove();
+          var asked = 0;
+          d.reply = (r) {
+            if (r.url.path.endsWith('/Device/$was/_history')) {
+              asked++;
+              return (404, '{"resourceType":"OperationOutcome"}');
+            }
+            return null;
+          };
+          await finish(b.client!);
+          await finish(d.client!);
+          expect(asked, greaterThan(0), reason: 'the harness');
         }
         await bothFinish(d, b);
         for (var i = 0; i < 3; i++) {
