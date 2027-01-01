@@ -1427,8 +1427,9 @@ seconds).
      was refused and deleted, or the joined copy dropped at the settle,
      because the sender's Device was gone (V3, V4). Read in fhirant's
      source (smart_scopes.dart, defaultScopesForRole): a clinician
-     account holds `user/*.*`, so any clinician account can delete any
-     Device. Fixed, three parts:
+     account held `user/*.*`, so any clinician account could delete any
+     Device (not since fhirant #214; see the fifty-eighth fresh review).
+     Fixed, three parts:
      - The chat id is worked out from the two signing keys
        (`pairChatId`), not the Device ids. The key is the phone's own
        (DECISIONS.md D7); the Device id is the server's. Tests that
@@ -2131,7 +2132,8 @@ seconds).
      the server under another id than before, or not at all.
   2. An invitation whose sender's Device had gone was refused and deleted,
      and nothing else brought this phone into the chat (V1). Its key is now
-     looked for as it is for a message that cannot be read: in the Device's
+     looked for as it is for a message that cannot be read (review49's I1,
+     which set its scene by that refusal, now expects the join): in the Device's
      history, then under the chat's first commit if that Device sent it (V1's
      third case, ours: fails without this last step).
   3. A listening phone whose Subscription was removed with the socket left

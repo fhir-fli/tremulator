@@ -441,7 +441,7 @@ void main() {
   // Added with the fixes, for one odd round of review44's I2 (seed 24, once
   // in the whole suite of 2027-01-01: Bob held one chat of two).
   test("I1 Bob's phone gets Carol's invitation while her Device is gone from "
-      'the server, and refuses it. He taps Start chat before her phone has '
+      'the server, and joins it. He taps Start chat before her phone has '
       'registered again, and after. The plan, "One chat for two phones": '
       'the second time he is in the chat she made', () async {
     final a = phone('carol-phone', retry: quick);
@@ -451,7 +451,10 @@ void main() {
     final ac = await a.client!.open(b.name);
     await http.delete(server.base.resolve('Device/${a.client!.device}'));
     await finish(b.client!);
-    expect(b.count('welcome-refused'), 1, reason: 'the harness: ${told(b)}');
+    // Refused until the fifty-seventh fresh review (V1): its key is now
+    // looked for in the Device's history.
+    expect(b.count('welcome-refused'), 0, reason: told(b));
+    expect(b.count('joined'), 1, reason: told(b));
     expect(
       await outcome(() => b.client!.open(a.name)),
       isA<MailboxError>(),
