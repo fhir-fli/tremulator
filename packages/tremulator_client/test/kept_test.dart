@@ -636,9 +636,13 @@ void main() {
       () async {
         final a = device('alice-phone');
         final b = device('bob-phone');
-        final store = CrashingHistory(await a.history(), 'state')
-          ..storeFails = 1000;
+        final store = CrashingHistory(await a.history(), 'none');
         final alice = await a.start(history: store);
+        // Armed after the start: registering saves the state too, since the
+        // forty-first review.
+        store
+          ..storeFails = 1000
+          ..crashAt = 'state';
         final bob = await b.start();
         await expectLater(alice.open('bob-phone'), throwsA(isA<StoreError>()));
         expect(alice.keys.conversations(), isEmpty);

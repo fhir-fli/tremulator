@@ -159,10 +159,14 @@ void main() {
       final b = device('bob-phone');
       final keys = await a.keys();
       final inner = await a.history();
+      final store = CrashingHistory(inner, 'none');
       final dying = await a.start(
         keys: keys,
-        history: CrashingHistory(inner, 'state'),
+        history: store,
       );
+      // From here: registering saves the state too, since the forty-first
+      // review (the Device ids this phone has had).
+      store.crashAt = 'state';
       final bob = await b.start();
       await expectLater(dying.open('bob-phone'), throwsA(isA<Crash>()));
       try {
@@ -195,10 +199,14 @@ void main() {
     final b = device('bob-phone');
     final keys = await a.keys();
     final inner = await a.history();
+    final store = CrashingHistory(inner, 'none');
     final dying = await a.start(
       keys: keys,
-      history: CrashingHistory(inner, 'state'),
+      history: store,
     );
+    // From here: registering saves the state too, since the forty-first
+    // review (the Device ids this phone has had).
+    store.crashAt = 'state';
     final bob = await b.start();
     await expectLater(dying.open('bob-phone'), throwsA(isA<Crash>()));
     try {
