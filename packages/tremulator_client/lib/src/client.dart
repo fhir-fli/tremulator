@@ -97,6 +97,13 @@ class Tick {
   final int status;
 }
 
+/// The server holds no commit for the epoch this phone is in, and holds
+/// earlier ones.
+class _Unanswered extends MailboxError {
+  const _Unanswered()
+    : super("the server gave no commit for this phone's own epoch");
+}
+
 /// The phone's own store failed while a collected blob was being handled.
 /// A [MailboxError], so every caller treats it as the link failing: the
 /// blob stays on the server and the next collect tries again.
@@ -2119,13 +2126,27 @@ class Client {
     // Asked first, whatever else is to be caught up on: a junk commit not
     // noted here had everything sent twice after a start (J1, forty-eighth
     // fresh review 2027-01-01, measured).
-    final behind = !_rejoining.containsKey(k) && await _changeAfter(c, k);
-    if (behind ||
+    final looked = _rejoining.containsKey(k)
+        ? (behind: false, lost: false)
+        : await _changeAfter(c, k);
+    final must =
+        looked.behind ||
         !_checked.contains(k) ||
         _rejoining.containsKey(k) ||
         _unoffered.containsKey(k) ||
-        _refusedRejoin.contains(k)) {
-      await _catchUpNow(c);
+        _refusedRejoin.contains(k);
+    if (must || looked.lost) {
+      try {
+        await _catchUpNow(c);
+      } on _Unanswered {
+        if (must) {
+          rethrow;
+        }
+        // Found in step before, in this run, and nothing says otherwise but
+        // a change the server no longer has and this phone cannot give it:
+        // the others may well be in this epoch too. Not asked again in it.
+        _cameBy[k] = (epoch: await c.epoch(), id: null);
+      }
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
         await _catchUpNow(_conversations[k] ?? c);
       }
@@ -2149,7 +2170,10 @@ class Client {
   /// back from a backup took messages in an epoch it held no change to, and
   /// the other phone could not read them (P2, P4, fifty-first fresh review
   /// 2027-01-01, measured). One read for both.
-  Future<bool> _changeAfter(Conversation c, String k) async {
+  Future<({bool behind, bool lost})> _changeAfter(
+    Conversation c,
+    String k,
+  ) async {
     final epoch = await c.epoch();
     final ids = await mailbox.commitIds(c.id, epoch);
     final after = ids.after;
@@ -2158,8 +2182,10 @@ class Client {
     } else {
       _lookedAt[k] = after;
     }
-    return after != null ||
-        (epoch > BigInt.zero && _cameBy[k] != (epoch: epoch, id: ids.into));
+    return (
+      behind: after != null,
+      lost: epoch > BigInt.zero && _cameBy[k] != (epoch: epoch, id: ids.into),
+    );
   }
 
   /// The commit each conversation (hex) came to its epoch by, by the
@@ -3405,6 +3431,16 @@ class Client {
         }
         _tickAgain.remove(k);
         _readyReports.remove(k);
+        final told = _told[k] ??= {};
+        for (final e in ready.entries) {
+          final id = hexOf(e.messageId);
+          told
+            ..remove(id)
+            ..[id] = e.status;
+        }
+        while (told.length > _toldMost) {
+          told.remove(told.keys.first);
+        }
         _saveState();
         _tickKeyFailures.remove(k);
         report({
@@ -3470,6 +3506,33 @@ class Client {
         failed.add(k);
       }
     }
+  }
+
+  /// The last status sent for each message of conversation (hex), by message
+  /// id (hex), since the other last showed it was in step: those a phone
+  /// that joins again can no longer read, and nothing told anybody they were
+  /// lost (T1, fifty-second fresh review 2027-01-01, measured: no tick ever
+  /// came).
+  final Map<String, Map<String, int>> _told = {};
+
+  /// Ours: far more than are sent between two key changes of one person.
+  static const _toldMost = 500;
+
+  /// Queues again what [_told] holds for [c], a member having joined again.
+  /// A status the other holds already changes nothing there.
+  void _tellAgain(Conversation c, String k) {
+    final told = _told.remove(k);
+    if (told == null || told.isEmpty) {
+      return;
+    }
+    _tickConversations[k] = c;
+    (_pendingTicks[k] ??= []).insertAll(0, [
+      for (final MapEntry(:key, :value) in told.entries)
+        (messageId: bytesOfHex(key), status: value),
+    ]);
+    _trySave();
+    // Once the step that holds the lock is done.
+    unawaited(_locked(k, () async {}).then((_) => flushTicks()));
   }
 
   /// The most ticks in one report, by conversation (hex), once the server
@@ -3757,6 +3820,7 @@ class Client {
       // that is down costs one failed blob for each conversation waiting.
       final broken = <String>{};
       var uninvited = false;
+      var later = false;
       for (final e in await _readWaiting()) {
         // A message is claimed under its conversation's lock, the lock a
         // catch-up's drain holds: claimed outside it, a drain running
@@ -3775,6 +3839,10 @@ class Client {
         final got = k == null
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
+        if (got == null && _ahead.containsKey(e.id)) {
+          later = true;
+          continue;
+        }
         if (got == null && k != null) {
           broken.add(k);
           continue;
@@ -3799,10 +3867,21 @@ class Client {
         // Whoever started this collect (twelfth fresh review 2026-12-28: a
         // collect the app started broke off with nobody retrying it), and a
         // wake-up folded into it meanwhile goes with the retry.
+        // Further apart each time: what can never be handled was asked
+        // about five times a second for good (I1, fifty-second fresh review
+        // 2027-01-01, measured).
+        _brokeOff = true;
+        _again = false;
+        _retryCollect(after: _backOff(_brokenRounds++));
+      } else {
+        _brokenRounds = 0;
+      }
+      if (later) {
         _brokeOff = true;
         _again = false;
         _retryCollect();
       }
+      var failed = false;
       for (final c in _conversations.values.toList()) {
         if (broken.contains(conversationKey(c.id))) {
           // Its blob has just failed: left for the retry.
@@ -3819,12 +3898,14 @@ class Client {
             handled += await _catchUp(_conversations[k] ?? c);
           }
         } on MailboxError catch (err) {
+          failed = true;
           report({
             'event': 'catch-up-failed',
             'conversation': conversationKey(c.id),
             'error': err.message,
           });
         } on KeysError catch (err) {
+          failed = true;
           report({
             'event': 'catch-up-failed',
             'conversation': conversationKey(c.id),
@@ -3837,7 +3918,10 @@ class Client {
       // review 2026-12-31, measured: nothing tried again).
       // Further apart each time: a chat that can never be rejoined cost
       // some 18,500 requests an hour (B2, forty-third, measured).
-      if (_conversations.keys.any(_refusedRejoin.contains)) {
+      // A catch-up that failed the same: a rejoin's commit whose offer met
+      // a dead link waited for the next wake-up, the other's message, which
+      // it then could not read (R1, fifty-second, measured).
+      if (failed || _conversations.keys.any(_refusedRejoin.contains)) {
         _retryCollect(after: _backOff(_refusedRounds++));
       } else {
         _refusedRounds = 0;
@@ -4128,15 +4212,8 @@ class Client {
     }
     unawaited(
       collect().then<void>(
-        (_) {
-          // A collect that broke off part way (a blob left on the server by
-          // a store or server failure) goes again, as a failed one does:
-          // the next wake-up may never come on a quiet conversation
-          // (eleventh fresh review 2026-12-28).
-          if (_brokeOff) {
-            _retryCollect();
-          }
-        },
+        // One that broke off part way has set its own retry.
+        (_) {},
         onError: (Object e) {
           if (_stopIfRefused(e)) {
             return;
@@ -4151,7 +4228,10 @@ class Client {
   /// Whether the last collect left a blob on the server after a failure.
   bool _brokeOff = false;
 
-  /// Collects in a row that left a rejoin refused.
+  /// Collects in a row that left something unhandled.
+  int _brokenRounds = 0;
+
+  /// Collects in a row that left a catch-up failed or a rejoin refused.
   int _refusedRounds = 0;
 
   /// When [_retry] fires, on [_since].
@@ -4466,9 +4546,10 @@ class Client {
   final Map<String, int> _ahead = {};
 
   /// Ours.
-  static const _aheadTries = 3;
+  static const _aheadTries = 1;
 
   Future<void> _handleMessage(Envelope e, Uint8List id) async {
+    final tries = _ahead.remove(e.id) ?? 0;
     final blob = Uint8List.fromList(utf8.encode(e.id));
     if (!_callsBegun.contains(e.id) &&
         await _stored(() => history.marked(MarkKind.taken, blob))) {
@@ -4516,16 +4597,16 @@ class Client {
     if (at > await c.epoch()) {
       await _catchUpNow(c, upTo: at);
       c = _conversations[conversationKey(id)] ?? c;
-      final tries = _ahead[e.id] ?? 0;
       if (at > await c.epoch() && tries < _aheadTries) {
         // The server gave no change that leads there: one wrong answer, and
         // the message was deleted unread (E4, fifty-first fresh review
         // 2027-01-01, measured). Anyone can write such an epoch on a blob,
-        // and what comes after it waits behind it, so not for long.
+        // so once only, and what comes after it is read meanwhile: counted
+        // one by one and each holding up the rest, ten forged ones took 31
+        // collects (A1, A2, fifty-second, measured).
         _ahead[e.id] = tries + 1;
         throw MailboxError('a message of epoch $at, not reached yet');
       }
-      _ahead.remove(e.id);
     }
     // Saved before the key is used up, in steps that are safe to
     // repeat, so a crash at any point loses nothing and hands nothing
@@ -4791,6 +4872,16 @@ class Client {
     return applied;
   }
 
+  /// Whether [e] says the server will not take the request, now or later.
+  static bool _refusedForGood(MailboxError e) =>
+      e is TooLarge ||
+      (e is AnswerError &&
+          e.status >= 400 &&
+          e.status < 500 &&
+          e.status != 401 &&
+          e.status != 408 &&
+          e.status != 429);
+
   /// Whether [e] is the server's own answer to one request, the link up and
   /// the person signed in.
   static bool _answered(MailboxError e) =>
@@ -4856,14 +4947,9 @@ class Client {
         final before = unoffered.epoch - BigInt.one;
         if (await mailbox.commitAfter(c.id, before) == null) {
           final now = await c.epoch();
-          final forGood =
-              e is TooLarge ||
-              (e is AnswerError &&
-                  e.status >= 400 &&
-                  e.status < 500 &&
-                  e.status != 408 &&
-                  e.status != 429);
-          if (!forGood || now == BigInt.zero || now >= unoffered.epoch) {
+          if (!_refusedForGood(e) ||
+              now == BigInt.zero ||
+              now >= unoffered.epoch) {
             // For another time; or the chat's first, or a rejoin's: nothing
             // can be said without it.
             rethrow;
@@ -4900,13 +4986,34 @@ class Client {
     // (the library applies an external join at once).
     final current = await c.epoch();
     String? cameBy;
+    Envelope? ours;
     if (current > BigInt.zero) {
       var mine = await mailbox.commitAfter(c.id, current - BigInt.one);
-      if (mine == null && !rejoinUnoffered && await _putBack(c, current)) {
-        mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+      var refused = false;
+      if (mine == null && !rejoinUnoffered) {
+        try {
+          if (await _putBack(c, current)) {
+            mine = await mailbox.commitAfter(c.id, current - BigInt.one);
+          }
+        } on MailboxError catch (e) {
+          if (!_refusedForGood(e)) {
+            rethrow;
+          }
+          // The commit is one the server held, so this phone is where the
+          // others are or were: it goes on there. Thrown, nobody could
+          // write though both were in step (B1, fifty-second fresh review
+          // 2027-01-01, measured). Offered again after a start.
+          refused = true;
+          report({
+            'event': 'put-back-refused',
+            'conversation': k,
+            'error': e.message,
+          });
+        }
       }
       cameBy = mine?.id;
-      if (mine == null) {
+      ours = mine;
+      if (mine == null && !refused) {
         // The server holds no commit for this phone's epoch: a rejoin's
         // commit never reached it, and the offer is not in memory (a
         // restart). The others are behind it and can read nothing it
@@ -4933,9 +5040,7 @@ class Client {
                 'epoch': current.toString(),
                 'server-epoch': e.toString(),
               });
-              throw const MailboxError(
-                "the server gave no commit for this phone's own epoch",
-              );
+              throw const _Unanswered();
             }
             report({
               'event': 'commit-missing',
@@ -4979,6 +5084,12 @@ class Client {
     }
     // Its epoch's commit is the server's, by the look above.
     _cameBy[k] = (epoch: current, id: cameBy);
+    if (ours != null) {
+      // Kept already, unless it is a rejoin's whose answer was lost, or the
+      // one an invitation led to (R4, fifty-second fresh review 2027-01-01,
+      // measured: the phone could not give it back).
+      _keepCommit(k, current, ours.bytes, ours.extra);
+    }
     _refusedRejoin.remove(k);
     if (rejoinUnoffered) {
       // In step, or with nothing on the server to rejoin from: the rejoin
@@ -5043,10 +5154,18 @@ class Client {
         applied++;
         _keepCommit(k, epoch + BigInt.one, next.bytes, next.extra);
         _cameBy[k] = (epoch: epoch + BigInt.one, id: next.id);
-        if (_unwelcomed.remove(k) != null) {
-          // The other has joined without the invitation, and changed the
-          // conversation's state from inside.
+        if (_unwelcomed.containsKey(k) && (await c.members()).length == 2) {
+          // The other has joined without the invitation. With three in the
+          // chat it may be the third who did.
+          _unwelcomed.remove(k);
           _saveState();
+        }
+        if (isExternalCommit(next.bytes)) {
+          _tellAgain(c, k);
+        } else {
+          // Another member's own change: it had read what was sent to it
+          // before, and made the change in the epoch this phone wrote in.
+          _told.remove(k);
         }
       } on BytesRefused catch (err) {
         // This phone's own held change, read back: the library recognises
@@ -5110,9 +5229,17 @@ class Client {
       return;
     }
     try {
-      final kept = _commitsOf(k)
+      final kept = _commitsOf(k);
+      final now = [hexOf(commit), hexOf(extra[0])];
+      if (kept['$epoch'] case [
+        final String a,
+        final String b,
+      ] when a == now[0] && b == now[1]) {
+        return;
+      }
+      kept
         ..remove('$epoch')
-        ..['$epoch'] = [hexOf(commit), hexOf(extra[0])];
+        ..['$epoch'] = now;
       while (kept.length > _commitsKept) {
         kept.remove(kept.keys.first);
       }
@@ -5433,6 +5560,8 @@ class Client {
     final accepted = await _offer(c, change, epoch: epoch);
     if (accepted) {
       _refusedRejoin.remove(k);
+      // Those sent in an epoch the others had left.
+      _tellAgain(c, k);
     } else {
       _refusedRejoin.add(k);
     }
@@ -6886,6 +7015,7 @@ class Client {
     // 2026-12-28: a leftover copy showed when each message was sent).
     final outboxState = {
       'early': _earlyTicks,
+      'told': _told,
       'shownBy': {
         for (final MapEntry(:key, :value) in _shownBy.entries)
           key: value.toIso8601String(),
@@ -6956,6 +7086,9 @@ class Client {
     for (final MapEntry(:key, :value) in part('ticks').entries) {
       _pendingTicks[key] = entries(value);
       _tickConversations[key] = conversationOf(key);
+    }
+    for (final MapEntry(:key, :value) in part('told').entries) {
+      _told[key] = (value! as Map<String, Object?>).cast<String, int>();
     }
     for (final MapEntry(:key, :value) in part('ready').entries) {
       final r = value! as Map<String, Object?>;

@@ -8,6 +8,7 @@ import 'package:tremulator_keys/src/errors.dart';
 /// `message/mls` (section 17.10) carries an MLSMessage, so every blob this
 /// package hands out starts with one.
 const _mls10 = 1;
+const _publicMessage = 1;
 const _privateMessage = 2;
 const _groupInfo = 4;
 
@@ -32,6 +33,26 @@ Uint8List wrapKeyPackage(Uint8List keyPackage) => Uint8List.fromList([
 Uint8List unwrapKeyPackage(Uint8List message) {
   final r = _Reader(message)..header(_keyPackage);
   return Uint8List.sublistView(message, r.at);
+}
+
+/// SenderType new_member_commit (section 6).
+const _newMemberCommit = 4;
+
+/// Whether [commit] is an external commit: a phone joining, or joining
+/// again, from a snapshot. Sent as a PublicMessage (RFC 9420 section
+/// 12.4.3.2, rfc9420.txt read 2027-01-01), whose FramedContent starts with
+/// `group_id<V>`, epoch (uint64) and the Sender, its SenderType (uint8)
+/// first (section 6). False for what cannot be read.
+bool isExternalCommit(Uint8List commit) {
+  try {
+    final r = _Reader(commit)
+      ..header(_publicMessage)
+      ..vector()
+      ..fixed(8);
+    return r.fixed(1)[0] == _newMemberCommit;
+  } on BytesRefused {
+    return false;
+  }
 }
 
 /// The confirmation tag inside [groupInfo], an MLSMessage of kind

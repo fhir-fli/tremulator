@@ -16,6 +16,11 @@ export 'src/history_io.dart'
 export 'src/identity.dart';
 export 'src/key_store.dart';
 export 'src/mls_message.dart'
-    show peekAuthenticatedData, safeAad, safeAadItems, signerKeyOf;
+    show
+        isExternalCommit,
+        peekAuthenticatedData,
+        safeAad,
+        safeAadItems,
+        signerKeyOf;
 export 'src/peek.dart';
 export 'src/vault.dart';

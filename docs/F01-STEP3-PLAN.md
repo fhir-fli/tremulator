@@ -1939,8 +1939,9 @@ seconds).
      (`Mailbox.commitIds`, ids only), and after each new epoch it runs the
      self-check once.
   3. One wrong empty answer and a message was deleted unread (E4). A message
-     of an epoch not reached is left for three more collects (ours), then
-     counted as unreadable: anyone can write an epoch on a blob.
+     of an epoch not reached is left for one more collect (three until the
+     fifty-second), then counted as unreadable: anyone can write an epoch on
+     a blob.
   4. A message once refused as too large, which then arrived, did not come
      back after being given up (G1). The change is saved before it goes.
   5. A chat whose first change the server never takes stopped every chat
@@ -1962,6 +1963,41 @@ seconds).
   2 s at most (ours). kept_test "a row that cannot take an early status":
   it counted two reports, and since the forty-ninth each resend tries
   again; the count is now at least two.
+
+- **Fifty-second fresh review (2027-01-01)**, on 08c3c5c9: 54 new tests
+  (review52_test.dart), 12 failing, each 3 of 3: six faults, closed the
+  same day on branch r52-fixes. 1 and 2 came with the fifty-first's fixes;
+  3 to 6 also fail on 92fbf9b1.
+  1. Blobs naming far-off epochs, which anyone can post, held a chat up one
+     after the other (A1: 31 collects for ten; A2: for good if the app was
+     restarted meanwhile). Each is now left once, and what comes after it is
+     read meanwhile.
+  2. A restored server that will not take the lost key change back stopped
+     the chat though both phones were in step (B1). The phone goes on in its
+     epoch; after a start it offers the change again.
+  3. A catch-up that failed was not tried again, and the next message was
+     lost (R1). It is, each wait twice the last.
+  4. A rejoin whose answer was lost was not kept for putting back (R4). Kept
+     at the self-check, as is the change an invitation led to.
+  5. Ticks on their way to a phone that joined again were lost for good
+     (T1). A phone keeps the last status it sent for each message since the
+     other last changed its own key (at most 500, ours), and sends those
+     again when the other joins again: an external commit, RFC 9420 section
+     12.4.3.2 (`isExternalCommit`).
+  6. What could never be handled was tried again at one pace (I1: 48
+     collects in 10 s at 200 ms; now 5), each wait now twice the last.
+  By reading: an invitation is dropped as no longer needed only while two
+  are in the chat. Not tested.
+
+  Limit (B3): a server put back to before a key change, and a junk commit
+  posted in the gap before the phone that made the change is back: each
+  loses what the other writes, with a row, while it shows as sent. A start
+  and a key change by each mends it.
+
+  The whole suite on 08c3c5c9 found two more, both closed here: review35 C2
+  (1, above) and ticks_test "a link failure between key failures" (a phone
+  the server gave no commit for its epoch no longer wrote; one found in
+  step earlier in the run now goes on).
 
 ## Proof
 
