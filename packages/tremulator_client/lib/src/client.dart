@@ -897,8 +897,7 @@ class Client {
       // review 2026-12-30). By the signing key the server listed for the
       // name then, not by the name a member's credential carries, which
       // nothing checks (the signed roster, F26).
-      final known = _peers[peerName];
-      final held = known == null ? null : await _heldWith(bytesOfHex(known));
+      final held = await _heldAs(peerName);
       if (held == null) {
         rethrow;
       }
@@ -918,6 +917,13 @@ class Client {
       // returns, and remove returns this very future.
       unawaited(_opens.remove(peer));
     });
+  }
+
+  /// The chat this phone holds with [peerName], by the signing key the server
+  /// last listed for that name.
+  Future<Conversation?> _heldAs(String peerName) async {
+    final known = _peers[peerName];
+    return known == null ? null : _heldWith(bytesOfHex(known));
   }
 
   /// The opens running now, by the peer's Device id.
@@ -962,7 +968,21 @@ class Client {
       // 2026-12-30, measured: a key error "Duplicate signature key").
       throw const MailboxError('this phone cannot open a chat with itself');
     }
-    final peerKey = await mailbox.signingKeyOf(peer);
+    final Uint8List? listed;
+    try {
+      listed = await mailbox.signingKeyOf(peer);
+    } on KeyUnreadable {
+      rethrow;
+    } on MailboxError {
+      // The link went since the name was looked up: as in [open] (O1,
+      // fifty-sixth fresh review 2027-01-01, measured).
+      final held = await _heldAs(peerName);
+      if (held == null) {
+        rethrow;
+      }
+      return held;
+    }
+    final peerKey = listed;
     if (peerKey == null) {
       throw MailboxError('$peerName lists no signing key');
     }
@@ -1536,7 +1556,10 @@ class Client {
     String peerName,
     List<Uint8List> pair,
   ) async {
-    final until = DateTime.now().add(inviteWait);
+    // On [_since], not the phone's clock: set back two minutes during the
+    // wait, it held the tap as long (T1, fifty-sixth fresh review
+    // 2027-01-01, measured).
+    final until = _since.elapsed + inviteWait;
     var fromSnapshot = false;
     while (true) {
       final held = _conversations[k];
@@ -1561,8 +1584,8 @@ class Client {
       // open looks again (L2 to L5, thirty-ninth fresh review, measured
       // on 2026-12-31 with the pass awaited to its end: no answer in
       // 30 s). The pass left behind goes on and its error is its own.
-      final began = DateTime.now();
-      final left = until.difference(began);
+      final began = _since.elapsed;
+      final left = until - began;
       if (left > Duration.zero) {
         await Future.any<void>([
           // One already running is waited for, not folded into: its end
@@ -1577,13 +1600,13 @@ class Client {
       if (_conversations[k] != null) {
         continue;
       }
-      final now = DateTime.now();
+      final now = _since.elapsed;
       // Kept back from the wait for one more collect: three times what the
       // last took, so that one that finds the link a little slower still
       // ends in time.
-      final took = now.difference(began) * 3;
+      final took = (now - began) * 3;
       final reserve = took > _leastReserve ? took : _leastReserve;
-      final rest = until.difference(now) - reserve;
+      final rest = until - now - reserve;
       if (!_closed && rest <= Duration.zero && !fromSnapshot) {
         // The invitation has not come and no time is left for another
         // collect: it may never come. Joined from the snapshot only if the
@@ -1600,7 +1623,7 @@ class Client {
         bool? waits;
         await Future.any<void>([
           _invitationWaits(k).then((w) => waits = w, onError: (_) {}),
-          Future<void>.delayed(until.difference(DateTime.now())),
+          Future<void>.delayed(until - _since.elapsed),
         ]);
         if (waits ?? false) {
           continue;
@@ -1613,7 +1636,7 @@ class Client {
           }
         }
       }
-      if (_closed || !DateTime.now().isBefore(until)) {
+      if (_closed || _since.elapsed >= until) {
         throw MailboxError(
           'the conversation with $peerName exists and its invitation has '
           'not arrived',
@@ -1623,7 +1646,7 @@ class Client {
       final pause = rest > Duration.zero && rest < collectRetry
           ? rest
           : collectRetry;
-      final still = until.difference(DateTime.now());
+      final still = until - _since.elapsed;
       await Future<void>.delayed(pause < still ? pause : still);
     }
   }
@@ -4674,6 +4697,22 @@ class Client {
               'id': e.id,
               'error': err.message,
             });
+            // Or into the sender's chat with this phone, by a key package
+            // already used that a restored server handed out again: nothing
+            // else will bring this phone into it (S1, fifty-sixth fresh
+            // review 2027-01-01, measured: every later message unreadable
+            // until the person tapped Start chat). Joined as by that tap,
+            // unless an invitation that can be read waits too.
+            if (taken != null) {
+              _release(taken);
+              taken = null;
+            }
+            final sk = conversationKey(slot.id);
+            if (slot.first != null &&
+                _conversations[sk] == null &&
+                !await _invitationWaits(sk)) {
+              await _joinFromSnapshot(sk, pair);
+            }
             return;
           } on WelcomeForHeld catch (err) {
             // Would have replaced a conversation this phone holds, sending
@@ -5126,6 +5165,32 @@ class Client {
       // comes here first (thirteenth fresh review 2026-12-28, measured:
       // "register() first" on the next refreshKeys).
       await _register();
+      // What led to it first, if the server was put back to before that:
+      // it took this one all the same, and the gap under it was never seen
+      // again, each phone in an epoch the other could not reach (D1, D2,
+      // fifty-sixth fresh review 2027-01-01, measured).
+      try {
+        await _putBack(c, unoffered.epoch - BigInt.one);
+      } on MailboxError catch (e) {
+        if (!_refusedForGood(e) || await c.epoch() >= unoffered.epoch) {
+          // For another time; or a rejoin's, which nobody can follow.
+          rethrow;
+        }
+        // A held change is dropped, and the self-check below says whether
+        // the chat can go on without what is lost.
+        await c.discard();
+        _offeredCommits.remove(k);
+        _unoffered.remove(k);
+        _changeRefused[k] = _since.elapsed;
+        _saveState();
+        report({
+          'event': 'put-back-refused',
+          'conversation': k,
+          'error': e.message,
+        });
+      }
+    }
+    if (unoffered != null && _unoffered.containsKey(k)) {
       final to = await _others(c);
       var accepted = false;
       try {
@@ -5537,6 +5602,11 @@ class Client {
       return false;
     }
     await _register();
+    // A key package used since the backup is on the server again: the next
+    // who opened a chat with this phone took it, and was never read (S1, S2,
+    // fifty-sixth fresh review 2027-01-01, measured). Counted after this
+    // collect ([_lookNow]).
+    _stockTaken = true;
     final to = await _others(c);
     // Kept to go before the commit does: one given back, the next look finds
     // it there and nothing lost.

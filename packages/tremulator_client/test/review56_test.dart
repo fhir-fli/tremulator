@@ -530,39 +530,53 @@ void main() {
       '"KeyPackages are intended to be used only once and SHOULD NOT be '
       'reused")', () {
     for (final waits in [false, true]) {
-      test('S1 Dana and Bob have a chat; the server is put back to before it, '
-          'so the key package she took is there again. '
-          '${waits ? 'Bob collects, and then ' : 'Bob has not collected '
-                    'when '}Carol starts a chat with him and writes. He reads '
-          'it', () async {
-        final d = phone('dana-phone', retry: quick);
-        final b = phone('bob-phone', retry: quick);
-        final k = phone('carol-phone', retry: quick);
-        await b.start();
-        await b.client!.lookSettled;
-        await d.start();
-        await k.start();
-        final backup = await held(server.base, 'Communication');
-        final c = await d.client!.open(b.name);
-        await d.client!.send(c, 'one');
-        await bothFinish(b, d);
-        expect(b.got, ['one'], reason: 'the harness');
-        await putBack(server.base, backup);
-        if (waits) {
-          await finish(b.client!);
-        }
-        final his = await k.client!.open(b.name);
-        await k.client!.send(his, 'carols');
-        await bothFinish(b, k);
-        await outcome(() => k.client!.send(its(k, his), 'again'));
-        await bothFinish(b, k);
-        // ignore: avoid_print
-        print(
-          'S1 $waits: he read ${b.got}, rows ${b.told}; she shows '
-          '${said(k, his)}\n  ${told(b)}',
-        );
-        expect(b.got, ['one', 'carols', 'again'], reason: told(b));
-      });
+      test(
+        'S1 Dana and Bob have a chat; the server is put back to before it, '
+        'so the key package she took is there again. '
+        '${waits ? 'Bob collects, and then ' : 'Bob has not collected '
+                  'when '}Carol starts a chat with him and writes. He reads '
+        'it${waits ? '' : ', or a row counts it, and what she writes next'}',
+        () async {
+          final d = phone('dana-phone', retry: quick);
+          final b = phone('bob-phone', retry: quick);
+          final k = phone('carol-phone', retry: quick);
+          await b.start();
+          await b.client!.lookSettled;
+          await d.start();
+          await k.start();
+          final backup = await held(server.base, 'Communication');
+          final c = await d.client!.open(b.name);
+          await d.client!.send(c, 'one');
+          await bothFinish(b, d);
+          expect(b.got, ['one'], reason: 'the harness');
+          await putBack(server.base, backup);
+          if (waits) {
+            await finish(b.client!);
+          }
+          final his = await k.client!.open(b.name);
+          await k.client!.send(his, 'carols');
+          await bothFinish(b, k);
+          await outcome(() => k.client!.send(its(k, his), 'again'));
+          await bothFinish(b, k);
+          // ignore: avoid_print
+          print(
+            'S1 $waits: he read ${b.got}, rows ${b.told}; she shows '
+            '${said(k, his)}\n  ${told(b)}',
+          );
+          // Carol's first was sealed for a key his phone deleted when it was
+          // used, and no phone had told the server yet: nothing can read it
+          // (RFC 9420 section 16.8 has the key deleted). It is counted by a
+          // row, and she is read from then on.
+          expect(
+            b.got,
+            ['one', if (waits) 'carols', 'again'],
+            reason: told(b),
+          );
+          if (!waits) {
+            expect(b.told, isNotEmpty, reason: told(b));
+          }
+        },
+      );
     }
     test('S2 the same, and then time passes: Bob collects, starts his app '
         'again and Carol writes more. Her messages come without either '
@@ -1336,10 +1350,8 @@ void main() {
     expect(bad, isEmpty, reason: bad.join('\n'));
   });
 
-  // The clock Dart itself reads, moved: needs a library loaded first,
-  // LD_PRELOAD=wall.so, made (gcc -shared -fPIC) from a C file with r56_set,
-  // which keeps an offset in seconds, and a clock_gettime and gettimeofday
-  // that add it to CLOCK_REALTIME. Skipped without it.
+  // The clock Dart itself reads, moved: needs tool/clock.c loaded first
+  // (tool/client_suite.sh does that). Skipped without it.
   final wall = DynamicLibrary.process();
   final canSet = wall.providesSymbol('r56_set');
   for (final off in [
