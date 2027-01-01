@@ -1055,7 +1055,7 @@ void main() {
                 try {
                   if (label == Label.welcome) {
                     his = await keys.join(base64.decode(data));
-                  } else if (await his!.receive(base64.decode(data))
+                  } else if (await his?.receive(base64.decode(data))
                       case final ReceivedMessage got) {
                     read = Content.decode(got.bytes).content;
                   }

@@ -3557,13 +3557,19 @@ class Client {
   /// Queues again what [_told] holds for [c], a member having joined again
   /// into [epoch].
   void _tellAgain(Conversation c, String k, BigInt epoch) {
-    _joining.remove(k);
     _joined[k] = epoch;
     _queueAgain(c, k, [
-      for (final MapEntry(:key, :value) in (_told.remove(k) ?? {}).entries)
+      for (final MapEntry(:key, :value) in (_told[k] ?? {}).entries)
         (messageId: bytesOfHex(key), status: value),
     ]);
-    _trySave();
+    // Queued on disk before they are forgotten: the two are in two files
+    // ([_saveState]), and an app killed between the writes had neither (T2,
+    // fifty-third, measured). Not kept, they are queued again later.
+    if (_trySave()) {
+      _joining.remove(k);
+      _told.remove(k);
+      _trySave();
+    }
     // Once the step that holds the lock is done.
     unawaited(_locked(k, () async {}).then((_) => flushTicks()));
   }
@@ -4171,11 +4177,13 @@ class Client {
   Future<void> _endingOld = Future.value();
 
   /// [_saveState] for what may be lost: a failure is reported.
-  void _trySave() {
+  bool _trySave() {
     try {
       _saveState();
+      return true;
     } on MailboxError catch (e) {
       report({'event': 'state-save-failed', 'error': e.message});
+      return false;
     }
   }
 

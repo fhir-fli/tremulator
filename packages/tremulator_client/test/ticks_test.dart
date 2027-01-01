@@ -461,11 +461,22 @@ void main() {
       for (var i = 0; i < 4; i++) {
         expect(await carol.flushTicks(), isFalse);
       }
-      // Back in the conversation: now the link is what fails.
-      await carol.keys.rejoin(
+      // Back in the conversation, the server holding the commit she came by:
+      // now the link is what fails.
+      final back = await carol.keys.rejoin(
         await c.snapshot(),
         id: c.id,
         trusted: trusted,
+      );
+      expect(
+        await alice.mailbox.sendCommit(
+          to: [alice.device],
+          conversation: c.id,
+          epoch: await back.conversation.epoch(),
+          commit: back.commit,
+          groupInfo: (await back.conversation.snapshot()).groupInfo,
+        ),
+        isTrue,
       );
       expect(await carol.flushTicks(), isFalse);
       expect(

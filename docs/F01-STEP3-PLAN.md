@@ -1999,6 +1999,45 @@ seconds).
   the server gave no commit for its epoch no longer wrote; one found in
   step earlier in the run now goes on).
 
+- **Fifty-third fresh review (2027-01-01)**, on 73133967: 34 new tests
+  (review53_test.dart), 14 failing, each 3 of 3: nine faults, closed the
+  same day on branch r53-fixes. 1 to 5 concern the fifty-second's own
+  fixes; 6 and 9 also fail on 08c3c5c9.
+  1. After a rejoin a read message went back to delivered (T1, T5: 34
+     wrong ticks in 60 random runs). A status is not sent again while a
+     later one for the same message waits.
+  2. Ticks were lost if the app died while following a rejoin (T2), or if
+     the answer to this phone's own rejoin was lost (T3). The epoch the
+     rejoin leads to is saved first, and the ticks are queued on disk before
+     they are forgotten. A report encrypted before the rejoin and sent after
+     it is queued again too.
+  3. The app was told again of a message deleted on both phones (T4). Only
+     messages still in the history are sent again.
+  4. One stuck invitation or chat held up the others (W1, W2: about 5 s at
+     a 200 ms retry; W3: a message lost). Tries are counted for each one,
+     and the next collect comes when the one tried least is due. A wake-up
+     during a collect has its round at once.
+  5. A restored server, and her last key change not given back: refused
+     with a 403, or not kept because her store failed (P1). What she wrote
+     showed as sent and could not be read. A phone now goes on in such an
+     epoch only if the other was heard from in it; if not, the message
+     stays, shown as not sent. A change the store would not keep is held in
+     memory and written with the next.
+  6. A server put back to before a key change and a rejoin: both lost
+     messages (H1). The commits up to the one rejoined from are kept too.
+  7. A key package another phone had posted with the peer's Device as
+     sender was added as the peer's, and that phone read what was written
+     (K1). It must be signed with the key the peer's Device lists
+     (RFC 9420 sections 5.3.1, 7.2 and 10.1); others are looked past, up to
+     1,000. Searching the server's code (fhirant_server lib, 2027-01-01)
+     found no check of a Communication's sender. Somebody who can change
+     the Device itself is D1 to D3's matter, the signed roster (F26).
+
+  Tests changed: K1 read messages with no chat joined (a null check in the
+  test); ticks_test "a link failure between key failures" put the phone back
+  by a rejoin whose commit the server never had, so nobody else was in its
+  epoch: the test now posts that commit.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
