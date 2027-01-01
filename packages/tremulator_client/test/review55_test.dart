@@ -480,25 +480,8 @@ void main() {
 
   // openmls reads the system clock, which nothing in Dart can move. These
   // are run as `LD_PRELOAD=<path>/clock.so dart test ...` and skipped
-  // otherwise. clock.so: gcc -shared -fPIC -O1 -o clock.so clock.c -ldl
-  //
-  //   #define _GNU_SOURCE
-  //   #include <dlfcn.h>
-  //   #include <string.h>
-  //   #include <sys/syscall.h>
-  //   #include <time.h>
-  //   #include <unistd.h>
-  //   static volatile long offset_s, hits;
-  //   void r55_set(long s) { offset_s = s; }
-  //   long r55_hits(void) { return hits; }
-  //   int clock_gettime(clockid_t id, struct timespec *t) {
-  //     int r = syscall(SYS_clock_gettime, id, t);
-  //     Dl_info i;
-  //     if (id == CLOCK_REALTIME && offset_s != 0 &&
-  //         dladdr(__builtin_return_address(0), &i) && i.dli_fname &&
-  //         strstr(i.dli_fname, "openmls")) { t->tv_sec += offset_s; hits++; }
-  //     return r;
-  //   }
+  // otherwise. clock.so: gcc -shared -fPIC -O1 -o clock.so tool/clock.c -ldl
+  // (tool/client_suite.sh does both).
   final shim = DynamicLibrary.process();
   final moves = shim.providesSymbol('r55_set');
   group("a phone's clock is wrong (the plan, \"Purge time follows the "

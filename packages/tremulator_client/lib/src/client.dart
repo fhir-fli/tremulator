@@ -1056,19 +1056,29 @@ class Client {
           // measured). RFC 9420 section 5.3.1 has the application check a
           // credential when a member is added. And whole: each damaged copy
           // of a good one cost a failed tap (K1, fifty-fourth, measured).
+          var unfit = false;
           final kp = await mailbox.takeKeyPackage(
             peer,
             isTheirs: (bytes) {
               try {
-                return _sameBytes(signerKeyOfPackage(bytes), peerKey) &&
-                    keys.packageStands(bytes);
+                if (!_sameBytes(signerKeyOfPackage(bytes), peerKey)) {
+                  return false;
+                }
+                final stands = keys.packageStands(bytes);
+                unfit = unfit || !stands;
+                return stands;
               } on KeysError {
                 return false;
               }
             },
           );
           if (kp == null) {
-            throw MailboxError('$peerName has no key packages left');
+            throw MailboxError(
+              unfit
+                  ? "none of $peerName's key packages is good now: they have "
+                        "run out, or this phone's clock is wrong"
+                  : '$peerName has no key packages left',
+            );
           }
           conversation = await keys.start(id: slot.id);
           // Nothing held or sent yet (seventeenth fresh review 2026-12-28: a
@@ -2211,17 +2221,24 @@ class Client {
 
   /// Notes that the member at [index] is in [epoch] of [k].
   void _heard(String k, BigInt epoch, int? index) {
+    if (index == null) {
+      return;
+    }
+    // It is in the chat: its invitation is done with.
+    final invited = _invited.remove(k) != null;
     final now = _peerIn[k];
-    if (index == null ||
+    if (!invited &&
         (now != null &&
             (now.epoch > epoch ||
                 (now.epoch == epoch && now.from.contains(index))))) {
       return;
     }
-    _peerIn[k] = (
-      epoch: epoch,
-      from: {if (now?.epoch == epoch) ...now!.from, index},
-    );
+    if (now == null || now.epoch <= epoch) {
+      _peerIn[k] = (
+        epoch: epoch,
+        from: {if (now?.epoch == epoch) ...now!.from, index},
+      );
+    }
     _trySave();
   }
 
@@ -2240,13 +2257,17 @@ class Client {
   }
 
   /// The place of whoever made the commit [e] in [c], now in the epoch it
-  /// led to, by the snapshot beside it. Null if that cannot be said.
+  /// led to, by the snapshot beside it. Null if that cannot be said, or it
+  /// was this phone.
   Future<int?> _madeBy(Conversation c, Envelope e) async {
     if (e.extra.isEmpty) {
       return null;
     }
     try {
       final key = signerKeyOf(e.extra[0]);
+      if (_sameBytes(key, keys.identity.publicKey)) {
+        return null;
+      }
       for (final m in await c.members()) {
         if (_sameBytes(m.publicKey, key)) {
           return m.index;
@@ -4361,24 +4382,43 @@ class Client {
   /// Whether the last collect left a blob on the server after a failure.
   bool _brokeOff = false;
 
-  /// Collects in a row that could not handle an invitation (by its id) or
-  /// what is for a conversation (hex).
-  final Map<String, int> _stuckTries = {};
+  /// Collects that could not handle an invitation (by its id) or what is for
+  /// a conversation (hex), and those since that could.
+  final Map<String, ({int tries, int well})> _stuckTries = {};
 
-  /// Collects in a row that left a conversation (hex) not caught up, or its
-  /// rejoin refused.
-  final Map<String, int> _behindTries = {};
+  /// Collects that left a conversation (hex) not caught up, or its rejoin
+  /// refused, and those since that did not.
+  final Map<String, ({int tries, int well})> _behindTries = {};
 
   /// How long to wait before the next try of [now], whose tries so far
   /// [tries] counts: as long as the one tried least has to. Counted in one
   /// for all, one chat that never could be caught up held up the next try of
   /// another, whose next message was then lost (W2, W3, fifty-third fresh
   /// review 2027-01-01, measured).
-  Duration _waitFor(Map<String, int> tries, Set<String> now) {
-    tries.removeWhere((k, _) => !now.contains(k));
-    final wait = _backOff([for (final k in now) tries[k] ?? 0].reduce(min));
+  ///
+  /// One that went well is forgotten once it has as many times in a row as
+  /// there are counted: forgotten at the first, two that failed by turns were
+  /// tried at full pace for good (W1, fifty-fifth, measured).
+  Duration _waitFor(
+    Map<String, ({int tries, int well})> tries,
+    Set<String> now,
+  ) {
+    final counted = {...tries.keys, ...now}.length;
+    for (final k in tries.keys.toList()) {
+      final t = tries[k]!;
+      if (!now.contains(k)) {
+        if (t.well + 1 >= counted) {
+          tries.remove(k);
+        } else {
+          tries[k] = (tries: t.tries, well: t.well + 1);
+        }
+      }
+    }
+    final wait = _backOff(
+      [for (final k in now) tries[k]?.tries ?? 0].reduce(min),
+    );
     for (final k in now) {
-      tries[k] = (tries[k] ?? 0) + 1;
+      tries[k] = (tries: (tries[k]?.tries ?? 0) + 1, well: 0);
     }
     return wait;
   }
@@ -5498,6 +5538,13 @@ class Client {
     }
     await _register();
     final to = await _others(c);
+    // Kept to go before the commit does: one given back, the next look finds
+    // it there and nothing lost.
+    final invitation = _invited[k];
+    if (invitation != null && lost.last.$1 == BigInt.one) {
+      _unwelcomed[k] = invitation;
+      _saveState();
+    }
     for (final (epoch, commit, info) in lost.reversed) {
       final accepted = await mailbox.sendCommit(
         to: to,
@@ -6410,6 +6457,14 @@ class Client {
   final Map<String, ({String peer, String name, Uint8List welcome})>
   _unwelcomed = {};
 
+  /// Welcomes the server took, until the one invited is heard from: a
+  /// server restored from a backup made before the chat lost it with the
+  /// chat's first commit, and the commit alone was given back, so nothing
+  /// written after could be read (K5, fifty-fifth fresh review 2027-01-01,
+  /// measured).
+  final Map<String, ({String peer, String name, Uint8List welcome})> _invited =
+      {};
+
   /// The commit this phone last offered in each conversation, until it is
   /// applied or dropped: [_applyOwn] merges a held change only for the
   /// server's copy of it.
@@ -6463,6 +6518,7 @@ class Client {
       uploadKey: sha256.convert(w.welcome).toString(),
     );
     _unwelcomed.remove(k);
+    _invited[k] = w;
     _saveState();
     report({'event': 'welcome-sent', 'conversation': k, 'peer': to});
   }
@@ -7185,14 +7241,18 @@ class Client {
             'plain': hexOf(value.outgoing.plain),
           },
       },
-      'welcomes': {
-        for (final MapEntry(:key, :value) in _unwelcomed.entries)
-          key: {
-            'peer': value.peer,
-            'name': value.name,
-            'welcome': hexOf(value.welcome),
-          },
-      },
+      for (final (name, welcomes) in [
+        ('welcomes', _unwelcomed),
+        ('invited', _invited),
+      ])
+        name: {
+          for (final MapEntry(:key, :value) in welcomes.entries)
+            key: {
+              'peer': value.peer,
+              'name': value.name,
+              'welcome': hexOf(value.welcome),
+            },
+        },
       'opening': _opening,
       'devices': _myDevices.toList(),
       'subscriptions': _subscriptions.toList(),
@@ -7372,13 +7432,18 @@ class Client {
       // rest, where its rejoin is finished.
       _conversations[key] ??= keys.conversation(bytesOfHex(key));
     }
-    for (final MapEntry(:key, :value) in part('welcomes').entries) {
-      final w = value! as Map<String, Object?>;
-      _unwelcomed[key] = (
-        peer: w['peer']! as String,
-        name: w['name']! as String,
-        welcome: bytesOfHex(w['welcome']! as String),
-      );
+    for (final (name, welcomes) in [
+      ('welcomes', _unwelcomed),
+      ('invited', _invited),
+    ]) {
+      for (final MapEntry(:key, :value) in part(name).entries) {
+        final w = value! as Map<String, Object?>;
+        welcomes[key] = (
+          peer: w['peer']! as String,
+          name: w['name']! as String,
+          welcome: bytesOfHex(w['welcome']! as String),
+        );
+      }
     }
     for (final MapEntry(:key, :value) in part('unoffered').entries) {
       final u = value! as Map<String, Object?>;

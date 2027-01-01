@@ -286,6 +286,16 @@ class KeyStore {
     return Uint8List.fromList([for (var i = 0; i < 16; i++) r.nextInt(256)]);
   }
 
+  /// A member's key is not refused for its lifetime when this phone joins.
+  /// RFC 9420 section 7.3 (read 2027-01-01) has whoever adds a key check it,
+  /// which [Conversation.add] does; for the tree of a group being joined it
+  /// recommends the check and says it is not mandatory, since a key may run
+  /// out between the sending and the receiving. Checked there, by this
+  /// phone's clock, an honest invitation was deleted with nothing shown on a
+  /// phone two hours wrong, or back after 90 days (C1, L1, fifty-fifth fresh
+  /// review 2027-01-01, measured).
+  static const _anyLifetime = true;
+
   /// Joins the conversation a [welcome] invites this phone into.
   /// Throws [WelcomeUnmatched] for a welcome to no key package this phone
   /// holds.
@@ -323,10 +333,11 @@ class KeyStore {
         }
         final JoinGroupResult r;
         try {
-          r = await _engine.joinGroupFromWelcome(
+          r = await _engine.joinGroupFromWelcomeWithOptions(
             config: _config(),
             welcomeBytes: welcome,
             signerBytes: identity.secret,
+            skipLifetimeValidation: _anyLifetime,
           );
         } on Object catch (e) {
           if (!listed) {
@@ -378,12 +389,13 @@ class KeyStore {
     _ages.noteConversation(id);
     final ExternalJoinResult r;
     try {
-      r = await _engine.joinGroupExternalCommit(
+      r = await _engine.joinGroupExternalCommitV2(
         config: _config(),
         groupInfoBytes: snapshot.groupInfo,
         signerBytes: identity.secret,
         credentialIdentity: identity.credentialIdentity,
         signerPublicKey: identity.publicKey,
+        skipLifetimeValidation: _anyLifetime,
       );
     } on Object {
       _ages.forget(id);
@@ -455,12 +467,13 @@ class KeyStore {
       ),
     );
     try {
-      await trial.joinGroupExternalCommit(
+      await trial.joinGroupExternalCommitV2(
         config: _config(),
         groupInfoBytes: snapshot.groupInfo,
         signerBytes: identity.secret,
         credentialIdentity: identity.credentialIdentity,
         signerPublicKey: identity.publicKey,
+        skipLifetimeValidation: _anyLifetime,
       );
     } on Object catch (e) {
       throw RejoinRefused('the snapshot does not verify: $e');

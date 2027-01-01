@@ -52,4 +52,17 @@ bad=0
 for p in "${pids[@]}"; do
   wait "$p" || bad=1
 done
+# The tests that move openmls's clock (review55_test.dart) need it preloaded.
+gcc -shared -fPIC -O1 -o "$mem/clock.so" \
+  "$mem/0/packages/tremulator_client/tool/clock.c" -ldl || exit 2
+(
+  cd "$mem/0/packages/tremulator_client" || exit 2
+  LD_PRELOAD=$mem/clock.so TMPDIR=$mem/0/tmp dart test -j 1 -r expanded \
+    test/review55_test.dart --name "a phone's clock is wrong" \
+    > "$logs/clock.out" 2>&1
+  code=$?
+  echo "exit $code" >> "$logs/clock.out"
+  echo "clock exit $code"
+  exit "$code"
+) || bad=1
 exit "$bad"

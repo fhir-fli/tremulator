@@ -114,21 +114,23 @@ const refusedMessage = [
 ];
 
 /// The same for a welcome given to `inspectWelcome` or
-/// `joinGroupFromWelcome`.
+/// `joinGroupFromWelcomeWithOptions`.
 const refusedWelcome = [
   'Failed to deserialize welcome: ',
   'Message is not a Welcome',
   'Failed to deserialize ratchet tree: ',
   'Failed to process welcome: ',
+  'Failed to build staged welcome: ',
   'Failed to join group from welcome: ',
 ];
 
-/// The same for a GroupInfo given to `joinGroupExternalCommit`.
+/// The same for a GroupInfo given to `joinGroupExternalCommitV2`.
 const refusedGroupInfo = [
   'Failed to deserialize group info: ',
   'Not a GroupInfo message',
   'Failed to deserialize ratchet tree: ',
-  'Failed to join group via external commit: ',
+  'Failed to build external commit group: ',
+  'Failed to build external commit: ',
 ];
 
 /// [guarded], and a failure whose text starts with one of [refused] is a
