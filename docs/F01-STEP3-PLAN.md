@@ -2390,6 +2390,31 @@ waits for a look at the Device already out, and review64 S2 counts what he is
 told from the late refusal on. Each failed once in a whole run and not in six
 runs alone (C1) or on its own condition (S2).
 
+## Sixty-sixth fresh review (2027-01-02)
+
+63 tests (review66_test.dart), 8 red, four faults, all in how a message waits
+for an invitation dated after it. Three also fail on 48412d7d; the third came
+with the sixty-fifth's fixes. Fixed:
+
+1. and 2. A collect handles what is for a chat this phone does not hold after
+   everything else it was given, each part in its order
+   (`_invitationsFirst`). Such a message was given up just before the phone
+   joined (N6), or after a collect that a failed delete had ended before the
+   invitation (N5, N1).
+3. Whether a message was left for its one more look is said by the throw that
+   left it (`_LeftOnce`), not by the mark of an earlier look. A store failure
+   at the second look had the next message handed on first (N4).
+4. An invitation that fails holds up its own chat, whose id it gives without
+   being joined (openmls `inspectWelcome`), and no other. One that gives no
+   id holds up what its sender wrote; only a key store that failed holds up
+   every chat not held. While one person's invitation failed for good, a
+   message whose own invitation was gone gave no row (N3).
+
+review61 C1 failed again in the whole run on the sixty-fifth's fixes, so its
+set-up of then was wrong. Measured: with the look at the Device waited for, 2
+of 2 failed, since nothing asked for another. The test now asks for the look
+that finds the copy. What it checks is unchanged.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
