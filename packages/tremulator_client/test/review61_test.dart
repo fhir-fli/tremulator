@@ -1040,6 +1040,9 @@ void main() {
       await d.client!.listen();
       await b.client!.listen();
       if (copyRead) {
+        // A look still out answers for the time before the copy, and would
+        // set the count below back to none.
+        await b.client!.lookSettled;
         await copyOf(b);
         await touch(b.client!.device);
         b.client!.mailbox.deviceCopies = 1;

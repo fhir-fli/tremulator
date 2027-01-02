@@ -1508,6 +1508,9 @@ void main() {
       refused = false;
       await b.client!.resume();
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Counted from here: with the first refusal not yet told, the late one
+      // is the first he is told of, and it is told.
+      final told = b.count('sign-in-refused');
       late_.complete();
       await Future.wait([...sends, coll]);
       await d.client!.send(c, 'two');
@@ -1520,7 +1523,7 @@ void main() {
         'S2 asked $n, heard $heard, out ${b.client!.signInRefused}, told '
         '${b.count('sign-in-refused')}',
       );
-      expect(heard || b.count('sign-in-refused') > 1, isTrue);
+      expect(heard || b.count('sign-in-refused') > told, isTrue);
     });
   });
 
