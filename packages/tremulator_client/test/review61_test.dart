@@ -507,6 +507,10 @@ void main() {
               await Future<void>.delayed(const Duration(milliseconds: 50));
             }
           });
+          // Since the sixty-second's fixes his phone collects once more when
+          // it finds a copy, and the app may die in that, a moment later.
+          final dies = '${f.hit}'.contains('killed');
+          await until(() => b.faults.dead || !dies);
           if (b.faults.dead) {
             await b.restart();
           }

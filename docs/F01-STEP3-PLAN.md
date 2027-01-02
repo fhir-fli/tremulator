@@ -2260,6 +2260,40 @@ again, had taken it away first; seen to fail still with the look at the
 Subscription switched off), and review17_order S2 and S2c make that first
 collect fail so that the app's own is the one tested.
 
+## Sixty-second fresh review (2027-01-01)
+
+32 tests (review62_test.dart), 11 red, seven faults. Faults 1 to 3 were new
+in the sixty-first's fixes: their tests pass on d5e002ce. Fixed:
+
+1. The wait after a wake-up connection that was cut started again from the
+   shortest only if the connection had lasted as long as the wait before it.
+   After one bad spell that wait was the longest, and a link whose
+   connections last less than that never got back (W1: 27 to 29 of 60
+   messages late, now 0). One that lasts four times the retry, 8 s in the
+   app, counts as held. The four is ours.
+2. The commit into a phone's own epoch gone, and a stranger's junk as the
+   next: the walk past the gap could not follow it, and the send went on. It
+   now stays unsent, unless the others have been heard from in that epoch
+   (G2).
+3. Ids of copies were kept without limit, each in the address of every
+   collect. At most 32, the oldest copies first, beside those the phone has
+   registered under (A3). The 32 is ours.
+4. A change only seen on the server, which one wrong empty answer kept from
+   the catch-up, was taken for one it could not follow. What was written then
+   stood as sent and could not be read, and a call rang nowhere. Now only a
+   change a catch-up did refuse is looked past (G3, G5).
+5. A phone that finds a copy of its Device collects at once and listens for
+   both (A1).
+6. A message for a chat the server shows no start of is left for one more
+   collect before it is taken for nobody's (G6).
+7. A short page is no longer taken for the last: the server's `next` link
+   says so (T1, T2; also where a key package is taken, which has no test of
+   its own). And a relative `next` link keeps the base's own path (no test).
+
+review61 A4 changed: it looked whether the app had died before the collect
+of 5 had ended, and went on with a dead one (measured: three such rounds of
+36; waiting for it, none bad).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
