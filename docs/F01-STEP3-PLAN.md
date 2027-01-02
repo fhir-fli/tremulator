@@ -2447,6 +2447,22 @@ with the sixty-sixth's fixes. Fixed:
 6. Start chat passes over a chat the key store cannot read, unless its id is
    one of those for this phone and that person (G1).
 
+## Sixty-eighth fresh review (2027-01-02)
+
+118 tests (review68_test.dart), 5 red, four faults, none from the
+sixty-seventh's fixes. Fixed:
+
+1. Start chat gives the chat held when the link goes while a join cut short
+   is being settled, as it did at every other request (S1).
+2. Before a first join is thrown away because the server does not show its
+   commit, the server is asked once more (A2).
+3. A message that waited for its chat still has the one more look of a
+   message ahead of its chat's epoch (M2). Forged ones gain nothing: that
+   look needs a chat this phone is in.
+4. Start chat gives the chat held when the key the server lists for that
+   person cannot be read, as when it lists none (K1). Ours: no earlier line
+   of this plan names that case.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

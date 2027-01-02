@@ -1170,12 +1170,12 @@ class Client {
         throw const MailboxError('this phone cannot open a chat with itself');
       }
       listed = await mailbox.signingKeyOf(peer);
-    } on KeyUnreadable {
-      rethrow;
     } on MailboxError {
       // The link went since the name was looked up: as in [open] (O1,
       // fifty-sixth fresh review 2027-01-01, measured; and while this phone
-      // registered, O1, fifty-seventh).
+      // registered, O1, fifty-seventh). Or the key listed now cannot be
+      // read: the chat held is with the one listed before, as when none is
+      // listed (K1, sixty-eighth, 2027-01-02, measured).
       final held = await _heldAs(peerName);
       if (held == null) {
         rethrow;
@@ -1195,7 +1195,17 @@ class Client {
     // Written with the next save: a missing entry only costs the chat
     // being given with the link down.
     _peers[peerName] = hexOf(peerKey);
-    await _settleAll();
+    try {
+      await _settleAll();
+    } on MailboxError {
+      // The link went since: as above (S1, sixty-eighth fresh review
+      // 2027-01-02, measured).
+      final held = await _heldAs(peerName);
+      if (held == null) {
+        rethrow;
+      }
+      return held;
+    }
     // The chat this phone already holds with the peer, under whatever id:
     // one made before ids were worked out has a random one (O8), and one
     // made under a later id, an earlier one taken by a third phone, is
@@ -2018,11 +2028,15 @@ class Client {
 
   /// Whether the commit the server holds into [c]'s epoch is the one this
   /// phone is there by: their confirmation tags are the same.
+  ///
+  /// None is asked for once more: believed at once, one wrong empty answer
+  /// had a good copy dropped, and a message in it was lost (A2,
+  /// sixty-eighth fresh review 2027-01-02, measured).
   Future<bool> _serverHoldsEpochOf(Conversation c) async {
-    final theirs = await mailbox.commitAfter(
-      c.id,
-      await c.epoch() - BigInt.one,
-    );
+    final before = await c.epoch() - BigInt.one;
+    final theirs =
+        await mailbox.commitAfter(c.id, before) ??
+        await mailbox.commitAfter(c.id, before);
     if (theirs == null || theirs.extra.isEmpty) {
       return false;
     }
@@ -6826,7 +6840,9 @@ class Client {
         // A call too: it never rang (L1, sixty-fifth, measured). It shows
         // nothing when lost, so whose it is need not be asked.
         _noChat[e.id] = !call && await _chatWithSender(e, k);
-        _ahead[e.id] = _aheadTries;
+        // Not counted in [_ahead]: once in the chat, a message ahead of it has
+        // its own one look (M2, sixty-eighth fresh review 2027-01-02,
+        // measured).
         throw _LeftOnce('a message for $k, a chat not known yet');
       }
       if (!call && !theirs && !await _chatWithSender(e, k)) {
