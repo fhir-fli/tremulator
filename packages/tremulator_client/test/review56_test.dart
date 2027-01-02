@@ -1230,6 +1230,98 @@ void main() {
         },
       );
     }
+
+    // For M1's seed 43, once in the whole suite of 2027-01-01 (r58-fixes).
+    test(
+      "D5 Bob's invitation is lost. Dana's key change reached the server and "
+      'she must rejoin; he joins from the snapshot beside that change, and '
+      'the server is put back to before it. He alone can give it back. Each '
+      'then reads the other (the plan, fiftieth, 10)',
+      () async {
+        final d = phone('dana-phone', retry: quick);
+        final b = phone('bob-phone', retry: quick);
+        await d.start();
+        await b.start();
+        final c = await d.client!.open(b.name);
+        for (final r in await held(server.base, 'Communication')) {
+          if (jsonEncode(r['category']).contains('"${Label.welcome.code}"')) {
+            await http.delete(server.base.resolve('Communication/${r['id']}'));
+          }
+        }
+        final backup = await held(server.base, 'Communication');
+        await breakStep(d, c);
+        // Offered again, and the link goes before she reads the answer's
+        // epoch: she has nothing left to offer.
+        var offered = false;
+        var down = true;
+        d.reply = (r) {
+          if (offered && down) {
+            throw const SocketException('link down');
+          }
+          if (r is http.Request &&
+              r.method == 'POST' &&
+              r.body.contains('"${Label.commit.code}"')) {
+            offered = true;
+          }
+          return null;
+        };
+        await outcome(d.client!.collect);
+        expect(offered, isTrue, reason: 'the harness');
+        expect(d.count('commit-reoffered'), 1, reason: 'the harness');
+        final bc = await b.client!.open(d.name);
+        expect(bc.id, c.id);
+        expect(b.count('joined-from-snapshot'), 1, reason: 'the harness');
+        await putBack(server.base, backup);
+        down = false;
+        await bothFinish(b, d);
+        await outcome(() => b.client!.send(its(b, c), 'his'));
+        await bothFinish(d, b);
+        await outcome(() => d.client!.send(its(d, c), 'hers'));
+        await bothFinish(b, d);
+        expect(
+          [b.got.lastOrNull, d.got.lastOrNull],
+          ['hers', 'his'],
+          reason: '${told(d)}\n${told(b)}',
+        );
+      },
+    );
+
+    test(
+      'D6 the change under the newest is gone from the server, and neither '
+      'phone has it to give back. Bob is before it, Dana after. Each then '
+      'reads the other, one message of hers not read and counted (ours)',
+      () async {
+        final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+        await bothFinish(d, b, rounds: 1);
+        await d.client!.refreshKeys(its(d, c));
+        final under = [
+          for (final r in await held(server.base, 'Communication'))
+            if (jsonEncode(r['identifier']).contains(':2"')) r['id'],
+        ];
+        expect(under, hasLength(1), reason: 'the harness');
+        await d.client!.refreshKeys(its(d, c));
+        d.realHistory.setState(
+          'commits-${conversationKey(c.id)}',
+          Uint8List.fromList(utf8.encode('{}')),
+        );
+        await http.delete(
+          server.base.resolve('Communication/${under.single}'),
+        );
+        await outcome(() => d.client!.send(its(d, c), 'hers'));
+        await bothFinish(b, d);
+        await outcome(() => b.client!.send(its(b, c), 'his'));
+        await bothFinish(d, b);
+        await outcome(() => d.client!.send(its(d, c), 'hers 2'));
+        await bothFinish(b, d);
+        expect(b.count('gap-crossed'), isPositive, reason: told(b));
+        expect(
+          [b.got.last, d.got.lastOrNull],
+          ['hers 2', 'his'],
+          reason: '${told(d)}\n${told(b)}',
+        );
+        expect(b.got.contains('hers') || b.told.isNotEmpty, isTrue);
+      },
+    );
   });
 
   group('a snapshot beside a key change that is not its own (the plan, '

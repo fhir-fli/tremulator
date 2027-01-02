@@ -2213,6 +2213,23 @@ seconds).
      and nothing written after went out until the other collected (U1). The
      server has it, so it is taken as sent.
 
+- **The whole suite on the fifty-eighth's fixes (2027-01-01)**: review56's M1
+  failed in one round of 60 (seed 43), a chat dead both ways after a
+  restore, past Start chat; 270 more rounds did not fail. By its log, and
+  then by D5 (ours, the same steps and the same events): a phone that joined
+  from the server's snapshot kept only its own commit. The server lost the
+  one before, and its maker had nothing left to offer. Two changes, each
+  seen to matter with the other on:
+  1. Joining from the snapshot keeps the commits it walked past, as a rejoin
+     does (D5).
+  2. This was the third way into that dead chat (review56 D1, D4). So a phone
+     that cannot reach a message's epoch, tried again, and finds the server
+     holding the commit into it and none after its own, joins again from
+     that (`gap-crossed`, D6: nobody has the missing one). What was written
+     over the gap before is not read, and a row counts it. Its snapshot must
+     be signed by a member, as for any rejoin. A junk commit in the gap
+     still stops it (B3, a written limit).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

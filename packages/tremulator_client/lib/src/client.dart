@@ -5000,6 +5000,12 @@ class Client {
         _ahead[e.id] = tries + 1;
         throw MailboxError('a message of epoch $at, not reached yet');
       }
+      final over = at > await c.epoch() ? await _overGap(c, at) : null;
+      if (over != null) {
+        // This message cannot be read, and what comes next can.
+        await _rejoin(c, over, at);
+        c = _conversations[conversationKey(id)] ?? c;
+      }
     }
     // Saved before the key is used up, in steps that are safe to
     // repeat, so a crash at any point loses nothing and hands nothing
@@ -5764,6 +5770,32 @@ class Client {
     }
   }
 
+  /// The commit the server holds into [at], if it holds none for the epoch
+  /// after [c]'s: a gap no walk crosses. Left by a server put back from a
+  /// backup when the phone that is past it cannot give the missing one back;
+  /// both then wrote where the other could not read, for good, and Start
+  /// chat did not help (D5 and M1 of review56_test.dart, 2027-01-01,
+  /// measured). Whoever is past it has looked for it before writing
+  /// ([_belowUnseen]), so this phone joins again from what there is.
+  Future<Envelope?> _overGap(Conversation c, BigInt at) async {
+    final epoch = await c.epoch();
+    if (at <= epoch + BigInt.one ||
+        await mailbox.commitAfter(c.id, epoch) != null) {
+      return null;
+    }
+    final over = await mailbox.commitAfter(c.id, at - BigInt.one);
+    if (over == null || over.extra.isEmpty) {
+      return null;
+    }
+    report({
+      'event': 'gap-crossed',
+      'conversation': conversationKey(c.id),
+      'epoch': '$epoch',
+      'server-epoch': '$at',
+    });
+    return over;
+  }
+
   /// Gives the server back the commits that led to [current], the epoch this
   /// phone is in, where it holds none: a server restored from a backup made
   /// before them. Until then nobody could write in the chat again after a
@@ -5996,6 +6028,7 @@ class Client {
       // Too damaged to say.
     }
     Envelope? newest;
+    final walked = <(BigInt, Envelope)>[];
     while (true) {
       final next = await mailbox.commitAfter(id, epoch);
       if (next == null) {
@@ -6003,6 +6036,7 @@ class Client {
       }
       newest = next;
       epoch += BigInt.one;
+      walked.add((epoch, next));
     }
     final Snapshot snapshot;
     try {
@@ -6034,6 +6068,11 @@ class Client {
     } on Object {
       _rejoining[k] = kept;
       rethrow;
+    }
+    // As in [_rejoin]: if the server loses them, this phone may be the only
+    // one that can give them back (D5, review56_test.dart).
+    for (final (into, e) in walked) {
+      _keepCommit(k, into, e.bytes, e.extra);
     }
     await _finishRejoin(k);
     return true;
