@@ -2397,7 +2397,7 @@ for an invitation dated after it. Three also fail on 48412d7d; the third came
 with the sixty-fifth's fixes. Fixed:
 
 1. and 2. A collect handles what is for a chat this phone does not hold after
-   everything else it was given, each part in its order
+   the last invitation it was given; all else keeps its order
    (`_invitationsFirst`). Such a message was given up just before the phone
    joined (N6), or after a collect that a failed delete had ended before the
    invitation (N5, N1).

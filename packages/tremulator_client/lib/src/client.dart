@@ -4391,23 +4391,24 @@ class Client {
   }
 
   /// [waiting] with what is for a chat this phone does not hold moved behind
-  /// everything else, each part in its order: its invitation may be dated
-  /// after it, and is then handled first. In the order they came, such a
-  /// message was given up just before this phone joined (N6), and a
-  /// collect that ended between the two, a delete having failed, was
-  /// counted as the one look it waits for (N5, sixty-sixth fresh review
-  /// 2027-01-02, both measured). Nothing is read late for it: until the
-  /// invitation is handled it cannot be read at all.
+  /// the last invitation, if one comes after it: its own may be dated after
+  /// it, and is then handled first. In the order they came, such a message
+  /// was given up just before this phone joined (N6), and a collect that
+  /// ended between the two, a delete having failed, was counted as the one
+  /// look it waits for (N5, sixty-sixth fresh review 2027-01-02, both
+  /// measured). Everything else keeps its place, so what is written in
+  /// several chats is told in the order it was written (I2, fifty-second).
   Future<List<Envelope>> _invitationsFirst(List<Envelope> waiting) async {
+    final last = waiting.lastIndexWhere((e) => e.label == Label.welcome);
     final held = <String, bool>{};
     final first = <Envelope>[];
     final behind = <Envelope>[];
-    for (final e in waiting) {
+    for (final e in waiting.take(last + 1)) {
       final k = _lockKeyOf(e);
       final known = k == null || (held[k] ??= await _isHeld(k));
       (known ? first : behind).add(e);
     }
-    return first..addAll(behind);
+    return [...first, ...behind, ...waiting.skip(last + 1)];
   }
 
   /// Whether this phone is in conversation [k] (hex).
