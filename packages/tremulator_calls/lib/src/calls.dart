@@ -293,13 +293,12 @@ class Calls {
     return call;
   }
 
-  /// Stops listening and ends every call.
+  /// Stops listening and ends every call, all at once. Returns when the other
+  /// phones have been told, or after [reconnectGrace] with the link down.
   Future<void> close() async {
     await _subscription.cancel();
-    for (final c in _calls.values.toList()) {
-      await c.hangUp();
-    }
-    // Calls ended by a timer (`lost`) may still be sending their hang-up.
+    await Future.wait([for (final c in _calls.values.toList()) c.hangUp()]);
+    // Those that have ended may still be sending their hang-up.
     await Future.wait(_ending.toList());
     await _ringing.close();
     await _missed.close();
@@ -1196,7 +1195,7 @@ class Call {
   /// heard the hang-up 70 s late, as `lost`.
   Future<void> _deliverHangUp() async {
     final text = Signal(type: SignalType.hangup, call: id).encode();
-    final until = DateTime.now().add(_calls.reconnectGrace);
+    final since = Stopwatch()..start();
     for (var attempt = 1; ; attempt++) {
       try {
         await _calls.client.sendCall(conversation, text);
@@ -1210,7 +1209,7 @@ class Call {
           'error': '$e',
         });
       }
-      if (DateTime.now().isAfter(until)) {
+      if (since.elapsed > _calls.reconnectGrace) {
         return;
       }
       await Future<void>.delayed(_calls.sendRetry);
@@ -1237,7 +1236,14 @@ class Call {
       } on Object catch (e) {
         _calls.report({'event': 'hangup-not-sent', 'call': id, 'error': '$e'});
       }
-      await _deliverHangUp();
+      // Beside the closing below: waited for, a call hung up with the link
+      // down stayed connected until [Calls.reconnectGrace] was over
+      // (seventieth fresh review 2027-01-02, measured).
+      final told = _deliverHangUp();
+      _calls._ending.add(told);
+      unawaited(told.whenComplete(() => _calls._ending.remove(told)));
+      // A moment, for the one on the control channel to leave. Ours.
+      await told.timeout(const Duration(seconds: 1), onTimeout: () {});
     }
     if (!_connected.isCompleted) {
       _connected.completeError(StateError('call ended: $why'));

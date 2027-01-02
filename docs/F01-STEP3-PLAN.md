@@ -2490,6 +2490,36 @@ And history holds one file open for each hour kept, some 240 for a chat with a
 message every hour: Android allows an app 32,768 (init.rc, read 2027-01-02).
 There is no iOS app yet: its limit is to be looked up before one is built.
 
+## Seventieth fresh review (2027-01-02)
+
+49 tests (review70_test.dart), 5 red, and a fourth fault measured in the call
+code. None came with the sixty-ninth's fixes.
+
+1. An app started while the server took no writes (its disk full) read nothing:
+   registering is a conditional create, refused though the Device was there
+   (F5). The Device is now looked up when the create is refused
+   (`Mailbox.register`), but for a 401 or a 429.
+2. A link that carried a message (1,080 bytes) and not a key change (2,114)
+   stopped the chat once a change was due (S2). If the server answers and does
+   not hold the change, it stays held and the chat goes on in its epoch. It is
+   offered again further and further apart (`Client._offerAgain`), and no
+   second change is made meanwhile.
+3. A backlog of 800 messages never came over a link that carried 1,125 kB at a
+   time: all of it was read before any was handled, and again at each key
+   change (K1: 49 read after 77 MB). Now 150 or so are read and handled at a
+   time (`Client._inBatches`), and a drain stops once past the time the change
+   was stored (`_drain`). All 800 came in 8 windows and 7.5 MB. What is for a
+   chat not held, with no invitation before it, has the rest read first.
+4. Hanging up with no link kept the call connected for up to 90 s, and closing
+   took that for each call. Now it is disconnected within a second or so, and
+   the other phone is told beside that (hang_up_test.dart). The 90 s no longer
+   go by the phone's clock.
+
+Limit, seen once in a random test: a phone's Device is removed, the answer to
+registering again is lost, and the new Device is removed too before the phone
+learns its id. What was sent to that one is not read; the sender sees it as
+sent, with no tick.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

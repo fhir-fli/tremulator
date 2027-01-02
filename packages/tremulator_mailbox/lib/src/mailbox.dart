@@ -226,7 +226,27 @@ class Mailbox {
         return _device = mine.first;
       }
     }
-    _check(r, [200, 201]);
+    try {
+      _check(r, [200, 201]);
+    } on MailboxError {
+      if (r.statusCode == 401 || r.statusCode == 429) {
+        rethrow;
+      }
+      // A server that takes no writes, its disk full, may hold this phone's
+      // Device and let it read: an app started then showed nothing of what
+      // waited (F5, seventieth fresh review 2027-01-02, measured).
+      var mine = const <String>[];
+      try {
+        mine = await devicesNamed(deviceName, publicKey);
+      } on MailboxError {
+        // The first answer is the one to tell.
+      }
+      if (mine.isEmpty) {
+        rethrow;
+      }
+      formerDevices.addAll(mine.skip(1));
+      return _device = mine.first;
+    }
     return _device = _idOf(r);
   }
 

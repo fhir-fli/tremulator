@@ -1908,18 +1908,21 @@ class Client {
   /// Whether an invitation into [k] waits on the server for this phone,
   /// one being joined now included: it is acknowledged after the join.
   Future<bool> _invitationWaits(String k) async {
-    for (final e in await _readWaiting()) {
-      if (e.label != Label.welcome) {
-        continue;
-      }
-      try {
-        if (conversationKey(await keys.inspect(e.bytes)) == k) {
-          return true;
+    final reading = _Reading();
+    while (!reading.ended) {
+      for (final e in await _readWaiting(reading)) {
+        if (e.label != Label.welcome) {
+          continue;
         }
-      } on WelcomeUnmatched {
-        // For no key package of this phone's.
-      } on BytesRefused {
-        // No invitation.
+        try {
+          if (conversationKey(await keys.inspect(e.bytes)) == k) {
+            return true;
+          }
+        } on WelcomeUnmatched {
+          // For no key package of this phone's.
+        } on BytesRefused {
+          // No invitation.
+        }
       }
     }
     return false;
@@ -4129,9 +4132,17 @@ class Client {
     // Not from an epoch the server refused: a change made there was
     // taken, and the message after it nobody could read (B1, forty-third
     // fresh review 2026-12-31, measured).
+    if (!onlyIfDue) {
+      // Asked for: offered now, whatever the last try came to.
+      _offerAgain.remove(k);
+    }
     var conversation = await _inStep(given);
     await _catchUpNow(conversation);
     conversation = await _inStep(_conversations[k] ?? conversation);
+    if (_unoffered.containsKey(k)) {
+      // One at a time.
+      throw MailboxError('the key change held in $k has not gone yet');
+    }
     String? reason;
     if (onlyIfDue) {
       // The catch-up may have applied a change of this phone's own that
@@ -4301,7 +4312,7 @@ class Client {
       // them, null for anyone.
       final uninvitedBy = <String?>{};
       var later = false;
-      for (final e in await _invitationsFirst(await _readWaiting())) {
+      await for (final e in _inBatches()) {
         // A message is claimed under its conversation's lock, the lock a
         // catch-up's drain holds: claimed outside it, a drain running
         // meanwhile skipped the blob and moved the epoch past it, and a
@@ -4384,6 +4395,10 @@ class Client {
           final k = conversationKey(c.id);
           for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
             handled += await _catchUp(_conversations[k] ?? c);
+          }
+          if (_unoffered.containsKey(k)) {
+            // A key change the link would not carry: offered again.
+            failed.add(k);
           }
         } on MailboxError catch (err) {
           failed.add(conversationKey(c.id));
@@ -4528,6 +4543,41 @@ class Client {
       }
     }
     return order;
+  }
+
+  /// What waits, in the order to handle it, some [_batch] read at a time, the
+  /// next once those are handled. All of it read first, a link that came and
+  /// went never got to the end of a long backlog, and began again each time
+  /// (K1, seventieth fresh review 2027-01-02, measured: 800 waiting, 49 read
+  /// after 77 MB).
+  Stream<Envelope> _inBatches() async* {
+    final reading = _Reading();
+    while (!reading.ended) {
+      var batch = await _readWaiting(reading);
+      var ordered = await _invitationsFirst(batch);
+      if (!reading.ended && await _uninvited(ordered)) {
+        // The invitation may be further on.
+        reading.whole = true;
+        batch = [...batch, ...await _readWaiting(reading)];
+        ordered = await _invitationsFirst(batch);
+      }
+      yield* Stream.fromIterable(ordered);
+    }
+  }
+
+  /// Whether [ordered] has something for a chat this phone is not in, with
+  /// no invitation before it.
+  Future<bool> _uninvited(List<Envelope> ordered) async {
+    for (final e in ordered) {
+      if (e.label == Label.welcome) {
+        return false;
+      }
+      final k = _lockKeyOf(e);
+      if (k != null && !await _isHeld(k)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Whether this phone is in conversation [k] (hex).
@@ -5477,6 +5527,16 @@ class Client {
   /// [_catchUpNow]).
   final Map<String, ({Change change, BigInt epoch})> _unoffered = {};
 
+  /// Changes of [_unoffered] that a server which answers other requests did
+  /// not take or answer: how often, and when on [_since] to offer them next.
+  final Map<String, ({int tries, Duration at})> _offerAgain = {};
+
+  /// Whether the change held in [k] is not to be offered again yet.
+  bool _notYet(String k) {
+    final again = _offerAgain[k];
+    return again != null && _since.elapsed < again.at;
+  }
+
   /// Conversations (hex) given a full catch-up, with its self-check, since
   /// this client started. A send in any other runs one first.
   final Set<String> _checked = {};
@@ -5668,7 +5728,11 @@ class Client {
     if (unoffered != null && _unoffered.containsKey(k)) {
       final to = await _others(c);
       var accepted = false;
+      var held = false;
       try {
+        if (_notYet(k)) {
+          throw const _HeldBack();
+        }
         accepted = await mailbox.sendCommit(
           to: to,
           conversation: c.id,
@@ -5677,30 +5741,51 @@ class Client {
           groupInfo: unoffered.change.snapshot.groupInfo,
         );
       } on MailboxError catch (e) {
-        if (!_answered(e)) {
+        if (e is MailboxSignInError || (e is AnswerError && e.status == 401)) {
           rethrow;
         }
-        // The server answered and will not take it. It may hold one for that
-        // epoch all the same, this one, its answer lost, or the other's:
+        // The server will not take it, or gave no answer. It may hold one for
+        // that epoch all the same, this one, its answer lost, or the other's:
         // the walk below goes by that (O1, fifty-first fresh review
         // 2027-01-01, measured: never asked, no message from anyone came).
         final before = unoffered.epoch - BigInt.one;
-        if (await mailbox.commitAfter(c.id, before) == null) {
+        final asked = mailbox.commitAfter(c.id, before);
+        final there = _answered(e)
+            ? await asked
+            : await asked.timeout(_askFor, onTimeout: () => throw e);
+        if (there == null) {
           final now = await c.epoch();
-          if (!_refusedForGood(e) ||
-              now == BigInt.zero ||
-              now >= unoffered.epoch) {
-            // For another time; or the chat's first, or a rejoin's: nothing
-            // can be said without it.
+          if (now == BigInt.zero ||
+              now >= unoffered.epoch ||
+              _unwelcomed.containsKey(k)) {
+            // The chat's first, a rejoin's, or one that brings somebody in:
+            // nothing can be said without it.
             rethrow;
           }
-          // A new key for this phone, and the chat goes on without one: the
-          // change is dropped. Offered again before every message, it
-          // stopped them all (L3, fiftieth fresh review 2027-01-01,
-          // measured).
-          await c.discard();
-          _offeredCommits.remove(k);
-          _changeRefused[k] = _since.elapsed;
+          if (_refusedForGood(e)) {
+            // A new key for this phone, and the chat goes on without one: the
+            // change is dropped. Offered again before every message, it
+            // stopped them all (L3, fiftieth fresh review 2027-01-01,
+            // measured).
+            await c.discard();
+            _offeredCommits.remove(k);
+            _changeRefused[k] = _since.elapsed;
+          } else {
+            // The server answers and does not hold it: the change stays held
+            // and the chat goes on in the epoch it is in. Waited for, a link
+            // that carried a message and not a change, twice the size, let
+            // nothing more through (S2, seventieth fresh review 2027-01-02,
+            // measured). One that lands late all the same is found as any
+            // change that gets in front of a message is ([_crossed]).
+            held = true;
+            if (e is! _HeldBack) {
+              final tries = (_offerAgain[k]?.tries ?? 0) + 1;
+              _offerAgain[k] = (
+                tries: tries,
+                at: _since.elapsed + _backOff(tries),
+              );
+            }
+          }
         }
         report({
           'event': 'commit-refused',
@@ -5709,15 +5794,18 @@ class Client {
           'error': e.message,
         });
       }
-      // Taken or refused, the walk below applies it (see _applyOwn).
-      _unoffered.remove(k);
-      _saveState();
-      report({
-        'event': 'commit-reoffered',
-        'conversation': k,
-        'epoch': '${unoffered.epoch}',
-        'commit-accepted': accepted,
-      });
+      if (!held) {
+        // Taken or refused, the walk below applies it (see _applyOwn).
+        _unoffered.remove(k);
+        _offerAgain.remove(k);
+        _saveState();
+        report({
+          'event': 'commit-reoffered',
+          'conversation': k,
+          'epoch': '${unoffered.epoch}',
+          'commit-accepted': accepted,
+        });
+      }
     }
     // Self-check: the commit that produced this phone's current epoch
     // must carry the confirmation tag this phone holds. If not, this phone
@@ -5927,8 +6015,14 @@ class Client {
       // 0: nobody else is in a conversation this phone has only started,
       // and what waits under its id was written in the conversation that
       // took it, to be read once this phone has joined that one.
+      if (_unoffered[k]?.epoch == epoch + BigInt.one) {
+        // Held on to above, and there after all, it or another's.
+        _unoffered.remove(k);
+        _offerAgain.remove(k);
+        _saveState();
+      }
       if (epoch > BigInt.zero) {
-        await _drain(c);
+        await _drain(c, before: next.stored);
       }
       final joins = isExternalCommit(next.bytes);
       if (joins && (_told[k]?.isNotEmpty ?? false)) {
@@ -6548,9 +6642,14 @@ class Client {
   /// The empty pages [_readWaiting] looks past in one read. Ours.
   static const _mostEmpty = 50;
 
-  /// Everything waiting for this phone, every page read before any is
-  /// handled, in the order the server wrote it ([_inWriteOrder]).
-  Future<List<Envelope>> _readWaiting() async {
+  /// How many waiting blobs are read before they are handled, at least, if so
+  /// many wait. Ours: three pages.
+  static const _batch = 150;
+
+  /// What waits for this phone, from where [reading] has come to, in the order
+  /// the server wrote it ([_inWriteOrder]): [_batch] or a few more, or all
+  /// the rest. Never part of one millisecond, which comes in no order.
+  Future<List<Envelope>> _readWaiting(_Reading reading) async {
     // Every page first, then the handling: what is skipped stays on the
     // server and would fill the first page (found in review: 100 waiting in
     // another conversation hid the one that mattered). Each page starts
@@ -6568,9 +6667,9 @@ class Client {
     // measured: "register() first" after an offline start).
     await _register();
     final waiting = <Envelope>[];
-    final seen = <String>{};
+    final seen = reading.seen;
     final crowded = <String>[];
-    String? since;
+    var since = reading.since;
     var empty = 0;
     var count = drainPage;
     while (true) {
@@ -6607,7 +6706,26 @@ class Client {
         );
       }
       count = drainPage;
+      if (!reading.whole && crowded.isEmpty && waiting.length >= _batch) {
+        final last = _millisecond(since);
+        bool early(Envelope e) =>
+            e.stored != null && _millisecond(e.stored!) < last;
+        if (waiting.any(early)) {
+          // The last millisecond may go on: it is read again, whole.
+          for (final e in waiting) {
+            if (!early(e)) {
+              seen.remove(e.id);
+            }
+          }
+          reading.since = DateTime.fromMillisecondsSinceEpoch(
+            last,
+            isUtc: true,
+          ).toIso8601String();
+          return _inWriteOrder(waiting.where(early).toList());
+        }
+      }
     }
+    reading.ended = true;
     // A crowded millisecond is read last: a write while the server's clock
     // is behind lands in it, not after the drain's place (sixth review),
     // and is read here as a write elsewhere is by the next page.
@@ -6730,13 +6848,50 @@ class Client {
   /// applied the phone's held change and lost what the others wrote during
   /// it). Messages for other conversations or epochs are left for the
   /// collect. One more read per epoch the phone moves through.
-  Future<void> _drain(Conversation c) async {
+  ///
+  /// [before]: when the server stored the change about to be applied. What it
+  /// stored later in the epoch left is sent again by whoever wrote it
+  /// ([_crossed]), so no more is read once past that. All of it read at each
+  /// change, a long backlog was read over and over (K1, seventieth fresh
+  /// review 2027-01-02).
+  Future<void> _drain(Conversation c, {String? before}) async {
     final epoch = await c.epoch();
     if (epoch == BigInt.zero) {
       // A conversation being started: nobody has written in it.
       return;
     }
-    for (final e in await _readWaiting()) {
+    final until = DateTime.tryParse(before ?? '');
+    final reading = _Reading();
+    while (!reading.ended) {
+      final batch = await _readWaiting(reading);
+      await _drainThese(c, epoch, batch);
+      final last = batch.isEmpty
+          ? null
+          : DateTime.tryParse(batch.last.stored ?? '');
+      if (until != null && last != null && last.isAfter(until)) {
+        break;
+      }
+    }
+    if (ticksWaiting > 0) {
+      // Once the change under way is done. No collect may come for a while,
+      // and the sender waited for it to know the message had arrived (O1,
+      // forty-eighth fresh review 2027-01-01, measured).
+      unawaited(
+        _locked(
+          conversationKey(c.id),
+          () async {},
+        ).then((_) => flushTicks()),
+      );
+    }
+  }
+
+  /// Hands on those of [batch] written in [epoch] of [c].
+  Future<void> _drainThese(
+    Conversation c,
+    BigInt epoch,
+    List<Envelope> batch,
+  ) async {
+    for (final e in batch) {
       if (e.label != Label.message &&
           e.label != Label.status &&
           e.label != Label.call) {
@@ -6771,17 +6926,6 @@ class Client {
         rethrow;
       }
       await _acknowledge(e.id);
-    }
-    if (ticksWaiting > 0) {
-      // Once the change under way is done. No collect may come for a while,
-      // and the sender waited for it to know the message had arrived (O1,
-      // forty-eighth fresh review 2027-01-01, measured).
-      unawaited(
-        _locked(
-          conversationKey(c.id),
-          () async {},
-        ).then((_) => flushTicks()),
-      );
     }
   }
 
@@ -8374,4 +8518,25 @@ class Client {
     }
     return true;
   }
+}
+
+/// How far one reading of what waits has come ([Client._readWaiting]).
+class _Reading {
+  /// Blobs (ids) given already.
+  final seen = <String>{};
+
+  /// Where the next page starts.
+  String? since;
+
+  /// To read all the rest at once.
+  bool whole = false;
+
+  /// Nothing is left to read.
+  bool ended = false;
+}
+
+/// A key change not offered now, the last try having failed a short while
+/// ago.
+class _HeldBack extends MailboxError {
+  const _HeldBack() : super('held back');
 }
