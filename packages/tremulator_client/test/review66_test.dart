@@ -888,7 +888,7 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 15));
       final idle = b.wire.requests;
       broken = false;
-      final all = await until(() => b.got.length == 4);
+      final all = await until(() => b.got.length == 4 && b.calls.length == 3);
       // ignore: avoid_print
       print('N2 $two $three idle $idle $all ${b.got} ${b.calls} ${b.told}');
       expect(two, isTrue, reason: told(b));
