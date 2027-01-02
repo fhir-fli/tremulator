@@ -414,7 +414,8 @@ class Mailbox {
   }) async {
     const page = 20;
     MailboxError? refused;
-    for (var looked = 0; looked < 50 * page; looked += page) {
+    var looked = 0;
+    for (var pages = 0; pages < 50; pages++) {
       final bundle = await _search('Communication', {
         'sender': 'Device/$deviceId',
         'category': '$labelSystem|${Label.keyPackage.code}',
@@ -472,9 +473,12 @@ class Mailbox {
       if (refused != null) {
         throw refused;
       }
-      if (entries.length < page) {
+      // Not by its length: a server may give fewer than asked (R4B
+      // search.html 3.1.1.5.3, read).
+      if (entries.isEmpty || _nextOf(bundle) == null) {
         return null;
       }
+      looked += entries.length;
     }
     return null;
   }
@@ -742,7 +746,8 @@ class Mailbox {
         if (link == null) {
           break;
         }
-        final next = base.resolve(link);
+        // Under the base's own path, which [base] ends without a slash.
+        final next = Uri.parse('$base/').resolve(link);
         // The sign-in token goes with the request.
         if (empty >= 50 || next.origin != base.origin) {
           throw MailboxError('no page to go on from after an empty one: $next');
@@ -848,7 +853,11 @@ class Mailbox {
       for (final e in got) {
         found[e.id] = e;
       }
-      if (got.length < page) {
+      // Not by its length: a server may give fewer than asked (R4B
+      // search.html 3.1.1.5.3, read), and a phone that took three of its key
+      // packages for all of them made more at each look (T1, sixty-second
+      // fresh review 2027-01-01, measured).
+      if (got.isEmpty || _nextOf(bundle) == null) {
         return found.values.toList();
       }
       final last = got.last.stored;

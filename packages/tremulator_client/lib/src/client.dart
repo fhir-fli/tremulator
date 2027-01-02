@@ -567,9 +567,24 @@ class Client {
   /// Every Device id this phone has had ([Mailbox.formerDevices]).
   final Set<String> _myDevices = {};
 
-  /// Adds [ids] to [_myDevices], and has what waits for them collected.
-  void _keepDevices(Set<String> ids) {
-    final now = ids.difference(_myDevices);
+  /// The most ids kept beside those this phone has registered under. Ours:
+  /// each goes in the address of every collect, and 200 copies somebody
+  /// posted made one longer than a server need take (RFC 9110 section 4.1,
+  /// 8000 octets; A3, sixty-second fresh review 2027-01-01, measured). The
+  /// oldest first: others write to the oldest.
+  static const _mostDevices = 32;
+
+  /// Adds [own], an id this phone registered under, and as many of its
+  /// [copies] as [_mostDevices] allows to [_myDevices], and has what waits
+  /// for them collected. Whether any was new.
+  bool _keepDevices(Iterable<String> copies, {String? own}) {
+    final now = <String>{};
+    for (final id in [?own, ...copies]) {
+      if (!_myDevices.contains(id) &&
+          (id == own || _myDevices.length + now.length < _mostDevices)) {
+        now.add(id);
+      }
+    }
     if (now.isNotEmpty) {
       _myDevices.addAll(now);
       // Saved before anything is collected: what waits for an id this
@@ -582,8 +597,16 @@ class Client {
       }
     }
     mailbox.formerDevices
+      ..clear()
       ..addAll(_myDevices)
       ..remove(mailbox.device);
+    if (now.isNotEmpty && _wakeup != null) {
+      // The Subscription listened by names only the ids before: what waited
+      // for the new one came with the next message to another (A1,
+      // sixty-second fresh review 2027-01-01, measured: unread at 25 s).
+      _relisten();
+    }
+    return now.isNotEmpty;
   }
 
   Future<void> _registerNow() async {
@@ -594,7 +617,7 @@ class Client {
     // With the copies of its Device found there (J3, sixtieth fresh review
     // 2027-01-01, measured: one removed later, what waited for it was never
     // read).
-    _keepDevices({deviceId, ...mailbox.formerDevices});
+    _keepDevices([...mailbox.formerDevices], own: deviceId);
     report({'event': 'registered', 'device': deviceId});
     try {
       await _topUp();
@@ -835,9 +858,12 @@ class Client {
     // A copy found here and removed before this phone next registered had
     // taken a message that was never read, and nothing said so (A1,
     // sixty-first fresh review 2027-01-01, measured).
-    _keepDevices(mine.toSet());
+    final found = _keepDevices(mine);
     _namesDue = false;
     _namesLooked = _since.elapsed;
+    if (found) {
+      _collectOrRetry();
+    }
     return mine.contains(mailbox.device) && mine.first != mailbox.device;
   }
 
@@ -2183,7 +2209,7 @@ class Client {
         // per conversation after start (a change lost before a restart: its
         // self-check finds it).
         c = await _inStep(c);
-        o._past.addAll([?_lookedAt[k]]);
+        o._past.addAll([?_notFollowed[k]]);
         final epoch = await c.epoch();
         // The link failed before the first copy could be asked about, and
         // this phone has followed a change since. Not for one it could not
@@ -2337,11 +2363,11 @@ class Client {
     return c;
   }
 
-  /// Whether the server has a change beyond [c]'s epoch, noted for
-  /// [_crossed], or no longer has the one this phone is in by. A server put
-  /// back from a backup took messages in an epoch it held no change to, and
-  /// the other phone could not read them (P2, P4, fifty-first fresh review
-  /// 2027-01-01, measured). One read for both.
+  /// Whether the server has a change beyond [c]'s epoch, or no longer has
+  /// the one this phone is in by. A server put back from a backup took
+  /// messages in an epoch it held no change to, and the other phone could
+  /// not read them (P2, P4, fifty-first fresh review 2027-01-01, measured).
+  /// One read for both.
   Future<({bool behind, bool lost})> _changeAfter(
     Conversation c,
     String k,
@@ -2350,11 +2376,6 @@ class Client {
     final ids = await mailbox.commitIds(c.id, epoch);
     _seenInto(k, epoch, ids.into);
     final after = ids.after;
-    if (after == null) {
-      _lookedAt.remove(k);
-    } else {
-      _lookedAt[k] = after;
-    }
     return (
       behind: after != null,
       lost: epoch > BigInt.zero && _cameBy[k] != (epoch: epoch, id: ids.into),
@@ -2444,10 +2465,13 @@ class Client {
     }
   }
 
-  /// The change beyond this phone's epoch the last send looked at before it
-  /// encrypted, by conversation (hex): each send takes its own note of it
-  /// ([_crossed]), since one already on its way has not looked.
-  final Map<String, String> _lookedAt = {};
+  /// The change beyond this phone's epoch that a catch-up could not follow,
+  /// by conversation (hex): each send takes its own note of it ([_crossed]).
+  /// Not one only seen there: with one wrong empty answer the catch-up never
+  /// had it, and a message or a call it got in front of stood as sent and
+  /// could not be read (G3, G5, sixty-second fresh review 2027-01-01,
+  /// measured).
+  final Map<String, String> _notFollowed = {};
 
   static const _rejoinTries = 5;
 
@@ -2460,8 +2484,8 @@ class Client {
   /// the change is read: a phone reads what waits once the server has the
   /// change and before it moves ([_drain]). One read per send.
   ///
-  /// Not one in [past], which it adds to: changes this send has looked at
-  /// before it encrypted, and did not follow, or has been sent again for. A
+  /// Not one in [past], which it adds to: changes the catch-up before this
+  /// send encrypted could not follow, or has been sent again for. A
   /// junk commit, which anyone can post and nobody can follow, stays beyond
   /// the phone's epoch and gets in front of nothing (the whole suite of
   /// 2027-01-01, measured: every send after one failed).
@@ -3890,7 +3914,7 @@ class Client {
       await _locked(k, () async {
         c = _conversations[k] ?? conversation;
         c = await _inStep(c);
-        past.addAll([?_lookedAt[k]]);
+        past.addAll([?_notFollowed[k]]);
         if (_unwelcomed.containsKey(k)) {
           await _sendWelcome(k);
         }
@@ -4522,8 +4546,15 @@ class Client {
   /// When the connection last made was made, until it is known lost.
   Duration? _boundAt;
 
-  /// Connections in a row that did not last as long as the wait before
-  /// them: a network may let each be made and cut it at once (W1,
+  /// How many [collectRetry]s a connection lasts to count as one that held
+  /// (ours). By the wait before it alone, a phone that had once waited the
+  /// longest stayed deaf more than half the time on a link whose connections
+  /// each lasted less than that (W1, sixty-second fresh review 2027-01-01,
+  /// measured: 27 to 29 messages of 60 late).
+  static const _heldFor = 4;
+
+  /// Connections in a row that lasted neither [_heldFor] nor as long as the
+  /// wait before them: a network may let each be made and cut it at once (W1,
   /// sixty-first fresh review 2027-01-01, measured: 120 requests every 3 s
   /// at 100 ms, without end).
   int _drops = 0;
@@ -4544,7 +4575,8 @@ class Client {
     final bound = _boundAt;
     _boundAt = null;
     if (bound != null) {
-      if (_since.elapsed - bound >= _dropWait) {
+      final lasted = _since.elapsed - bound;
+      if (lasted >= _dropWait || lasted >= collectRetry * _heldFor) {
         _drops = 0;
       }
       wait = _dropWait = _backOff(_drops++);
@@ -4967,6 +4999,10 @@ class Client {
   /// How often a message of an epoch the server gives no change to was left
   /// for the next collect, by blob.
   final Map<String, int> _ahead = {};
+
+  /// Blobs left once on the server by [_lost]: no first commit was found for
+  /// the conversation they name.
+  final Set<String> _noChat = {};
 
   /// Ours.
   static const _aheadTries = 1;
@@ -5462,6 +5498,8 @@ class Client {
     final current = await c.epoch();
     String? cameBy;
     Envelope? ours;
+    // Whether the server holds no commit into this phone's epoch.
+    var unheld = false;
     if (current > BigInt.zero) {
       var mine = await mailbox.commitAfter(c.id, current - BigInt.one);
       var refused = false;
@@ -5489,6 +5527,7 @@ class Client {
       }
       cameBy = mine?.id;
       ours = mine;
+      unheld = mine == null && !refused;
       // One that leads on from this epoch is walked to below: applied, this
       // phone was where its maker was; not, it joins again from there.
       // Thrown, neither could read the other again, past Start chat (R2,
@@ -5716,7 +5755,18 @@ class Client {
           'epoch': epoch.toString(),
           'error': err.message,
         });
-        return applied + await _rejoin(c, next, epoch + BigInt.one);
+        final joined = await _rejoin(c, next, epoch + BigInt.one);
+        if (joined == 0) {
+          _notFollowed[k] = next.id;
+          if (unheld && epoch == current && !await _allIn(c, epoch)) {
+            // What leads on from here is nobody's, and the server does not
+            // hold what led here: written in this epoch, a message stood as
+            // sent and could not be read (G2, sixty-second fresh review
+            // 2027-01-01, measured).
+            throw const _Unanswered();
+          }
+        }
+        return applied + joined;
       }
     }
   }
@@ -6514,6 +6564,15 @@ class Client {
     if (!_rejoining.containsKey(k) &&
         !_conversations.containsKey(k) &&
         !await _chatWithSender(e, k)) {
+      if (!_noChat.remove(e.id) &&
+          await mailbox.commitAfter(id, BigInt.zero) == null) {
+        // Every chat has a first commit: one wrong answer, and the message
+        // was gone with no row (G6, sixty-second fresh review 2027-01-01,
+        // measured). Once only, as in [_ahead]: anyone can write such an id.
+        _noChat.add(e.id);
+        _ahead[e.id] = _aheadTries;
+        throw MailboxError('a message for $k, which has no start yet');
+      }
       return;
     }
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
