@@ -49,14 +49,15 @@ void main() {
       switch (call.method) {
         case 'createPeerConnection':
           final id = 'pc${n++}';
-          m.setMockStreamHandler(
-            EventChannel('FlutterWebRTC/peerConnectionEvent$id'),
-            MockStreamHandler.inline(onListen: (_, _) {}),
-          );
-          m.setMockStreamHandler(
-            EventChannel('FlutterWebRTC/dataChannelEvent${id}f'),
-            MockStreamHandler.inline(onListen: (_, _) {}),
-          );
+          m
+            ..setMockStreamHandler(
+              EventChannel('FlutterWebRTC/peerConnectionEvent$id'),
+              MockStreamHandler.inline(onListen: (_, _) {}),
+            )
+            ..setMockStreamHandler(
+              EventChannel('FlutterWebRTC/dataChannelEvent${id}f'),
+              MockStreamHandler.inline(onListen: (_, _) {}),
+            );
           return {'peerConnectionId': id};
         case 'createDataChannel':
           return {'id': 1, 'flutterId': 'f'};
