@@ -235,23 +235,29 @@ class Mailbox {
     String deviceName,
     Uint8List publicKey,
   ) async {
-    final bundle = await _search('Device', {
+    var page = await _page<Device>('Device', {
       'identifier': _named(deviceName),
       '_sort': '_lastUpdated',
       '_count': '100',
     });
+    final found = [...page.found];
+    // Every page: of three to a page, this phone's own was on none it saw
+    // (D3, sixty-third fresh review 2027-01-01, measured).
+    for (var i = 0; i < _mostEmpty && page.next != null; i++) {
+      page = await _pageAt<Device>(_linked(page.next!));
+      found.addAll(page.found);
+    }
     final key = base64Url.encode(publicKey);
-    final mine = [
-      for (final e in bundle.entry ?? const <BundleEntry>[])
-        if (e.resource case final Device d)
-          if (d.id?.valueString case final String id
-              when (d.identifier ?? const <Identifier>[]).any(
-                (i) =>
-                    i.system?.valueString == signingKeySystem &&
-                    i.value?.valueString == key,
-              ))
-            id,
-    ];
+    final mine = {
+      for (final d in found)
+        if (d.id?.valueString case final String id
+            when (d.identifier ?? const <Identifier>[]).any(
+              (i) =>
+                  i.system?.valueString == signingKeySystem &&
+                  i.value?.valueString == key,
+            ))
+          id,
+    }.toList();
     deviceCopies = mine.isEmpty ? 0 : mine.length - 1;
     return mine;
   }
@@ -285,13 +291,13 @@ class Mailbox {
 
   /// The Device id for [deviceName], or null if it is not registered.
   Future<String?> findDevice(String deviceName) async {
-    final bundle = await _search('Device', {
+    final page = await _page<Device>('Device', {
       'identifier': _named(deviceName),
       // The oldest, as [register] takes where there are several.
       '_sort': '_lastUpdated',
       '_count': '1',
     });
-    return _firstOf<Device>(bundle)?.id?.valueString;
+    return page.found.firstOrNull?.id?.valueString;
   }
 
   static final _fhirId = RegExp(r'^[A-Za-z0-9\-.]{1,64}$');
@@ -412,26 +418,20 @@ class Mailbox {
     String deviceId, {
     bool Function(Uint8List keyPackage)? isTheirs,
   }) async {
-    const page = 20;
     MailboxError? refused;
     var looked = 0;
     for (var pages = 0; pages < 50; pages++) {
-      final bundle = await _search('Communication', {
+      final page = await _page<Communication>('Communication', {
         'sender': 'Device/$deviceId',
         'category': '$labelSystem|${Label.keyPackage.code}',
         // The newest: the oldest is the first to pass its lifetime, and five
         // such in front of five good ones were five taps on Start chat that
         // failed (S3, forty-fifth fresh review 2026-12-31, measured).
         '_sort': '-_lastUpdated',
-        '_count': '$page',
+        '_count': '20',
         if (looked > 0) '_offset': '$looked',
       });
-      final entries = bundle.entry ?? const <BundleEntry>[];
-      for (final e in entries) {
-        final c = e.resource;
-        if (c is! Communication) {
-          continue;
-        }
+      for (final c in page.found) {
         final id = c.id?.valueString;
         if (id == null) {
           continue;
@@ -475,10 +475,10 @@ class Mailbox {
       }
       // Not by its length: a server may give fewer than asked (R4B
       // search.html 3.1.1.5.3, read).
-      if (entries.isEmpty || _nextOf(bundle) == null) {
+      if (page.next == null) {
         return null;
       }
-      looked += entries.length;
+      looked += page.found.length;
     }
     return null;
   }
@@ -634,24 +634,14 @@ class Mailbox {
     // the same identifier without the condition, and unsorted the search
     // answered either (twenty-sixth fresh review 2026-12-28, measured:
     // the forgery came first in 3 of 5 runs and split the members).
-    final bundle = await _search('Communication', {
+    final page = await _page<Communication>('Communication', {
       'identifier': '$commitSystem|$key',
       '_sort': '_lastUpdated',
       '_count': '1',
     });
-    final c = _firstOf<Communication>(bundle);
+    final c = page.found.firstOrNull;
     return c == null ? null : _envelope(c);
   }
-
-  /// The first [T] of [bundle], or null. Not its first entry: that may be a
-  /// remark of the server about the search (hl7.fhir.r4b.core 4.3.0,
-  /// CodeSystem-search-entry-mode, outcome, read; O1, sixty-first fresh
-  /// review 2027-01-01, measured: nobody found, messages lost).
-  static T? _firstOf<T extends Resource>(Bundle bundle) =>
-      (bundle.entry ?? const <BundleEntry>[])
-          .map((e) => e.resource)
-          .whereType<T>()
-          .firstOrNull;
 
   /// The server's ids of the commit that moved [conversation] to [epoch] and
   /// of the one that moves it on, each null if it holds none: one small
@@ -664,23 +654,23 @@ class Mailbox {
     final into = '$k:$epoch';
     final after = '$k:${epoch + BigInt.one}';
     const most = 10;
-    final bundle = await _search('Communication', {
+    final page = await _page<Communication>('Communication', {
       'identifier': '$commitSystem|$into,$commitSystem|$after',
       '_sort': '_lastUpdated',
       '_count': '$most',
       '_elements': 'identifier',
     });
     final ids = <String?, String?>{};
-    final entries = bundle.entry ?? const <BundleEntry>[];
-    for (final e in entries) {
-      if (e.resource case final Communication c) {
-        for (final i in c.identifier ?? const <Identifier>[]) {
-          ids.putIfAbsent(i.value?.valueString, () => c.id?.valueString);
-        }
+    for (final c in page.found) {
+      for (final i in c.identifier ?? const <Identifier>[]) {
+        ids.putIfAbsent(i.value?.valueString, () => c.id?.valueString);
       }
     }
-    if (entries.length >= most) {
-      // Others posted under one of the two may have kept the other out.
+    if (page.found.length >= most || page.next != null) {
+      // Others posted under one of the two may have kept the other out. A
+      // server may give fewer than asked, so the link is looked at too (N5,
+      // sixty-third fresh review 2027-01-01, measured: a message stood as
+      // sent and could not be read).
       return (
         into: (await commitAfter(conversation, epoch - BigInt.one))?.id,
         after: (await commitAfter(conversation, epoch))?.id,
@@ -720,52 +710,81 @@ class Mailbox {
     String? since,
     int offset = 0,
   }) async {
-    var (bundle, date) = await _searchDated('Communication', {
-      'recipient': _me,
-      'status': 'in-progress',
-      'category': _collectable,
-      '_sort': '_lastUpdated',
-      '_count': '$count',
-      if (since != null) '_lastUpdated': 'ge$since',
-      if (offset > 0) '_offset': '$offset',
-    });
-    if (since == null && offset == 0) {
-      // An empty first page with a `next` link gives no time to go on from,
-      // so the link is followed (P1, fifty-ninth fresh review 2027-01-01,
-      // measured: a null check, and nothing was read).
-      // One holding only what the server has to say (a search entry of mode
-      // `outcome`) is as empty (P1, sixtieth, measured).
-      for (
-        var empty = 0;
-        !(bundle.entry ?? const <BundleEntry>[]).any(
-          (e) => e.resource is Communication,
-        );
-        empty++
-      ) {
-        final link = _nextOf(bundle);
-        if (link == null) {
-          break;
-        }
-        // Under the base's own path, which [base] ends without a slash.
-        final next = Uri.parse('$base/').resolve(link);
-        // The sign-in token goes with the request.
-        if (empty >= 50 || next.origin != base.origin) {
+    final first = since == null && offset == 0;
+    final page = await _page<Communication>(
+      'Communication',
+      {
+        'recipient': _me,
+        'status': 'in-progress',
+        'category': _collectable,
+        '_sort': '_lastUpdated',
+        '_count': '$count',
+        if (since != null) '_lastUpdated': 'ge$since',
+        if (offset > 0) '_offset': '$offset',
+      },
+      // Nothing was read yet: said, not taken for nothing waiting.
+      orFail: first,
+    );
+    return (
+      envelopes: [for (final c in page.found) _envelope(c)],
+      more: page.next != null,
+      date: page.date,
+    );
+  }
+
+  /// The pages with nothing in them that [_page] looks past.
+  static const _mostEmpty = 50;
+
+  /// One page of a search for [T]s and the `next` link it came with. A page
+  /// with none of them that has a `next` link, empty or holding only what the
+  /// server has to say (a search entry of mode `outcome`), is not the end:
+  /// the link is followed (P1, fifty-ninth fresh review, and P1, sixtieth,
+  /// 2027-01-01, measured: nothing was read; N2, sixty-third, measured: key
+  /// packages without end). After [_mostEmpty] of those it is the end, with
+  /// no link given, or with [orFail] a [MailboxError] (N1, sixty-third,
+  /// measured: a collect that never ended).
+  Future<({List<T> found, String? next, DateTime? date})>
+  _page<T extends Resource>(
+    String type,
+    Map<String, String> params, {
+    bool orFail = false,
+  }) => _pageAt<T>(_uri(type, params), orFail: orFail);
+
+  Future<({List<T> found, String? next, DateTime? date})>
+  _pageAt<T extends Resource>(Uri at, {bool orFail = false}) async {
+    var uri = at;
+    for (var empty = 0; ; empty++) {
+      final r = await _send((h) => _client.get(uri, headers: h));
+      _check(r, [200]);
+      final bundle = _read(r, Bundle.fromJsonString);
+      final found = [
+        for (final e in bundle.entry ?? const <BundleEntry>[])
+          if (e.resource case final T t) t,
+      ];
+      final link = _nextOf(bundle);
+      if (found.isNotEmpty || link == null) {
+        return (found: found, next: link, date: dateOf(r));
+      }
+      final next = _linked(link);
+      if (empty >= _mostEmpty) {
+        if (orFail) {
           throw MailboxError('no page to go on from after an empty one: $next');
         }
-        final r = await _send((h) => _client.get(next, headers: h));
-        _check(r, [200]);
-        bundle = _read(r, Bundle.fromJsonString);
-        date = dateOf(r);
+        return (found: found, next: null, date: dateOf(r));
       }
+      uri = next;
     }
-    return (
-      envelopes: [
-        for (final e in bundle.entry ?? const <BundleEntry>[])
-          if (e.resource case final Communication c) _envelope(c),
-      ],
-      more: _nextOf(bundle) != null,
-      date: date,
-    );
+  }
+
+  /// Where [link], a page's `next`, leads: under the base's own path, which
+  /// [base] ends without a slash. Only to the server itself: the sign-in
+  /// token goes with the request.
+  Uri _linked(String link) {
+    final next = Uri.parse('$base/').resolve(link);
+    if (next.origin != base.origin) {
+      throw MailboxError('no page to go on from after an empty one: $next');
+    }
+    return next;
   }
 
   /// The `next` link of [bundle], if it has one.
@@ -833,23 +852,20 @@ class Mailbox {
   /// moved later ones past unread (G5, forty-fifth fresh review 2026-12-31,
   /// measured).
   Future<List<Envelope>> _sentBy(String sender, Label label) async {
-    const page = 100;
+    const most = 100;
     final found = <String, Envelope>{};
     String? since;
     var offset = 0;
     while (true) {
-      final bundle = await _search('Communication', {
+      final page = await _page<Communication>('Communication', {
         'sender': sender,
         'category': '$labelSystem|${label.code}',
         '_sort': '_lastUpdated',
-        '_count': '$page',
+        '_count': '$most',
         if (since != null) '_lastUpdated': 'ge$since',
         if (offset > 0) '_offset': '$offset',
       });
-      final got = [
-        for (final e in bundle.entry ?? const <BundleEntry>[])
-          if (e.resource case final Communication c) _envelope(c),
-      ];
+      final got = [for (final c in page.found) _envelope(c)];
       for (final e in got) {
         found[e.id] = e;
       }
@@ -857,7 +873,8 @@ class Mailbox {
       // search.html 3.1.1.5.3, read), and a phone that took three of its key
       // packages for all of them made more at each look (T1, sixty-second
       // fresh review 2027-01-01, measured).
-      if (got.isEmpty || _nextOf(bundle) == null) {
+      // A full one is not taken for the last either, link or none.
+      if (page.next == null && got.length < most) {
         return found.values.toList();
       }
       final last = got.last.stored;

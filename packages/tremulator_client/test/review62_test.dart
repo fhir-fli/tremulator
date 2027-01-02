@@ -380,7 +380,9 @@ void main() {
     final there = {for (final r in now) at(r)};
     for (final r in now) {
       if (!keep.contains(at(r))) {
-        await remove(base, at(r));
+        // Or a phone, still running, took it off meanwhile.
+        final a = await http.delete(base.resolve(at(r)));
+        expect(a.statusCode, anyOf(200, 204, 404), reason: 'the harness');
       }
     }
     for (final r in then) {

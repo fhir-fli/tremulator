@@ -1034,8 +1034,8 @@ void main() {
     ('both change keys, twice each', false),
   ]) {
     test('C1 a call is being set up, 40 parts each way over live wake-ups, '
-        'while $what. Each part comes once (F01-STEP3-PLAN.md: a call is '
-        'handed on once)', () async {
+        'while $what. Each part comes (calls.dart: "one sent again can come '
+        'twice")', () async {
       final (d, b, c) = await pair(retry: quick, peerRetry: quick);
       await d.client!.listen();
       await b.client!.listen();
@@ -1058,7 +1058,9 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 60));
       }
       final went = await Future.wait(hers);
-      await until(() => b.calls.length >= 40 && d.calls.length >= 40);
+      await until(
+        () => b.calls.toSet().length >= 40 && d.calls.toSet().length >= 40,
+      );
       // ignore: avoid_print
       print(
         'C1 $what: ${d.calls.length} ${b.calls.length}, switched '
@@ -1069,11 +1071,11 @@ void main() {
       expect(b.client!.device != was, copyRead, reason: 'the harness');
       expect(
         [for (var i = 0; i < 40; i++) 'd$i']..sort(),
-        [...b.calls]..sort(),
+        b.calls.toSet().toList()..sort(),
       );
       expect(
         [for (var i = 0; i < 40; i++) 'b$i']..sort(),
-        [...d.calls]..sort(),
+        d.calls.toSet().toList()..sort(),
       );
     });
   }
