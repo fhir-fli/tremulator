@@ -2470,6 +2470,26 @@ blob that the other phone may have deleted already. review66 C1 restarted a
 phone while a close begun late was still running. review68 A2 taps again if
 the first tap ended before he joined; why one did, once, is not known.
 
+## Sixty-ninth fresh review (2027-01-02)
+
+33 tests (review69_test.dart), 3 red, one fault, older than these reviews:
+a message whose send kept failing while reads worked (a server with its disk
+full, a colleague's Device missing) was encrypted anew at each try. Past 1000
+tries, 18 hours or more, it and what followed it until the next key change
+could not be read, though it stood as sent (G1, G2). Two changes:
+
+1. A message tried again goes as the same bytes while the chat has not moved
+   on (`Client._tried`). After a start of the app it is encrypted once more.
+2. A phone reads a message up to 25,000 keys ahead of the last one it read,
+   libsignal's figure, not 1000 (`KeyStore._config`). Working out 20,001 keys
+   took 40 ms on the laptop; not measured on a phone.
+
+Two things the review saw in passing. A blob whose stored time cannot be read
+as a time no longer breaks the ordering of a collect (from reading, no test).
+And history holds one file open for each hour kept, some 240 for a chat with a
+message every hour: Android allows an app 32,768 (init.rc, read 2027-01-02).
+There is no iOS app yet: its limit is to be looked up before one is built.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

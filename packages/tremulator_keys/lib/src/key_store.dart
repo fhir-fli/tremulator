@@ -497,6 +497,8 @@ class KeyStore {
     now: now,
   );
 
+  static const _maxForward = 25000;
+
   /// openmls's defaults, but for how far behind the newest message read
   /// from a sender an older one may be: 5 by default, so a message the
   /// link held while six later ones went was refused ("Generation is too
@@ -507,6 +509,13 @@ class KeyStore {
   /// application; libsignal keeps 2000 (consts.rs, MAX_MESSAGE_KEYS, read
   /// 2026-12-31). The cost: the key of a message that has not come is kept
   /// until the epoch ends; a used one is deleted at once, as before.
+  ///
+  /// How far ahead of the newest read one may be: 25,000, as libsignal
+  /// (consts.rs, MAX_FORWARD_JUMPS, read 2027-01-02), 1000 by default. Each
+  /// key a sender used for what never arrived counts: a phone whose sends
+  /// went on failing passed 1000, and nothing it then sent could be read
+  /// (G1, sixty-ninth fresh review 2027-01-02, measured). Only a member can
+  /// have a phone work out so many keys.
   MlsGroupConfig _config() {
     final d = MlsGroupConfig.defaultConfig(ciphersuite: suite);
     return MlsGroupConfig(
@@ -516,7 +525,7 @@ class KeyStore {
       maxPastEpochs: d.maxPastEpochs,
       paddingSize: d.paddingSize,
       senderRatchetMaxOutOfOrder: d.senderRatchetMaxForwardDistance,
-      senderRatchetMaxForwardDistance: d.senderRatchetMaxForwardDistance,
+      senderRatchetMaxForwardDistance: _maxForward,
       numberOfResumptionPsks: d.numberOfResumptionPsks,
     );
   }

@@ -2961,7 +2961,20 @@ class Client {
   /// read 2026-12-31); the cap is ours.
   Duration _backOff(int n) => collectRetry * (1 << (n < 5 ? n : 5));
 
+  /// Outbox messages tried again in this run and not taken yet, as last
+  /// encrypted, by id (hex). Encrypted anew at each try, a message used a key
+  /// each time, and a reader refuses one too many keys on (RFC 9420 section
+  /// 15.3; [KeyStore]'s config): after some 1,000 tries, a server with its
+  /// disk full over a weekend, it and the 49 after it could not be read
+  /// (G1, G2, sixty-ninth fresh review 2027-01-02, measured).
+  final Map<String, Outgoing> _tried = {};
+
   Future<void> _resendNow(String k) async {
+    if (_tried.isNotEmpty) {
+      // Given up on, or sent by another path.
+      final there = {for (final q in history.outbox()) hexOf(q.id)};
+      _tried.removeWhere((id, _) => !there.contains(id));
+    }
     final before = _sendAgain[k];
     final waiting = history.outbox().where(
       (q) => conversationKey(q.conversation) == k,
@@ -3026,8 +3039,21 @@ class Client {
             .._row = q.row
             .._sentAt = _firstTimes[hexOf(q.id)]?.time
             .._needsSeal = true;
+      final last = _tried[id];
+      if (last != null && !last._needsSeal) {
+        // As it was encrypted last, if the chat has not moved on: then
+        // [_deliverNow] encrypts it again.
+        o
+          .._epoch = last._epoch
+          .._tag = last._tag
+          .._blob = last._blob
+          .._uploadKey = last._uploadKey
+          .._needsSeal = false;
+      }
+      _tried[id] = o;
       try {
         await _deliverRow(q.row, o);
+        _tried.remove(id);
         report({'event': 'resent', 'message-id': hexOf(q.id)});
       } on TooLarge catch (e) {
         // Refused again however often it is sent: it stays, shown not sent,
@@ -6608,7 +6634,9 @@ class Client {
               i: i,
               t: envelopes[i].stored == null
                   ? null
-                  : DateTime.parse(envelopes[i].stored!).microsecondsSinceEpoch,
+                  : DateTime.tryParse(
+                      envelopes[i].stored!,
+                    )?.microsecondsSinceEpoch,
             ),
         ]..sort((a, b) {
           final at = a.t;

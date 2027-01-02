@@ -625,6 +625,8 @@ void main() {
         }
         expect(first, ['b1', 'b2', 'b3', 'b4'], reason: 'rows count $counted');
         expect(counted, 0);
+        // Encrypted once more for a try only if the chat moved on (ours).
+        expect(sealed, lessThan(10));
       }, timeout: long);
     }
 
@@ -663,6 +665,8 @@ void main() {
       print('G2 sealed $sealed, she read ${d.got}, rows count $counted');
       expect(d.got, ['b1', 'b2'], reason: 'rows count $counted');
       expect(counted, 0);
+      // Encrypted once more for a try only if the chat moved on (ours).
+      expect(sealed, lessThan(10));
     }, timeout: long);
   });
 
