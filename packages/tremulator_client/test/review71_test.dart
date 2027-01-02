@@ -1349,7 +1349,8 @@ void main() {
   group('ordinary use', () {
     test('O1 300 wait for him on a link that carries a message and not the '
         'report of 300 ticks (1500 bytes a request; the plan, '
-        'seventieth, 2, has one that takes 1,080 and not 2,114). Within a minute of reading them '
+        'seventieth, 2, has one that takes 1,080 and not 2,114). Within a '
+        'minute of reading them '
         'he has told her of some: a report refused for its size goes in '
         'parts (fiftieth, L1)', () async {
       final (d, b, c) = await pair(peerRetry: quick);
