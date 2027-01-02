@@ -73,6 +73,21 @@ void main() {
     await bob.close();
   });
 
+  // Listening collects as it starts since the sixtieth review's fixes. That
+  // one is made to fail here, so the app's own collect, straight after, is
+  // the one that reads what waits, as these tests need.
+  Future<void> listenOnly(Device d, Client client) async {
+    d.wire.failCollectReads = 1;
+    await client.listen();
+    for (var i = 0; i < 400; i++) {
+      if (d.log.any((e) => e['event'] == 'collect-failed')) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    fail('the harness');
+  }
+
   // Twelfth review: "a wake-up folded into it meanwhile goes with the
   // retry". A collect the app started that throws (here its acknowledge
   // meets a dead link) folds the wake-up and nobody runs it: the message
@@ -86,7 +101,7 @@ void main() {
     final c = await alice.open('bob-phone');
     await bob.collect();
     await alice.send(c, 'one');
-    await bob.listen();
+    await listenOnly(b, bob);
     final got = <String>[];
     bob.incoming.listen((m) => got.add(m.text));
     final release = b.wire.holdNextCollectAnswer();
@@ -130,7 +145,7 @@ void main() {
     final c = await alice.open('bob-phone');
     await bob.collect();
     await alice.send(c, 'one');
-    await bob.listen();
+    await listenOnly(b, bob);
     final got = <String>[];
     bob.incoming.listen((m) => got.add(m.text));
     final release = b.wire.holdNextCollectAnswer();

@@ -667,6 +667,10 @@ void main() {
           );
           await b.client!.listen();
           await finish(b.client!, times: 1);
+          // Before the gate: since the sixtieth's fixes a phone collects as it
+          // starts to listen, and the app was closed, or listened again, at
+          // one of those requests, which took the Subscription away first.
+          await removeSubs(s.base);
           var seen = 0;
           Future<Object>? beside;
           b.wire.gate = (_, _) async {
@@ -690,7 +694,6 @@ void main() {
                 beside = outcome(() => d.client!.send(c, 'beside'));
             }
           };
-          await removeSubs(s.base);
           await until(() => seen > at, most: const Duration(seconds: 6));
           await Future<void>.delayed(const Duration(seconds: 2));
           b.wire.gate = null;

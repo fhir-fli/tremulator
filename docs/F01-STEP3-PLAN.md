@@ -2230,6 +2230,36 @@ seconds).
      be signed by a member, as for any rejoin. A junk commit in the gap
      still stops it (B3, a written limit).
 
+## Sixty-first fresh review (2027-01-01)
+
+43 tests (review61_test.dart), 7 red, four faults; none came from the
+sixtieth's fixes (the same tests fail on c1e947c5). Fixed:
+
+1. A copy of a phone's Device found by the regular look was not written down
+   with the phone's own ids. Removed before the phone next registered, a
+   message sent to it was never read and nothing said so. Every look now
+   keeps the ids it finds (A1).
+2. The commit into a phone's own epoch gone from the server, neither phone
+   having it, and a later one there: every collect and send of that phone
+   failed, for good. It now walks on to the later one: applied, it was in
+   step; not, it joins again from there, and a row counts what was lost (R2).
+3. Wake-up connections made and cut at once were made again without a pause
+   that grew. One that lasts less than the wait before it now doubles the
+   next, up to 32 times the first (W1: 33, 7, 7, 7 requests each 3 s, before
+   120 to 130).
+4. The first entry of a search answer was taken for the Device or the commit
+   even when it was the server's remark (O1).
+
+And a server address typed with a slash at its end now works (P1, two cases
+ours).
+
+Three older tests changed, because a phone collects as it starts to listen
+since the sixtieth's fixes: review58 S4 takes the Subscription away before
+it counts requests (it failed in the harness: closing the app, or listening
+again, had taken it away first; seen to fail still with the look at the
+Subscription switched off), and review17_order S2 and S2c make that first
+collect fail so that the app's own is the one tested.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
