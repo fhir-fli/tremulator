@@ -4218,6 +4218,10 @@ class Client {
     if (refused != null && _since.elapsed - refused < deviceCheck) {
       return;
     }
+    if (_unoffered.containsKey(k)) {
+      // One is held already: the next send or collect offers it.
+      return;
+    }
     try {
       if (await _dueReason(c) != null) {
         await _refresh(c, onlyIfDue: true);
@@ -5782,7 +5786,12 @@ class Client {
               final tries = (_offerAgain[k]?.tries ?? 0) + 1;
               _offerAgain[k] = (
                 tries: tries,
-                at: _since.elapsed + _backOff(tries),
+                // Twice more at the next calls (a collect and the tick it
+                // sends), a link down for a moment being the usual reason;
+                // then further and further apart.
+                at:
+                    _since.elapsed +
+                    (tries < 3 ? Duration.zero : _backOff(tries - 3)),
               );
             }
           }

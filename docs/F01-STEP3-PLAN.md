@@ -2502,7 +2502,8 @@ code. None came with the sixty-ninth's fixes.
 2. A link that carried a message (1,080 bytes) and not a key change (2,114)
    stopped the chat once a change was due (S2). If the server answers and does
    not hold the change, it stays held and the chat goes on in its epoch. It is
-   offered again further and further apart (`Client._offerAgain`), and no
+   offered again, from the third failure on further and further apart
+   (`Client._offerAgain`), and no
    second change is made meanwhile.
 3. A backlog of 800 messages never came over a link that carried 1,125 kB at a
    time: all of it was read before any was handled, and again at each key
