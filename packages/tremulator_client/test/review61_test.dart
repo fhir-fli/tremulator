@@ -1040,12 +1040,16 @@ void main() {
       await d.client!.listen();
       await b.client!.listen();
       if (copyRead) {
-        // A look still out answers for the time before the copy, and would
-        // set the count below back to none.
-        await b.client!.lookSettled;
         await copyOf(b);
         await touch(b.client!.device);
+        // The look that finds the copy is asked for here, as the calls go:
+        // what is sent to the copy wakes him only once he knows of it.
+        // Left to the look after listen()'s own collect, it had ended
+        // before the count was set and he never went over (whole suite
+        // 2027-01-02, and measured 2 of 2 with that look waited for).
+        await b.client!.lookSettled;
         b.client!.mailbox.deviceCopies = 1;
+        b.client!.collect().ignore();
       }
       final was = b.client!.device;
       final hers = <Future<Object?>>[];

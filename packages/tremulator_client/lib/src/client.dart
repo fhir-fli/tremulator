@@ -104,6 +104,12 @@ class _Unanswered extends MailboxError {
     : super("the server gave no commit for this phone's own epoch");
 }
 
+/// A collected blob that cannot be read yet, left on the server for one
+/// more look. What comes after it is handled meanwhile.
+class _LeftOnce extends MailboxError {
+  const _LeftOnce(super.message);
+}
+
 /// The phone's own store failed while a collected blob was being handled.
 /// A [MailboxError], so every caller treats it as the link failing: the
 /// blob stays on the server and the next collect tries again.
@@ -4206,10 +4212,11 @@ class Client {
       // that is down costs one failed blob for each conversation waiting.
       final broken = <String>{};
       final stuck = <String>{};
-      var uninvited = false;
+      // Of invitations that failed and do not say into which chat: who sent
+      // them, null for anyone.
+      final uninvitedBy = <String?>{};
       var later = false;
-      final unknown = <String>[];
-      for (final e in await _readWaiting()) {
+      for (final e in await _invitationsFirst(await _readWaiting())) {
         // A message is claimed under its conversation's lock, the lock a
         // catch-up's drain holds: claimed outside it, a drain running
         // meanwhile skipped the blob and moved the epoch past it, and a
@@ -4219,7 +4226,9 @@ class Client {
         if (k != null && broken.contains(k)) {
           continue;
         }
-        if (k != null && uninvited && !await _isHeld(k)) {
+        if (k != null &&
+            (uninvitedBy.contains(null) || uninvitedBy.contains(e.from)) &&
+            !await _isHeld(k)) {
           // Perhaps into the chat whose invitation failed just now.
           broken.add(k);
           stuck.add(k);
@@ -4228,11 +4237,7 @@ class Client {
         final got = k == null
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
-        if (got == null && _noChat.containsKey(e.id)) {
-          unknown.add(e.id);
-          continue;
-        }
-        if (got == null && _ahead.containsKey(e.id)) {
+        if (got == null && _leftOnce.remove(e.id)) {
           later = true;
           continue;
         }
@@ -4244,29 +4249,23 @@ class Client {
           continue;
         }
         if (got == null) {
-          // An invitation. What is for its conversation waits with it, and
-          // for any this phone does not hold; the other chats are still
-          // read. Broken off here, one phone whose Device the server would
-          // not show stopped them all (E2, O1, fifty-first fresh review
-          // 2027-01-01, measured).
-          uninvited = true;
+          // An invitation. What is for its conversation waits with it; the
+          // other chats are still read. Broken off here, one phone whose
+          // Device the server would not show stopped them all (E2, O1,
+          // fifty-first fresh review 2027-01-01, measured). And with every
+          // chat not held waiting too, a message whose own invitation was
+          // gone gave no row for as long as another's failed (N3,
+          // sixty-sixth, 2027-01-02, measured).
           try {
             broken.add(conversationKey(await keys.inspect(e.bytes)));
-          } on KeysError {
-            // For a key package not held: nothing of this phone's.
+          } on KeysError catch (err) {
+            // For a key package not held, any more perhaps: only its
+            // sender's can be meant. A store that failed says nothing.
+            uninvitedBy.add(_refusal(err) ? e.from : null);
           }
           continue;
         }
         handled += got;
-      }
-      if (uninvited) {
-        // Perhaps written in the chat whose invitation failed just now: this
-        // look was not the one they wait for. Counted as it, three messages
-        // that could be read were deleted (L2, sixty-fifth fresh review
-        // 2027-01-02, measured). Tried again with the invitation.
-        unknown.forEach(_noChat.remove);
-      } else if (unknown.isNotEmpty) {
-        later = true;
       }
       if (stuck.isNotEmpty) {
         // Whoever started this collect (twelfth fresh review 2026-12-28: a
@@ -4391,6 +4390,26 @@ class Client {
     }
   }
 
+  /// [waiting] with what is for a chat this phone does not hold moved behind
+  /// everything else, each part in its order: its invitation may be dated
+  /// after it, and is then handled first. In the order they came, such a
+  /// message was given up just before this phone joined (N6), and a
+  /// collect that ended between the two, a delete having failed, was
+  /// counted as the one look it waits for (N5, sixty-sixth fresh review
+  /// 2027-01-02, both measured). Nothing is read late for it: until the
+  /// invitation is handled it cannot be read at all.
+  Future<List<Envelope>> _invitationsFirst(List<Envelope> waiting) async {
+    final held = <String, bool>{};
+    final first = <Envelope>[];
+    final behind = <Envelope>[];
+    for (final e in waiting) {
+      final k = _lockKeyOf(e);
+      final known = k == null || (held[k] ??= await _isHeld(k));
+      (known ? first : behind).add(e);
+    }
+    return first..addAll(behind);
+  }
+
   /// Whether this phone is in conversation [k] (hex).
   Future<bool> _isHeld(String k) async {
     if (_conversations.containsKey(k)) {
@@ -4442,6 +4461,9 @@ class Client {
     } on MailboxError catch (err) {
       // The server went away mid-blob: leave it there for next time.
       _taken.remove(e.id);
+      if (err is _LeftOnce) {
+        _leftOnce.add(e.id);
+      }
       report({
         'event': 'collect-interrupted',
         'id': e.id,
@@ -5065,6 +5087,14 @@ class Client {
   /// for the next collect, by blob.
   final Map<String, int> _ahead = {};
 
+  /// Blobs [_collectOne] has just left for their one more look, as against
+  /// one the store or the server failed for: that holds up what comes after
+  /// it in its chat. Told apart by [_ahead] and [_noChat], where an earlier
+  /// look had left its mark, one store failure had the second of two
+  /// messages handed on first (N4, sixty-sixth fresh review 2027-01-02,
+  /// measured).
+  final Set<String> _leftOnce = {};
+
   /// Blobs left once on the server by [_lost], for a conversation this phone
   /// does not know, and whether it seemed the chat with the sender.
   final Map<String, bool> _noChat = {};
@@ -5135,7 +5165,7 @@ class Client {
         // one by one and each holding up the rest, ten forged ones took 31
         // collects (A1, A2, fifty-second, measured).
         _ahead[e.id] = tries + 1;
-        throw MailboxError('a message of epoch $at, not reached yet');
+        throw _LeftOnce('a message of epoch $at, not reached yet');
       }
       final over = at > await c.epoch() ? await _overGap(c, at) : null;
       if (over != null) {
@@ -6680,7 +6710,7 @@ class Client {
         // nothing when lost, so whose it is need not be asked.
         _noChat[e.id] = !call && await _chatWithSender(e, k);
         _ahead[e.id] = _aheadTries;
-        throw MailboxError('a message for $k, a chat not known yet');
+        throw _LeftOnce('a message for $k, a chat not known yet');
       }
       if (!call && !theirs && !await _chatWithSender(e, k)) {
         return;
