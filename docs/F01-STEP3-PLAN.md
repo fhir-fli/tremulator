@@ -2294,6 +2294,51 @@ review61 A4 changed: it looked whether the app had died before the collect
 of 5 had ended, and went on with a dead one (measured: three such rounds of
 36; waiting for it, none bad).
 
+## Sixty-third fresh review (2027-01-01)
+
+44 tests (review63_test.dart), 10 red, seven faults. D2 was new in the
+sixty-second's fixes; the others also fail on f8c5c8c6. Fixed:
+
+1. The look at the changes around a phone's epoch judged by the page's
+   length, and on a server that gives short pages missed the next change. A
+   send found it after, sealed again in the same epoch, and then looked past
+   it: a message or a call stood as sent and could not be read. The `next`
+   link is looked at, and a change a send was sent again for is no longer
+   looked past: missed five times, the message stays unsent (N5).
+2. The wait after a cut wake-up connection now goes by how long that
+   connection lasted, 8 retries divided by its length in retries, and never
+   more than the doubling gives (`_afterDrop`). No length is left at which one
+   bad spell is remembered for good (W1: 43 to 45 of 60 late, now 0; one cut
+   at once still waits longer: 14 requests each 3 s, before the sixty-first
+   120 to 130). The eight is ours.
+3. A copy of the Device found while wake-ups are being bound is listened for
+   too (D1).
+4. Ids of copies are kept apart from the phone's own (`device-copies`), at
+   most 32: those on the server now, oldest first, then those found last. The
+   places were kept for good (D2).
+5. All searches that page go through one reader (`Mailbox._page`): an empty
+   page with a `next` link is followed, in every one of them (N2), and every
+   page of the Devices of a name is read (D3). A link to another address, as
+   a server behind a proxy may give, is not followed.
+6. A server that says there is more on every page ends a collect after 50
+   empty ones (N1). The 50 is ours.
+7. A message of an epoch not reached, in a chat whose last change the server
+   lost, is left once like any other, and does not stop what is behind it
+   (J2).
+
+The whole suite on the sixty-second's fixes, stopped part way, showed two
+slips of those fixes, both fixed:
+
+- A list ended at a full page with no `next` link (review59 P3, measured: 100
+  of 150). It is read on now.
+- A message for a chat not known was asked about twice in one collect, and
+  dropped with no row if the first answer alone was wrong (review62 G6,
+  measured). It is left for the next collect whatever that answer was.
+
+And two tests were corrected: review61 C1 asked that no part of a call come
+twice, which one sent again can (calls.dart, `_over`), and review62's restore
+failed when a phone had just collected a blob it was about to remove.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

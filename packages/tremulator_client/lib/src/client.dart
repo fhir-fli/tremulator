@@ -6319,6 +6319,9 @@ class Client {
     return accepted;
   }
 
+  /// The empty pages [_readWaiting] looks past in one read. Ours.
+  static const _mostEmpty = 50;
+
   /// Everything waiting for this phone, every page read before any is
   /// handled, in the order the server wrote it ([_inWriteOrder]).
   Future<List<Envelope>> _readWaiting() async {
@@ -6342,6 +6345,7 @@ class Client {
     final seen = <String>{};
     final crowded = <String>[];
     String? since;
+    var empty = 0;
     var count = drainPage;
     while (true) {
       final page = await mailbox.collectPage(count: count, since: since);
@@ -6359,6 +6363,11 @@ class Client {
         if (got.length == count) {
           count *= 2;
           continue;
+        }
+        // A server may say there is more on every page: a collect then never
+        // ended (N1, sixty-third fresh review 2027-01-01, measured).
+        if (got.isEmpty && ++empty > _mostEmpty) {
+          break;
         }
         crowded.add(since!);
         since = _nextMillisecond(since);
@@ -6456,7 +6465,7 @@ class Client {
         }
         pass.add(e);
       }
-      if (!page.more) {
+      if (!page.more || page.envelopes.isEmpty) {
         return pass;
       }
       offset += page.envelopes.length;

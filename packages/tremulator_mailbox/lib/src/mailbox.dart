@@ -235,17 +235,20 @@ class Mailbox {
     String deviceName,
     Uint8List publicKey,
   ) async {
-    var page = await _page<Device>('Device', {
-      'identifier': _named(deviceName),
-      '_sort': '_lastUpdated',
-      '_count': '100',
-    });
-    final found = [...page.found];
     // Every page: of three to a page, this phone's own was on none it saw
     // (D3, sixty-third fresh review 2027-01-01, measured).
-    for (var i = 0; i < _mostEmpty && page.next != null; i++) {
-      page = await _pageAt<Device>(_linked(page.next!));
+    final found = <Device>[];
+    for (var i = 0; i < _mostEmpty; i++) {
+      final page = await _page<Device>('Device', {
+        'identifier': _named(deviceName),
+        '_sort': '_lastUpdated',
+        '_count': '100',
+        if (found.isNotEmpty) '_offset': '${found.length}',
+      });
       found.addAll(page.found);
+      if (page.next == null || page.found.isEmpty) {
+        break;
+      }
     }
     final key = base64Url.encode(publicKey);
     final mine = {
@@ -735,24 +738,24 @@ class Mailbox {
   /// The pages with nothing in them that [_page] looks past.
   static const _mostEmpty = 50;
 
-  /// One page of a search for [T]s and the `next` link it came with. A page
-  /// with none of them that has a `next` link, empty or holding only what the
-  /// server has to say (a search entry of mode `outcome`), is not the end:
-  /// the link is followed (P1, fifty-ninth fresh review, and P1, sixtieth,
-  /// 2027-01-01, measured: nothing was read; N2, sixty-third, measured: key
-  /// packages without end). After [_mostEmpty] of those it is the end, with
-  /// no link given, or with [orFail] a [MailboxError] (N1, sixty-third,
-  /// measured: a collect that never ended).
+  /// One page of a search for [T]s and the `next` link it came with.
+  ///
+  /// A page with none of them that has a `next` link, empty or holding only
+  /// what the server has to say (a search entry of mode `outcome`), is not
+  /// the end: the link is followed (P1, fifty-ninth fresh review, and P1,
+  /// sixtieth, 2027-01-01, measured: nothing was read; N2, sixty-third,
+  /// measured: key packages without end). Not one that leads to another
+  /// server, as a server behind a proxy may give: that page comes as it is.
+  /// After [_mostEmpty] of those it is the end, with no link given (N1,
+  /// sixty-third, measured: a collect that never ended). With [orFail] both
+  /// are a [MailboxError].
   Future<({List<T> found, String? next, DateTime? date})>
   _page<T extends Resource>(
     String type,
     Map<String, String> params, {
     bool orFail = false,
-  }) => _pageAt<T>(_uri(type, params), orFail: orFail);
-
-  Future<({List<T> found, String? next, DateTime? date})>
-  _pageAt<T extends Resource>(Uri at, {bool orFail = false}) async {
-    var uri = at;
+  }) async {
+    var uri = _uri(type, params);
     for (var empty = 0; ; empty++) {
       final r = await _send((h) => _client.get(uri, headers: h));
       _check(r, [200]);
@@ -765,26 +768,22 @@ class Mailbox {
       if (found.isNotEmpty || link == null) {
         return (found: found, next: link, date: dateOf(r));
       }
-      final next = _linked(link);
-      if (empty >= _mostEmpty) {
+      // Under the base's own path, which [base] ends without a slash.
+      final next = Uri.parse('$base/').resolve(link);
+      // The sign-in token goes with the request.
+      final elsewhere = next.origin != base.origin;
+      if (empty >= _mostEmpty || elsewhere) {
         if (orFail) {
           throw MailboxError('no page to go on from after an empty one: $next');
         }
-        return (found: found, next: null, date: dateOf(r));
+        return (
+          found: found,
+          next: elsewhere ? link : null,
+          date: dateOf(r),
+        );
       }
       uri = next;
     }
-  }
-
-  /// Where [link], a page's `next`, leads: under the base's own path, which
-  /// [base] ends without a slash. Only to the server itself: the sign-in
-  /// token goes with the request.
-  Uri _linked(String link) {
-    final next = Uri.parse('$base/').resolve(link);
-    if (next.origin != base.origin) {
-      throw MailboxError('no page to go on from after an empty one: $next');
-    }
-    return next;
   }
 
   /// The `next` link of [bundle], if it has one.
@@ -874,7 +873,7 @@ class Mailbox {
       // packages for all of them made more at each look (T1, sixty-second
       // fresh review 2027-01-01, measured).
       // A full one is not taken for the last either, link or none.
-      if (page.next == null && got.length < most) {
+      if (got.isEmpty || (page.next == null && got.length < most)) {
         return found.values.toList();
       }
       final last = got.last.stored;
