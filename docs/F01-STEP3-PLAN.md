@@ -2463,6 +2463,13 @@ sixty-seventh's fixes. Fixed:
    person cannot be read, as when it lists none (K1). Ours: no earlier line
    of this plan names that case.
 
+Four tests had their set-up corrected, not what they check. review43 F1 took
+a collect that throws as its sign that the key store failed; that is now
+reported and the collect goes on (sixty-seventh, 1). review66 R2 deletes a
+blob that the other phone may have deleted already. review66 C1 restarted a
+phone while a close begun late was still running. review68 A2 taps again if
+the first tap ended before he joined; why one did, once, is not known.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

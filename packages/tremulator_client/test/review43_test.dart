@@ -915,7 +915,13 @@ void main() {
       };
       final gave = await outcome(alice.collect);
       a.faults.on = null;
-      expect(gave, isA<KeysError>(), reason: 'the harness: gave $gave');
+      // Reported and not thrown since the sixty-seventh fresh review, 1: the
+      // other chats go on.
+      expect(
+        a.events.join(' '),
+        contains('not-settled'),
+        reason: 'the harness: gave $gave',
+      );
       var closed = false;
       a.faults.after = (call) {
         if (call == 'h:close') {

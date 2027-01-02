@@ -1526,10 +1526,18 @@ void main() {
             final took = w.elapsed;
             await Future<void>.delayed(const Duration(milliseconds: 300));
             d.wire.gate = null;
+            // Begun only now, at a request made beside the work above: the
+            // restart must not take the stores from under it.
+            final late = await outcome(
+              () => (closing ?? Future.value()).timeout(
+                const Duration(seconds: 15),
+              ),
+            );
             await d.restart();
             final wrong = <String>[
               if (o == 'hung') 'hung',
               if (shut != 'done') 'close $shut after $took',
+              if (late != 'done') 'close later $late',
             ];
             final now = await outcome(() => d.client!.open(b.name));
             if (now is! Conversation) {
@@ -1995,7 +2003,15 @@ void main() {
                       '${r['id']}',
                   };
                   for (final id in now.difference(backup.keys.toSet())) {
-                    await remove(s.base, 'Communication/$id');
+                    // The other phone may have read it and deleted it since.
+                    final a = await http.delete(
+                      s.base.resolve('Communication/$id'),
+                    );
+                    expect(
+                      a.statusCode,
+                      anyOf(200, 204, 404, 410),
+                      reason: 'the harness: $id',
+                    );
                   }
                   for (final id in backup.keys.toSet().difference(now)) {
                     final a = await http.put(

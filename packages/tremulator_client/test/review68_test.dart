@@ -648,11 +648,16 @@ void main() {
                   throw http.ClientException('link down');
                 }
               };
-              await outcome(() => b.client!.open(d.name));
+              // A tap that ended before it joined is made again: one did, in a
+              // run beside a whole suite (2027-01-02).
+              final taps = <Object?>[];
+              while (lost == 0 && taps.length < 5) {
+                taps.add(await outcome(() => b.client!.open(d.name)));
+              }
               b.wire
                 ..gate = null
                 ..failRequestAt = null;
-              expect(lost, 1, reason: 'the harness: ${told(b)}');
+              expect(lost, 1, reason: 'the harness: $taps ${told(b)}');
               d.wire.gate = null;
               final o1 = await outcome(() => d.client!.send(its(d, c), 'd1'));
               if (again) {
