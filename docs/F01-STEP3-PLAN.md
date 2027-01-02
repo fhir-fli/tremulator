@@ -2364,6 +2364,32 @@ phone whose Device is taken away again and again keeps the last 32 ids it
 registered under, not all; 156 had gone in every address. Measured after: 63
 ids with the copies, no address too long.
 
+## Sixty-fifth fresh review (2027-01-02)
+
+33 tests (review65_test.dart), 11 red, seven faults; each also fails on
+cd323303. Fixed:
+
+1. A failure of the key store while `_lost` works out whose chat a message is
+   for is a store failure like any other: the blob stays on the server. It was
+   deleted at the next collect, with no row (L4).
+2. That the server lost the change into this phone's epoch is judged in
+   `_catchUpNow`, not by each caller: with the other heard from in the epoch,
+   the phone goes on there. Judged by a send alone (sixty-fourth, 4), no key
+   change was made in the chat again (K1, K2; DECISIONS.md D22).
+3. A collect in which an invitation failed is not the one look that a message
+   for an unknown chat waits for (L2).
+4. A call for a chat not known waits once too. It shows no row when lost (L1).
+5. `takeKeyPackage` gives the server's refusal only when no page has one it
+   can take (T2).
+6. `Client.open` gives the chat held when the server lists no Device of that
+   name, or none with a key (O1).
+7. `login` and `register` take a server address with a slash at its end (O2).
+
+Two older tests had their set-up corrected, not what they check: review61 C1
+waits for a look at the Device already out, and review64 S2 counts what he is
+told from the late refusal on. Each failed once in a whole run and not in six
+runs alone (C1) or on its own condition (S2).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
