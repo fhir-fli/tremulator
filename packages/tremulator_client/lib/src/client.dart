@@ -585,8 +585,17 @@ class Client {
   /// (others write to the oldest), then those found last: with the places
   /// kept for good, no copy was noted after 32 had come and gone (D2,
   /// sixty-third fresh review 2027-01-01, measured).
+  ///
+  /// As many of its own, the last it registered under: 200 copies taken away
+  /// one at a time, the oldest first, each made it register again under the
+  /// next, and 156 went in every address (D1, sixty-fourth, measured).
   bool _keepDevices(Iterable<String> there, {String? own}) {
-    final ids = {..._myDevices, ?own};
+    final mine = [
+      for (final id in _myDevices)
+        if (id != own) id,
+      ?own,
+    ];
+    final ids = mine.skip(max(0, mine.length - _mostCopies)).toSet();
     final now = there.where((id) => !ids.contains(id)).take(_mostCopies);
     final before = [
       for (final id in _copies)
@@ -598,9 +607,13 @@ class Client {
       ...now,
     };
     final found = {...ids, ...copies}.difference({..._myDevices, ..._copies});
-    if (found.isNotEmpty || copies.length != _copies.length) {
+    if (found.isNotEmpty ||
+        copies.length != _copies.length ||
+        ids.length != _myDevices.length) {
       final had = ({..._myDevices}, {..._copies});
-      _myDevices.addAll(ids);
+      _myDevices
+        ..clear()
+        ..addAll(ids);
       _copies
         ..clear()
         ..addAll(copies);
@@ -5039,9 +5052,9 @@ class Client {
   /// for the next collect, by blob.
   final Map<String, int> _ahead = {};
 
-  /// Blobs left once on the server by [_lost]: for a conversation this phone
-  /// does not know.
-  final Set<String> _noChat = {};
+  /// Blobs left once on the server by [_lost], for a conversation this phone
+  /// does not know, and whether it seemed the chat with the sender.
+  final Map<String, bool> _noChat = {};
 
   /// Ours.
   static const _aheadTries = 1;
@@ -6616,18 +6629,19 @@ class Client {
     }
     final k = conversationKey(id);
     if (!_rejoining.containsKey(k) && !_conversations.containsKey(k)) {
-      if (!_noChat.remove(e.id)) {
+      final theirs = _noChat.remove(e.id);
+      if (theirs == null) {
         // Asked again at the next collect, whosever it seems: one wrong
         // answer, and the message was gone with no row (G6, sixty-second
         // fresh review 2027-01-01, measured); or its invitation is dated
         // after it, and it was lost with a row though this phone joined in
         // the same collect (B2, sixty-fourth, measured). Once only, as in
         // [_ahead]: anyone can write such an id.
-        _noChat.add(e.id);
+        _noChat[e.id] = await _chatWithSender(e, k);
         _ahead[e.id] = _aheadTries;
         throw MailboxError('a message for $k, a chat not known yet');
       }
-      if (!await _chatWithSender(e, k)) {
+      if (!theirs && !await _chatWithSender(e, k)) {
         return;
       }
     }

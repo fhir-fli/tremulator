@@ -2339,6 +2339,31 @@ And two tests were corrected: review61 C1 asked that no part of a call come
 twice, which one sent again can (calls.dart, `_over`), and review62's restore
 failed when a phone had just collected a blob it was about to remove.
 
+## Sixty-fourth fresh review (2027-01-02)
+
+43 tests (review64_test.dart), 7 red, five faults, all unlikely; each also
+fails on 2dd1f7df. Fixed:
+
+1. The look for the copy of an upload answered 412 goes through
+   `Mailbox._page` like every other search: an empty first page kept an
+   invitation, and all behind it, unsent (P2).
+2. A `next` link that is no web address is treated as one to another server.
+   It threw a StateError, and the message was not tried again (P3).
+3. Looking for a key package, the pages are read from the start again until
+   nothing new is there: one taken between two pages hid another (P5).
+4. At the first look after a start too, a phone whose last change the server
+   lost goes on if the other was heard from in that epoch. Both started
+   again, neither could write, for good (U1).
+5. A message for a chat not known waits for the next collect whosever it
+   seems, and both answers count: dated before its invitation, it was lost
+   with a row though the phone joined in the same collect (B2; G6 of
+   review62 asks the other half).
+
+And ours, seen as review64 D1 failed here (it had passed for the reviewer): a
+phone whose Device is taken away again and again keeps the last 32 ids it
+registered under, not all; 156 had gone in every address. Measured after: 63
+ids with the copies, no address too long.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
