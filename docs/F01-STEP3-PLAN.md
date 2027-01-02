@@ -2423,6 +2423,30 @@ set-up of then was wrong. Measured: with the look at the Device waited for, 2
 of 2 failed, since nothing asked for another. The test now asks for the look
 that finds the copy. What it checks is unchanged.
 
+## Sixty-seventh fresh review (2027-01-02)
+
+43 tests (review67_test.dart), 17 red, six faults. The third and fourth came
+with the sixty-sixth's fixes. Fixed:
+
+1. A join cut short that cannot be checked waits, and the other chats go on
+   (`_settleAll`). One Device the server would not show stopped every collect
+   and every new chat (H1). The same for one the key store cannot read
+   (from reading, no test).
+2. A chat whose first join is not finished does not count as held when a
+   collect is put in order, so its invitation is handled before what was
+   written in it (A1).
+3. A phone that gives lost changes back goes on past an older one the server
+   refuses for good, and gives the newest. The other crosses the gap, a row
+   for what was written over it. Stopped there, nothing it wrote was sent
+   again (P1).
+4. What is for a chat not held goes behind that chat's own invitation, which
+   says which chat it is for, and not behind the last of them all: what is
+   written in several chats is told in order (T1).
+5. Whether a key change got in front of a message is asked twice if the first
+   answer is none (W1). That is one more short read for each send.
+6. Start chat passes over a chat the key store cannot read, unless its id is
+   one of those for this phone and that person (G1).
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and

@@ -1510,11 +1510,32 @@ class Client {
     }
   }
 
-  /// Settles every copy in [_unsettled].
-  Future<void> _settleAll() async {
+  /// Settles every copy in [_unsettled], and gives those that could not be:
+  /// each waits for the next collect or open. Nothing is taken from one
+  /// until it is settled, so the other chats go on. Thrown, one Device the
+  /// server would not show stopped every collect and every new chat (H1,
+  /// sixty-seventh fresh review 2027-01-02, measured).
+  Future<List<String>> _settleAll() async {
+    final left = <String>[];
     for (final k in _unsettled.keys.toList()) {
-      await _settle(k);
+      String? failed;
+      try {
+        await _settle(k);
+      } on MailboxError catch (e) {
+        if (e is! StoreError && !_answered(e)) {
+          // The link, or the sign-in: nothing else would go either.
+          rethrow;
+        }
+        failed = e.message;
+      } on KeysError catch (e) {
+        failed = e.message;
+      }
+      if (failed != null) {
+        left.add(k);
+        report({'event': 'not-settled', 'conversation': k, 'error': failed});
+      }
     }
+    return left;
   }
 
   /// Settles the copy under [k], if [_unsettled] names one: one joined
@@ -1637,6 +1658,11 @@ class Client {
     _forgetUnsettled(k);
   }
 
+  /// How many ids of the chat with one person a chat that cannot be read is
+  /// compared with. A later one is used only if others took all before it
+  /// ([_pairSlot]). Ours.
+  static const _slotsKnown = 16;
+
   /// The conversation this phone holds with the phone whose signing key
   /// is [peerKey] and nobody else, past its first epoch; null if none.
   Future<Conversation?> _heldWith(Uint8List peerKey) async {
@@ -1673,6 +1699,19 @@ class Client {
           }
           who = [for (final m in await c.members()) m.publicKey];
         } on NotHeld {
+          continue;
+        } on KeysError {
+          // The key store cannot read this one. With [peerKey] by its id, a
+          // second chat must not be made beside it; with anyone else, it
+          // stops nothing: thrown for each, one damaged chat kept this phone
+          // from starting any other (G1, sixty-seventh fresh review
+          // 2027-01-02, measured).
+          if ([
+            for (var slot = 0; slot < _slotsKnown; slot++)
+              conversationKey(pairChatId(me, peerKey, slot)),
+          ].contains(k)) {
+            rethrow;
+          }
           continue;
         }
       }
@@ -2529,7 +2568,7 @@ class Client {
   /// this phone showing it sent (DECISIONS.md, 2026-12-13, left open there;
   /// E3, forty-sixth fresh review 2027-01-01, measured). One stored before
   /// the change is read: a phone reads what waits once the server has the
-  /// change and before it moves ([_drain]). One read per send.
+  /// change and before it moves ([_drain]).
   ///
   /// Not one in [past]: changes the catch-up before this send encrypted
   /// could not follow. One it has been sent again for is not among them: if
@@ -2544,7 +2583,13 @@ class Client {
     DateTime? stored,
     Set<String> past,
   ) async {
-    final change = await mailbox.commitAfter(c.id, epoch);
+    // None is asked for once more: believed at once, one wrong empty answer
+    // had a message stand as sent that nobody could read (W1, sixty-seventh
+    // fresh review 2027-01-02, measured). One more short read for each send,
+    // after the server has the message.
+    final change =
+        await mailbox.commitAfter(c.id, epoch) ??
+        await mailbox.commitAfter(c.id, epoch);
     if (change == null || past.contains(change.id)) {
       return false;
     }
@@ -4197,7 +4242,7 @@ class Client {
     try {
       // A start without the server left this undone.
       await _register();
-      await _settleAll();
+      final unsettled = await _settleAll();
       var handled = 0;
       // Every page first, then in write order: a millisecond split across
       // pages arrives by random id, and handling one page alone made the
@@ -4211,7 +4256,7 @@ class Client {
       // for good (thirty-fifth fresh review 2026-12-29, measured). A link
       // that is down costs one failed blob for each conversation waiting.
       final broken = <String>{};
-      final stuck = <String>{};
+      final stuck = <String>{...unsettled};
       // Of invitations that failed and do not say into which chat: who sent
       // them, null for anyone.
       final uninvitedBy = <String?>{};
@@ -4391,28 +4436,70 @@ class Client {
   }
 
   /// [waiting] with what is for a chat this phone does not hold moved behind
-  /// the last invitation, if one comes after it: its own may be dated after
-  /// it, and is then handled first. In the order they came, such a message
-  /// was given up just before this phone joined (N6), and a collect that
-  /// ended between the two, a delete having failed, was counted as the one
-  /// look it waits for (N5, sixty-sixth fresh review 2027-01-02, both
-  /// measured). Everything else keeps its place, so what is written in
-  /// several chats is told in the order it was written (I2, fifty-second).
+  /// that chat's invitation, if it comes after it: handled first, it brings
+  /// the phone in. In the order they came, such a message was given up just
+  /// before this phone joined (N6), and a collect that ended between the
+  /// two, a delete having failed, was counted as the one look it waits for
+  /// (N5, sixty-sixth fresh review 2027-01-02, both measured). Everything
+  /// else keeps its place, so what is written in several chats is told in
+  /// the order it was written (I2, fifty-second; T1, sixty-seventh).
+  ///
+  /// An invitation that does not say into which chat may be into any its
+  /// sender wrote in; with the key store failing, into any at all.
   Future<List<Envelope>> _invitationsFirst(List<Envelope> waiting) async {
-    final last = waiting.lastIndexWhere((e) => e.label == Label.welcome);
     final held = <String, bool>{};
-    final first = <Envelope>[];
-    final behind = <Envelope>[];
-    for (final e in waiting.take(last + 1)) {
-      final k = _lockKeyOf(e);
-      final known = k == null || (held[k] ??= await _isHeld(k));
-      (known ? first : behind).add(e);
+    // What is for chats not held, by chat, with who wrote it.
+    final writers = <String, Set<String?>>{};
+    // The place of the last invitation that may be into each.
+    final behind = <String, int>{};
+    for (final (i, e) in waiting.indexed) {
+      if (_lockKeyOf(e) case final String k) {
+        if (!(held[k] ??= await _isHeld(k))) {
+          (writers[k] ??= {}).add(e.from);
+        }
+      } else if (e.label == Label.welcome && writers.isNotEmpty) {
+        String? into;
+        var anyone = false;
+        try {
+          into = conversationKey(await keys.inspect(e.bytes));
+        } on KeysError catch (err) {
+          anyone = !_refusal(err);
+        }
+        for (final MapEntry(key: k, value: from) in writers.entries) {
+          if (into == null ? anyone || from.contains(e.from) : into == k) {
+            behind[k] = i;
+          }
+        }
+      }
     }
-    return [...first, ...behind, ...waiting.skip(last + 1)];
+    if (behind.isEmpty) {
+      return waiting;
+    }
+    final moved = <int, List<Envelope>>{};
+    final order = <Envelope>[];
+    for (final (i, e) in waiting.indexed) {
+      final to = behind[_lockKeyOf(e)];
+      if (to != null && to > i) {
+        (moved[to] ??= []).add(e);
+      } else {
+        order
+          ..add(e)
+          ..addAll(moved[i] ?? const []);
+      }
+    }
+    return order;
   }
 
   /// Whether this phone is in conversation [k] (hex).
+  ///
+  /// Not one whose first join is not finished: nothing can be read in it,
+  /// and an invitation may yet bring the phone in. Counted as held, a message
+  /// dated before that invitation was deleted, with a row (A1,
+  /// sixty-seventh fresh review 2027-01-02, measured).
   Future<bool> _isHeld(String k) async {
+    if (_rejoining[k]?.first ?? false) {
+      return false;
+    }
     if (_conversations.containsKey(k)) {
       return true;
     }
@@ -6042,13 +6129,30 @@ class Client {
       _saveState();
     }
     for (final (epoch, commit, info) in lost.reversed) {
-      final accepted = await mailbox.sendCommit(
-        to: to,
-        conversation: c.id,
-        epoch: epoch,
-        commit: commit,
-        groupInfo: info,
-      );
+      final bool accepted;
+      try {
+        accepted = await mailbox.sendCommit(
+          to: to,
+          conversation: c.id,
+          epoch: epoch,
+          commit: commit,
+          groupInfo: info,
+        );
+      } on MailboxError catch (e) {
+        if (epoch == lost.first.$1 || !_refusedForGood(e)) {
+          rethrow;
+        }
+        // The newest is what both can go on from: the other crosses the gap
+        // ([_overGap]). Kept back for this one, nothing more could be sent, for
+        // good (P1, sixty-seventh fresh review 2027-01-02, measured).
+        report({
+          'event': 'put-back-refused',
+          'conversation': k,
+          'epoch': '$epoch',
+          'error': e.message,
+        });
+        continue;
+      }
       report({
         'event': 'commit-put-back',
         'conversation': k,
