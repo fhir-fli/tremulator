@@ -421,8 +421,10 @@ class Mailbox {
     String deviceId, {
     bool Function(Uint8List keyPackage)? isTheirs,
   }) async {
+    final seen = <String>{};
     MailboxError? refused;
     var looked = 0;
+    var fresh = false;
     for (var pages = 0; pages < 50; pages++) {
       final page = await _page<Communication>('Communication', {
         'sender': 'Device/$deviceId',
@@ -436,9 +438,10 @@ class Mailbox {
       });
       for (final c in page.found) {
         final id = c.id?.valueString;
-        if (id == null) {
+        if (id == null || !seen.add(id)) {
           continue;
         }
+        fresh = true;
         if (isTheirs != null) {
           final bool theirs;
           try {
@@ -478,10 +481,18 @@ class Mailbox {
       }
       // Not by its length: a server may give fewer than asked (R4B
       // search.html 3.1.1.5.3, read).
-      if (page.next == null) {
+      if (page.next != null) {
+        looked += page.found.length;
+        continue;
+      }
+      if (looked == 0 || !fresh) {
         return null;
       }
-      looked += page.found.length;
+      // From the start, until nothing new is there: one taken between two
+      // pages moves another onto the page already read (P5, sixty-fourth
+      // fresh review 2027-01-02, measured: his only one was missed).
+      looked = 0;
+      fresh = false;
     }
     return null;
   }
@@ -551,30 +562,21 @@ class Mailbox {
       // create), so it has it: the first is the answer. Refused each time, an
       // invitation stopped all that was written after it (U1, sixtieth fresh
       // review 2027-01-01, measured).
-      final held = await _send(
-        (h) => _client.get(
-          _uri('Communication', {
-            'identifier': '$uploadSystem|$key',
-            '_sort': '_lastUpdated',
-            '_count': '1',
-          }),
-          headers: h,
-        ),
-      );
-      _check(held, [200]);
-      for (final e
-          in _read(held, Bundle.fromJsonString).entry ??
-              const <BundleEntry>[]) {
-        final id = e.resource?.id?.valueString;
-        if (id != null) {
-          return (
-            id: id,
-            stored: DateTime.tryParse(
-              e.resource?.meta?.lastUpdated?.valueString ?? '',
-            )?.toUtc(),
-            date: dateOf(held),
-          );
-        }
+      final held = await _page<Communication>('Communication', {
+        'identifier': '$uploadSystem|$key',
+        '_sort': '_lastUpdated',
+        '_count': '1',
+      });
+      final first = held.found.firstOrNull;
+      final id = first?.id?.valueString;
+      if (id != null) {
+        return (
+          id: id,
+          stored: DateTime.tryParse(
+            first?.meta?.lastUpdated?.valueString ?? '',
+          )?.toUtc(),
+          date: held.date,
+        );
       }
     }
     _check(r, [200, 201]);
@@ -771,7 +773,12 @@ class Mailbox {
       // Under the base's own path, which [base] ends without a slash.
       final next = Uri.parse('$base/').resolve(link);
       // The sign-in token goes with the request.
-      final elsewhere = next.origin != base.origin;
+      // One that is no web address has no origin to compare (P3, sixty-fourth
+      // fresh review 2027-01-02, measured: a StateError, and the message was
+      // not tried again).
+      final elsewhere =
+          !(next.isScheme('http') || next.isScheme('https')) ||
+          next.origin != base.origin;
       if (empty >= _mostEmpty || elsewhere) {
         if (orFail) {
           throw MailboxError('no page to go on from after an empty one: $next');

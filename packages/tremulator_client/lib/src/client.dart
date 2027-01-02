@@ -2364,11 +2364,14 @@ class Client {
         await _catchUpNow(c);
       } on _Unanswered {
         final epoch = await c.epoch();
-        if (must || !await _allIn(c, epoch)) {
+        if (!await _allIn(c, epoch)) {
           rethrow;
         }
         // The server no longer has the change and this phone cannot give it
-        // back, but the other is in this epoch too. Not asked again in it.
+        // back, but the other is in this epoch too. Not asked again in it. At
+        // the first look after a start as well: thrown there, two phones that
+        // had both started again could neither write, for good (U1,
+        // sixty-fourth fresh review 2027-01-02, measured).
         _cameBy[k] = (epoch: epoch, id: null);
       }
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
@@ -6612,18 +6615,21 @@ class Client {
       return;
     }
     final k = conversationKey(id);
-    if (!_rejoining.containsKey(k) &&
-        !_conversations.containsKey(k) &&
-        !await _chatWithSender(e, k)) {
+    if (!_rejoining.containsKey(k) && !_conversations.containsKey(k)) {
       if (!_noChat.remove(e.id)) {
-        // Asked again at the next collect: one wrong answer, and the message
-        // was gone with no row (G6, sixty-second fresh review 2027-01-01,
-        // measured). Once only, as in [_ahead]: anyone can write such an id.
+        // Asked again at the next collect, whosever it seems: one wrong
+        // answer, and the message was gone with no row (G6, sixty-second
+        // fresh review 2027-01-01, measured); or its invitation is dated
+        // after it, and it was lost with a row though this phone joined in
+        // the same collect (B2, sixty-fourth, measured). Once only, as in
+        // [_ahead]: anyone can write such an id.
         _noChat.add(e.id);
         _ahead[e.id] = _aheadTries;
         throw MailboxError('a message for $k, a chat not known yet');
       }
-      return;
+      if (!await _chatWithSender(e, k)) {
+        return;
+      }
     }
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
   }
