@@ -190,7 +190,7 @@ void main() {
   // (V1) a member's Device is asked for at each send, never remembered: a
   // remembered one that its member had left took the message and nobody
   // read it. One more request for each peer.
-  test('sending costs two commit checks plus two requests per peer: its '
+  test('sending costs three commit checks plus two requests per peer: its '
       'Device, and the message', () async {
     final counter = _Counting();
     final carol = await Client.start(
@@ -210,8 +210,10 @@ void main() {
       await carol.send(c, 'm$i');
     }
     // Two checks since 2027-01-01, one before and one after: a key change
-    // that got in between lost the message (the plan, forty-sixth, 8).
-    expect(counter.count, 20);
+    // that got in between lost the message (the plan, forty-sixth, 8). The
+    // one after is made twice since 2027-01-02: believed at once, one wrong
+    // empty answer lost it too (sixty-seventh, 5).
+    expect(counter.count, 25);
   });
 
   test(

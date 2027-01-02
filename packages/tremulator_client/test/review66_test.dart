@@ -1566,13 +1566,14 @@ void main() {
       }, timeout: long);
     }
   });
-  group('changes gone from the server, the newest and one further down', () {
-    for (final under in [2, 3]) {
+  group('changes gone from the server, one further down than the newest', () {
+    for (final (under, newest) in [(2, true), (3, true), (3, false)]) {
       test(
-        'Z1 she made four, he has looked at none. The newest and number '
-        '$under are gone, the rest are there, and only she has them. She '
-        'starts again and writes, and he reads it, no row (the plan, '
-        'fifty-sixth, 1: "What the server lost is given back first")',
+        '${newest ? 'Z1' : 'Z2'} she made four, he has looked at none. Number '
+        '$under is gone${newest ? ', and the newest' : ''}, the rest are '
+        'there, and only she has them. She starts again and writes, and he '
+        'reads it, no row (the plan, fifty-sixth, 1: "What the server lost is '
+        'given back first")',
         () async {
           final (d, b, c) = await pair(retry: quick, peerRetry: quick);
           await bothFinish(d, b, rounds: 1);
@@ -1582,7 +1583,7 @@ void main() {
           final all = await commits(server.base, c);
           expect(all.map(epochOf), [1, 2, 3, 4, 5], reason: 'the harness');
           for (final r in all) {
-            if (epochOf(r) == under || epochOf(r) == 5) {
+            if (epochOf(r) == under || (newest && epochOf(r) == 5)) {
               await remove(server.base, 'Communication/${r['id']}');
             }
           }

@@ -2409,14 +2409,13 @@ with the sixty-fifth's fixes. Fixed:
    id holds up what its sender wrote; only a key store that failed holds up
    every chat not held. While one person's invitation failed for good, a
    message whose own invitation was gone gave no row (N3).
-5. Ours, from review65 G1, whose round 19 failed once in 161 repeats with
-   these fixes and once in 160 without: with the newest change gone from the
-   server and another further down, a phone gave back the newest and stopped
-   at the first the server held. The other crossed the gap without what was
-   written till then, a row for it. Once one is missing, all that are kept
-   are now looked for (Z1, two cases, red before). A gap with the newest still
-   there is not looked for at a start: a server put back to a backup loses
-   the newest, and asking for each costs a request per change and chat.
+5. Ours, from review65 G1, one round of which failed now and then, before
+   these fixes too: a phone gave back the newest change the server had lost
+   and stopped at the first it held, or did not look past a newest that was
+   there. The other crossed the gap further down without what was written
+   till then, a row for it. All that are kept are now looked for in one
+   request (`Mailbox.commitsHeld`), at the first catch-up after a start and
+   after a change of this phone's own (Z1, Z2, red before).
 
 review61 C1 failed again in the whole run on the sixty-fifth's fixes, so its
 set-up of then was wrong. Measured: with the look at the Device waited for, 2
@@ -2443,7 +2442,8 @@ with the sixty-sixth's fixes. Fixed:
    says which chat it is for, and not behind the last of them all: what is
    written in several chats is told in order (T1).
 5. Whether a key change got in front of a message is asked twice if the first
-   answer is none (W1). That is one more short read for each send.
+   answer is none (W1). That is one more short read for each send. client_test's
+   count of requests for a send went from 4 to 5 for it.
 6. Start chat passes over a chat the key store cannot read, unless its id is
    one of those for this phone and that person (G1).
 

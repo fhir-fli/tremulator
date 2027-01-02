@@ -686,6 +686,33 @@ class Mailbox {
     return (into: ids[into], after: ids[after]);
   }
 
+  /// Which of the commits that moved [conversation] to each of [epochs] the
+  /// server shows it holds: one small answer, as [commitIds]. One left out
+  /// may be there all the same, kept out by others posted under the same
+  /// identifiers: ask for it by itself ([commitAfter]) before taking it for
+  /// gone.
+  Future<Set<BigInt>> commitsHeld(
+    Uint8List conversation,
+    Iterable<BigInt> epochs,
+  ) async {
+    final k = conversationKey(conversation);
+    final asked = {for (final e in epochs) '$k:$e': e};
+    if (asked.isEmpty) {
+      return {};
+    }
+    final page = await _page<Communication>('Communication', {
+      'identifier': [for (final i in asked.keys) '$commitSystem|$i'].join(','),
+      '_sort': '_lastUpdated',
+      '_count': '100',
+      '_elements': 'identifier',
+    });
+    return {
+      for (final c in page.found)
+        for (final i in c.identifier ?? const <Identifier>[])
+          ?asked[i.value?.valueString],
+    };
+  }
+
   /// Everything addressed to this phone that is not a commit, at most
   /// [count] of them, by stored millisecond (fhirant lists blobs within one
   /// millisecond by id, so not oldest first there: order by

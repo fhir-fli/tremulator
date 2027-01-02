@@ -6095,20 +6095,26 @@ class Client {
     final k = conversationKey(c.id);
     final kept = await _stored(() => _commitsOf(k));
     final lost = <(BigInt, Uint8List, Uint8List)>[];
-    for (var e = current; e > BigInt.zero; e -= BigInt.one) {
-      // With the newest there, as it mostly is, nothing below it is asked
-      // for. With one gone, all that are kept are: stopped at the first the
-      // server held, a gap further down stayed, and the other crossed it
-      // without what was written till then (Z1 of review66_test.dart,
-      // 2027-01-02, measured).
+    // All that are kept, in one request: stopped at the first the server
+    // held, a gap further down stayed, and the other crossed it without what
+    // was written till then (Z1, Z2 of review66_test.dart, 2027-01-02,
+    // measured).
+    final had = [
+      for (final n in kept.keys.map(BigInt.parse))
+        if (n <= current) n,
+    ]..sort((a, b) => b.compareTo(a));
+    if (had.firstOrNull != current) {
+      return false;
+    }
+    final there = await mailbox.commitsHeld(c.id, had);
+    for (final e in had) {
+      if (there.contains(e)) {
+        continue;
+      }
       if (kept['$e'] case [final String commit, final String info]) {
         if (await mailbox.commitAfter(c.id, e - BigInt.one) == null) {
           lost.add((e, bytesOfHex(commit), bytesOfHex(info)));
-        } else if (lost.isEmpty) {
-          break;
         }
-      } else if (lost.isEmpty || !kept.keys.any((n) => BigInt.parse(n) < e)) {
-        break;
       }
     }
     if (lost.isEmpty) {
