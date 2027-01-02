@@ -6009,12 +6009,18 @@ class Client {
     final kept = await _stored(() => _commitsOf(k));
     final lost = <(BigInt, Uint8List, Uint8List)>[];
     for (var e = current; e > BigInt.zero; e -= BigInt.one) {
+      // With the newest there, as it mostly is, nothing below it is asked
+      // for. With one gone, all that are kept are: stopped at the first the
+      // server held, a gap further down stayed, and the other crossed it
+      // without what was written till then (Z1 of review66_test.dart,
+      // 2027-01-02, measured).
       if (kept['$e'] case [final String commit, final String info]) {
-        if (await mailbox.commitAfter(c.id, e - BigInt.one) != null) {
+        if (await mailbox.commitAfter(c.id, e - BigInt.one) == null) {
+          lost.add((e, bytesOfHex(commit), bytesOfHex(info)));
+        } else if (lost.isEmpty) {
           break;
         }
-        lost.add((e, bytesOfHex(commit), bytesOfHex(info)));
-      } else {
+      } else if (lost.isEmpty || !kept.keys.any((n) => BigInt.parse(n) < e)) {
         break;
       }
     }

@@ -1566,6 +1566,40 @@ void main() {
       }, timeout: long);
     }
   });
+  group('changes gone from the server, the newest and one further down', () {
+    for (final under in [2, 3]) {
+      test(
+        'Z1 she made four, he has looked at none. The newest and number '
+        '$under are gone, the rest are there, and only she has them. She '
+        'starts again and writes, and he reads it, no row (the plan, '
+        'fifty-sixth, 1: "What the server lost is given back first")',
+        () async {
+          final (d, b, c) = await pair(retry: quick, peerRetry: quick);
+          await bothFinish(d, b, rounds: 1);
+          for (var i = 0; i < 4; i++) {
+            await d.client!.refreshKeys(its(d, c));
+          }
+          final all = await commits(server.base, c);
+          expect(all.map(epochOf), [1, 2, 3, 4, 5], reason: 'the harness');
+          for (final r in all) {
+            if (epochOf(r) == under || epochOf(r) == 5) {
+              await remove(server.base, 'Communication/${r['id']}');
+            }
+          }
+          await d.restart();
+          await outcome(() => d.client!.send(its(d, c), 'hers'));
+          await bothFinish(b, d);
+          await outcome(() => b.client!.send(its(b, c), 'his'));
+          await bothFinish(d, b);
+          expect(b.got, contains('hers'), reason: '${told(d)}\n${told(b)}');
+          expect(d.got, contains('his'), reason: '${told(d)}\n${told(b)}');
+          expect(b.told, isEmpty);
+          expect(d.told, isEmpty);
+          expect((await commits(server.base, c)).map(epochOf), [1, 2, 3, 4, 5]);
+        },
+      );
+    }
+  });
   group('blobs of a chat not known, at the look after the first', () {
     for (final known in [true, false]) {
       for (final call in [false, true]) {
