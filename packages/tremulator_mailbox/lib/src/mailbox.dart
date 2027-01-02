@@ -214,7 +214,7 @@ class Mailbox {
       // merged, a copy): the oldest is taken, as [findDevice] does, and what
       // is sent to another is read too (J3, fifty-ninth fresh review
       // 2027-01-01, measured: never registered again).
-      final mine = await _devicesNamed(deviceName, publicKey);
+      final mine = await devicesNamed(deviceName, publicKey);
       if (mine.isNotEmpty) {
         formerDevices.addAll(mine.skip(1));
         return _device = mine.first;
@@ -225,7 +225,7 @@ class Mailbox {
   }
 
   /// The Devices named [deviceName] that list [publicKey], oldest first.
-  Future<List<String>> _devicesNamed(
+  Future<List<String>> devicesNamed(
     String deviceName,
     Uint8List publicKey,
   ) async {
@@ -235,7 +235,7 @@ class Mailbox {
       '_count': '100',
     });
     final key = base64Url.encode(publicKey);
-    return [
+    final mine = [
       for (final e in bundle.entry ?? const <BundleEntry>[])
         if (e.resource case final Device d)
           if (d.id?.valueString case final String id
@@ -246,7 +246,13 @@ class Mailbox {
               ))
             id,
     ];
+    deviceCopies = mine.isEmpty ? 0 : mine.length - 1;
+    return mine;
   }
+
+  /// How many Devices beside this phone's own had its name and key when last
+  /// asked ([devicesNamed]).
+  int deviceCopies = 0;
 
   /// The token search value for [deviceName].
   static String _named(String deviceName) =>
@@ -528,6 +534,37 @@ class Mailbox {
         client: _client,
       ).sendRequest(),
     );
+    if (r.statusCode == 412) {
+      // The server holds more than one of it (FHIR R4B http.html, conditional
+      // create), so it has it: the first is the answer. Refused each time, an
+      // invitation stopped all that was written after it (U1, sixtieth fresh
+      // review 2027-01-01, measured).
+      final held = await _send(
+        (h) => _client.get(
+          _uri('Communication', {
+            'identifier': '$uploadSystem|$key',
+            '_sort': '_lastUpdated',
+            '_count': '1',
+          }),
+          headers: h,
+        ),
+      );
+      _check(held, [200]);
+      for (final e
+          in _read(held, Bundle.fromJsonString).entry ??
+              const <BundleEntry>[]) {
+        final id = e.resource?.id?.valueString;
+        if (id != null) {
+          return (
+            id: id,
+            stored: DateTime.tryParse(
+              e.resource?.meta?.lastUpdated?.valueString ?? '',
+            )?.toUtc(),
+            date: dateOf(held),
+          );
+        }
+      }
+    }
     _check(r, [200, 201]);
     return _answerOf(r);
   }
@@ -681,7 +718,15 @@ class Mailbox {
       // An empty first page with a `next` link gives no time to go on from,
       // so the link is followed (P1, fifty-ninth fresh review 2027-01-01,
       // measured: a null check, and nothing was read).
-      for (var empty = 0; bundle.entry?.isEmpty ?? true; empty++) {
+      // One holding only what the server has to say (a search entry of mode
+      // `outcome`) is as empty (P1, sixtieth, measured).
+      for (
+        var empty = 0;
+        !(bundle.entry ?? const <BundleEntry>[]).any(
+          (e) => e.resource is Communication,
+        );
+        empty++
+      ) {
         final link = _nextOf(bundle);
         if (link == null) {
           break;

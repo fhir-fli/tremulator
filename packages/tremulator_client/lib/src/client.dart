@@ -571,13 +571,21 @@ class Client {
       deviceName: keys.identity.name,
       publicKey: keys.identity.publicKey,
     );
-    if (_myDevices.add(deviceId)) {
+    // With the copies of its Device found there (J3, sixtieth fresh review
+    // 2027-01-01, measured: one removed later, what waited for it was never
+    // read).
+    final now = {
+      deviceId,
+      ...mailbox.formerDevices,
+    }.difference(_myDevices);
+    if (now.isNotEmpty) {
+      _myDevices.addAll(now);
       // Saved before anything is collected: what waits for an id this
       // phone had is looked for after a restart too.
       try {
         _saveState();
       } on Object {
-        _myDevices.remove(deviceId);
+        _myDevices.removeAll(now);
         rethrow;
       }
     }
@@ -656,19 +664,42 @@ class Client {
   /// When [_topUp] last ran, on [_since].
   Duration _stockLooked = Duration.zero;
 
-  /// Makes [count] key packages and puts them on the server.
+  /// Key packages made that the server refused, to be offered again: made
+  /// anew at each try, they filled the key store (K2, sixtieth fresh review
+  /// 2027-01-01, measured: 170 in 20 s). Never one it may have taken: put
+  /// there twice, it could be used twice.
+  final List<Uint8List> _refusedPackages = [];
+
+  /// Puts [count] key packages on the server, each made as it goes.
   Future<void> _publish(int count) async {
-    final List<Uint8List> packages;
-    try {
-      packages = [for (var i = 0; i < count; i++) await keys.makeKeyPackage()];
-    } on KeysError catch (e) {
-      // Reported as registration not finished, the server step it stops:
-      // a KeysError from a send means "cannot encrypt to the conversation",
-      // which drops a tick report after five (D9), and this is not that
-      // (thirteenth fresh review 2026-12-28, traced).
-      throw MailboxError('registration not finished: ${e.message}');
+    for (var i = 0; i < count; i++) {
+      Uint8List? package;
+      try {
+        while (package == null && _refusedPackages.isNotEmpty) {
+          final kept = _refusedPackages.removeLast();
+          if (await keys.packageFresh(kept)) {
+            package = kept;
+          }
+        }
+        package ??= await keys.makeKeyPackage();
+      } on KeysError catch (e) {
+        // Reported as registration not finished, the server step it stops:
+        // a KeysError from a send means "cannot encrypt to the conversation",
+        // which drops a tick report after five (D9), and this is not that
+        // (thirteenth fresh review 2026-12-28, traced).
+        throw MailboxError('registration not finished: ${e.message}');
+      }
+      try {
+        await mailbox.publishKeyPackages([package]);
+      } on MailboxError catch (e) {
+        // Refused outright. Not after a 408 or a fault of the server's own,
+        // which say nothing of whether it was stored.
+        if (_refusedForGood(e) || (e is AnswerError && e.status == 429)) {
+          _refusedPackages.add(package);
+        }
+        rethrow;
+      }
     }
-    await mailbox.publishKeyPackages(packages);
     report({'event': 'key-packages-published', 'count': count});
   }
 
@@ -734,7 +765,16 @@ class Client {
   Future<void> get lookSettled => _looking ?? Future.value();
 
   Future<void> _lookNow() async {
-    if (!await mailbox.deviceHeld()) {
+    MailboxError? unread;
+    var gone = !await mailbox.deviceHeld();
+    if (!gone) {
+      try {
+        gone = await _otherDeviceFirst();
+      } on MailboxError catch (e) {
+        unread = e;
+      }
+    }
+    if (gone) {
       if (_closed) {
         return;
       }
@@ -754,7 +794,6 @@ class Client {
     // A refusal of this read stops nothing else: awaited before the count
     // below, it left nobody new able to start a chat with this phone (S1,
     // fifty-eighth fresh review 2027-01-01, measured). Thrown at the end.
-    MailboxError? unread;
     try {
       await _lookAtWakeup();
     } on MailboxError catch (e) {
@@ -773,6 +812,30 @@ class Client {
       throw unread;
     }
   }
+
+  /// Whether others now find this phone by another Device of its name and
+  /// key than the one it has: the oldest, and a record saved again is the
+  /// newest. Registering again takes that one. Found only at a start, nobody
+  /// new could start a chat with this phone, or nothing came until then (J1,
+  /// J2, sixtieth fresh review 2027-01-01, measured). Asked at each look
+  /// while there are copies, else every [deviceCheck].
+  Future<bool> _otherDeviceFirst() async {
+    if (!_namesDue &&
+        mailbox.deviceCopies == 0 &&
+        _since.elapsed - _namesLooked < deviceCheck) {
+      return false;
+    }
+    final mine = await mailbox.devicesNamed(
+      keys.identity.name,
+      keys.identity.publicKey,
+    );
+    _namesDue = false;
+    _namesLooked = _since.elapsed;
+    return mine.contains(mailbox.device) && mine.first != mailbox.device;
+  }
+
+  bool _namesDue = false;
+  Duration _namesLooked = Duration.zero;
 
   /// Listens again if the Subscription this phone listens by wakes nobody:
   /// taken off the server, or turned off there, with the socket left open,
@@ -4406,6 +4469,7 @@ class Client {
     report({'event': 'listening', 'subscription': w.subscriptionId});
     _lookTimer ??= Timer.periodic(deviceCheck, (_) {
       _wakeupDue = true;
+      _namesDue = true;
       _look();
     });
     w.pings.listen(
@@ -4426,13 +4490,13 @@ class Client {
         _relisten();
       },
     );
-    if (_deaf || old != null) {
-      // Whoever asked for this connection: the app's own [listen] took the
-      // place of the phone's, and what came meanwhile waited for the next
-      // message (W2, W4, forty-eighth fresh review 2027-01-01, measured).
-      _deaf = false;
-      _collectOrRetry();
-    }
+    // Whoever asked for this connection: the app's own [listen] took the
+    // place of the phone's, and what came meanwhile waited for the next
+    // message (W2, W4, forty-eighth fresh review 2027-01-01, measured). And
+    // at a run's first: what came before it did too (W1, W2, sixtieth,
+    // measured).
+    _deaf = false;
+    _collectOrRetry();
     if (mailbox.device != device) {
       // Registered again meanwhile: these are for the id that is gone (A3,
       // fifty-ninth fresh review 2027-01-01, measured).

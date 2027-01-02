@@ -2191,6 +2191,28 @@ seconds).
   key package from a phone kept it from registering, and it collected
   nothing (K1: fails without the change). Only a new chat with it is lost.
 
+- **Sixtieth fresh review (2027-01-01)**, on c1e947c5: 42 new tests
+  (review60_test.dart), 8 failing each time: six faults, closed the same day
+  on branch r60-fixes. All but the fourth also fail on 2e4dab47.
+  1. The first `listen` of a run did not collect what came before it (W1,
+     W2). Each new connection collects now.
+  2. What was sent to a copy of this phone's Device was never read, with
+     nothing said, once the copy was removed and the app started again (J3).
+     The copies' ids are saved with the phone's own.
+  3. A record saved again is the newest, so others found the phone by its
+     copy while it kept its own (J1, J2). It asks which is the oldest each
+     `deviceCheck` (an hour), at each look while it knows of copies, and
+     registers again if it is not its own. So up to an hour may pass first.
+  4. New in the fifty-ninth's fixes: a server that refused key packages had
+     new ones made for each try, 170 in 20 s (K2). Those refused outright
+     are offered again. After a fault of the server's own (5xx), one is made
+     for each try, since it may have been stored.
+  5. A first page holding only the server's remarks and a `next` link
+     crashed the collect (P1). It counts as empty.
+  6. Two copies of one invitation on the server had every try answered 412,
+     and nothing written after went out until the other collected (U1). The
+     server has it, so it is taken as sent.
+
 ## Proof
 
 - Restart test (F01-PLAN.md): two clients exchange messages, both close and
