@@ -411,6 +411,7 @@ class Client {
     }
     _refused = false;
     _relistens = 0;
+    _dropWait = Duration.zero;
     report({'event': 'resumed'});
     _collectOrRetry();
     unawaited(flushTicks());
@@ -566,18 +567,9 @@ class Client {
   /// Every Device id this phone has had ([Mailbox.formerDevices]).
   final Set<String> _myDevices = {};
 
-  Future<void> _registerNow() async {
-    final deviceId = await mailbox.register(
-      deviceName: keys.identity.name,
-      publicKey: keys.identity.publicKey,
-    );
-    // With the copies of its Device found there (J3, sixtieth fresh review
-    // 2027-01-01, measured: one removed later, what waited for it was never
-    // read).
-    final now = {
-      deviceId,
-      ...mailbox.formerDevices,
-    }.difference(_myDevices);
+  /// Adds [ids] to [_myDevices], and has what waits for them collected.
+  void _keepDevices(Set<String> ids) {
+    final now = ids.difference(_myDevices);
     if (now.isNotEmpty) {
       _myDevices.addAll(now);
       // Saved before anything is collected: what waits for an id this
@@ -591,7 +583,18 @@ class Client {
     }
     mailbox.formerDevices
       ..addAll(_myDevices)
-      ..remove(deviceId);
+      ..remove(mailbox.device);
+  }
+
+  Future<void> _registerNow() async {
+    final deviceId = await mailbox.register(
+      deviceName: keys.identity.name,
+      publicKey: keys.identity.publicKey,
+    );
+    // With the copies of its Device found there (J3, sixtieth fresh review
+    // 2027-01-01, measured: one removed later, what waited for it was never
+    // read).
+    _keepDevices({deviceId, ...mailbox.formerDevices});
     report({'event': 'registered', 'device': deviceId});
     try {
       await _topUp();
@@ -829,6 +832,10 @@ class Client {
       keys.identity.name,
       keys.identity.publicKey,
     );
+    // A copy found here and removed before this phone next registered had
+    // taken a message that was never read, and nothing said so (A1,
+    // sixty-first fresh review 2027-01-01, measured).
+    _keepDevices(mine.toSet());
     _namesDue = false;
     _namesLooked = _since.elapsed;
     return mine.contains(mailbox.device) && mine.first != mailbox.device;
@@ -4466,6 +4473,7 @@ class Client {
     _relistenTimer?.cancel();
     _relistenTimer = null;
     _relistens = 0;
+    _boundAt = _since.elapsed;
     report({'event': 'listening', 'subscription': w.subscriptionId});
     _lookTimer ??= Timer.periodic(deviceCheck, (_) {
       _wakeupDue = true;
@@ -4511,6 +4519,16 @@ class Client {
   /// Tries in a row to listen again that failed.
   int _relistens = 0;
 
+  /// When the connection last made was made, until it is known lost.
+  Duration? _boundAt;
+
+  /// Connections in a row that did not last as long as the wait before
+  /// them: a network may let each be made and cut it at once (W1,
+  /// sixty-first fresh review 2027-01-01, measured: 120 requests every 3 s
+  /// at 100 ms, without end).
+  int _drops = 0;
+  Duration _dropWait = Duration.zero;
+
   /// Listens again after [_backOff], until it works or the client closes:
   /// a network may let no websocket through at all (W1, forty-eighth fresh
   /// review 2027-01-01, measured: 92 requests in 10 s at 200 ms).
@@ -4519,7 +4537,19 @@ class Client {
     if (_closed || _refused) {
       return;
     }
-    _relistenTimer ??= Timer(_backOff(_relistens++), () async {
+    if (_relistenTimer != null) {
+      return;
+    }
+    var wait = _backOff(_relistens++);
+    final bound = _boundAt;
+    _boundAt = null;
+    if (bound != null) {
+      if (_since.elapsed - bound >= _dropWait) {
+        _drops = 0;
+      }
+      wait = _dropWait = _backOff(_drops++);
+    }
+    _relistenTimer = Timer(wait, () async {
       _relistenTimer = null;
       try {
         await listen();
@@ -5459,7 +5489,13 @@ class Client {
       }
       cameBy = mine?.id;
       ours = mine;
-      if (mine == null && !refused) {
+      // One that leads on from this epoch is walked to below: applied, this
+      // phone was where its maker was; not, it joins again from there.
+      // Thrown, neither could read the other again, past Start chat (R2,
+      // sixty-first fresh review 2027-01-01, measured).
+      if (mine == null &&
+          !refused &&
+          await mailbox.commitAfter(c.id, current) == null) {
         // The server holds no commit for this phone's epoch: a rejoin's
         // commit never reached it, and the offer is not in memory (a
         // restart). The others are behind it and can read nothing it

@@ -1303,13 +1303,14 @@ void main() {
     }, timeout: long);
   }
 
-  for (final prefix in ['/fhir', '/a/b']) {
+  // The last two typed with a slash at the end (ours).
+  for (final prefix in ['/fhir', '/a/b', '/fhir/', '/']) {
     test('P1 the server is at $prefix of its address (R4B http.html 3.1.0.1, '
         'Service Base URL: http{s}://server{/path}). Two people register, start a chat, listen, '
         'write, and a long backlog is read in pages', () async {
       final f = await _Front.start(
         server.base,
-        prefix: prefix,
+        prefix: prefix.replaceFirst(RegExp(r'/$'), ''),
       );
       addTearDown(f.stop);
       final at = Uri.parse(

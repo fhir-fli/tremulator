@@ -59,7 +59,7 @@ class Mailbox {
   /// again once whenever the server refuses one. Give at most one; neither
   /// means a server with authentication off.
   Mailbox({
-    required this.base,
+    required Uri base,
     String? token,
     TokenSource? tokens,
     http.Client? client,
@@ -69,6 +69,7 @@ class Mailbox {
     this.onReading,
     DateTime Function()? phoneClock,
   }) : assert(token == null || tokens == null, 'give token or tokens'),
+       base = _bare(base),
        _fixed = token,
        _tokens = tokens,
        _client = _Patient(client ?? http.Client(), requestTimeout),
@@ -107,8 +108,13 @@ class Mailbox {
   /// phone can be minutes. A timeout surfaces as a [MailboxError].
   final Duration requestTimeout;
 
-  /// The server root.
+  /// The server root, without a slash at its end (R4B http.html 3.1.0.1.2,
+  /// read: the base has none). Typed with one, every request was answered
+  /// 404 (sixty-first fresh review 2027-01-01, measured).
   final Uri base;
+
+  static Uri _bare(Uri base) =>
+      base.replace(path: base.path.replaceFirst(RegExp(r'/+$'), ''));
 
   final String? _fixed;
   final TokenSource? _tokens;
@@ -285,8 +291,7 @@ class Mailbox {
       '_sort': '_lastUpdated',
       '_count': '1',
     });
-    final entries = bundle.entry ?? const [];
-    return entries.isEmpty ? null : entries.first.resource?.id?.valueString;
+    return _firstOf<Device>(bundle)?.id?.valueString;
   }
 
   static final _fhirId = RegExp(r'^[A-Za-z0-9\-.]{1,64}$');
@@ -630,13 +635,19 @@ class Mailbox {
       '_sort': '_lastUpdated',
       '_count': '1',
     });
-    final entries = bundle.entry ?? const <BundleEntry>[];
-    if (entries.isEmpty) {
-      return null;
-    }
-    final c = entries.first.resource;
-    return c is Communication ? _envelope(c) : null;
+    final c = _firstOf<Communication>(bundle);
+    return c == null ? null : _envelope(c);
   }
+
+  /// The first [T] of [bundle], or null. Not its first entry: that may be a
+  /// remark of the server about the search (hl7.fhir.r4b.core 4.3.0,
+  /// CodeSystem-search-entry-mode, outcome, read; O1, sixty-first fresh
+  /// review 2027-01-01, measured: nobody found, messages lost).
+  static T? _firstOf<T extends Resource>(Bundle bundle) =>
+      (bundle.entry ?? const <BundleEntry>[])
+          .map((e) => e.resource)
+          .whereType<T>()
+          .firstOrNull;
 
   /// The server's ids of the commit that moved [conversation] to [epoch] and
   /// of the one that moves it on, each null if it holds none: one small
