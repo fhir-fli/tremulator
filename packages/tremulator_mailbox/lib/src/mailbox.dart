@@ -476,9 +476,6 @@ class Mailbox {
           refused = e;
         }
       }
-      if (refused != null) {
-        throw refused;
-      }
       // Not by its length: a server may give fewer than asked (R4B
       // search.html 3.1.1.5.3, read).
       if (page.next != null) {
@@ -486,13 +483,18 @@ class Mailbox {
         continue;
       }
       if (looked == 0 || !fresh) {
-        return null;
+        break;
       }
       // From the start, until nothing new is there: one taken between two
       // pages moves another onto the page already read (P5, sixty-fourth
       // fresh review 2027-01-02, measured: his only one was missed).
       looked = 0;
       fresh = false;
+    }
+    // Only now: thrown at the end of its page, a good one on the next was
+    // never looked at (T2, sixty-fifth fresh review 2027-01-02, measured).
+    if (refused != null) {
+      throw refused;
     }
     return null;
   }

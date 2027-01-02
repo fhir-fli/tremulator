@@ -1090,7 +1090,14 @@ class Client {
       return held;
     }
     if (peer == null) {
-      throw MailboxError('no device named $peerName');
+      // Its Device is gone from the server, or its phone is to register
+      // again: the chat is here all the same (O1, sixty-fifth fresh review
+      // 2027-01-02, measured).
+      final held = await _heldAs(peerName);
+      if (held == null) {
+        throw MailboxError('no device named $peerName');
+      }
+      return held;
     }
     // One at a time for a peer: a second call while the first runs gets
     // the first's answer. Both found no unfinished open and each made its
@@ -1171,7 +1178,12 @@ class Client {
     }
     final peerKey = listed;
     if (peerKey == null) {
-      throw MailboxError('$peerName lists no signing key');
+      // Gone since the name was looked up, as in [open].
+      final held = await _heldAs(peerName);
+      if (held == null) {
+        throw MailboxError('$peerName lists no signing key');
+      }
+      return held;
     }
     final pair = [keys.identity.publicKey, peerKey];
     // Written with the next save: a missing entry only costs the chat
@@ -2373,20 +2385,7 @@ class Client {
         _belowUnseen.contains(k) ||
         _refusedRejoin.contains(k);
     if (must || looked.lost) {
-      try {
-        await _catchUpNow(c);
-      } on _Unanswered {
-        final epoch = await c.epoch();
-        if (!await _allIn(c, epoch)) {
-          rethrow;
-        }
-        // The server no longer has the change and this phone cannot give it
-        // back, but the other is in this epoch too. Not asked again in it. At
-        // the first look after a start as well: thrown there, two phones that
-        // had both started again could neither write, for good (U1,
-        // sixty-fourth fresh review 2027-01-02, measured).
-        _cameBy[k] = (epoch: epoch, id: null);
-      }
+      await _catchUpNow(c);
       for (var i = 1; _refusedRejoin.contains(k) && i < _rejoinTries; i++) {
         await _catchUpNow(_conversations[k] ?? c);
       }
@@ -4209,6 +4208,7 @@ class Client {
       final stuck = <String>{};
       var uninvited = false;
       var later = false;
+      final unknown = <String>[];
       for (final e in await _readWaiting()) {
         // A message is claimed under its conversation's lock, the lock a
         // catch-up's drain holds: claimed outside it, a drain running
@@ -4228,6 +4228,10 @@ class Client {
         final got = k == null
             ? await _collectOne(e)
             : await _locked(k, () => _collectOne(e, locked: true));
+        if (got == null && _noChat.containsKey(e.id)) {
+          unknown.add(e.id);
+          continue;
+        }
         if (got == null && _ahead.containsKey(e.id)) {
           later = true;
           continue;
@@ -4254,6 +4258,15 @@ class Client {
           continue;
         }
         handled += got;
+      }
+      if (uninvited) {
+        // Perhaps written in the chat whose invitation failed just now: this
+        // look was not the one they wait for. Counted as it, three messages
+        // that could be read were deleted (L2, sixty-fifth fresh review
+        // 2027-01-02, measured). Tried again with the invitation.
+        unknown.forEach(_noChat.remove);
+      } else if (unknown.isNotEmpty) {
+        later = true;
       }
       if (stuck.isNotEmpty) {
         // Whoever started this collect (twelfth fresh review 2026-12-28: a
@@ -5602,6 +5615,16 @@ class Client {
         for (var e = current - BigInt.one; e > BigInt.zero; e -= BigInt.one) {
           final held = await mailbox.commitAfter(c.id, e - BigInt.one);
           if (held != null && held.extra.isNotEmpty) {
+            if (!rejoinUnoffered && await _allIn(c, current)) {
+              // The server no longer has the change and this phone cannot
+              // give it back, but the other is in this epoch too. Here, for
+              // every caller: thrown, two phones that had both started again
+              // could neither write, for good (U1, sixty-fourth fresh review
+              // 2027-01-02, measured), and gone on with by a send alone, no
+              // key change was made in the chat again (K1, K2, sixty-fifth,
+              // measured). Noted in [_cameBy] below, so not asked again.
+              break;
+            }
             if (!rejoinUnoffered) {
               // This phone reached its epoch by a commit the server held:
               // one it read from the server, or its own that the server
@@ -6607,13 +6630,29 @@ class Client {
   /// row appear, one for each conversation and epoch number, or raise its
   /// count.
   Future<void> _lost(Envelope e, KeysError err) async {
+    try {
+      await _lostNow(e, err);
+    } on KeysError catch (failed) {
+      if (_refusal(failed)) {
+        rethrow;
+      }
+      // The key store failed while it was worked out whose chat this is:
+      // thrown as it came, the blob stayed in [_taken] and the next collect
+      // deleted it, with no row (L4, sixty-fifth fresh review 2027-01-02,
+      // measured).
+      throw _storeFailed(failed);
+    }
+  }
+
+  Future<void> _lostNow(Envelope e, KeysError err) async {
     report({
       'event': 'undecryptable',
       'id': e.id,
       'label': e.label.code,
       'error': err.message,
     });
-    if (e.label != Label.message) {
+    final call = e.label == Label.call;
+    if (e.label != Label.message && !call) {
       return;
     }
     final Uint8List id;
@@ -6637,13 +6676,18 @@ class Client {
         // after it, and it was lost with a row though this phone joined in
         // the same collect (B2, sixty-fourth, measured). Once only, as in
         // [_ahead]: anyone can write such an id.
-        _noChat[e.id] = await _chatWithSender(e, k);
+        // A call too: it never rang (L1, sixty-fifth, measured). It shows
+        // nothing when lost, so whose it is need not be asked.
+        _noChat[e.id] = !call && await _chatWithSender(e, k);
         _ahead[e.id] = _aheadTries;
         throw MailboxError('a message for $k, a chat not known yet');
       }
-      if (!theirs && !await _chatWithSender(e, k)) {
+      if (!call && !theirs && !await _chatWithSender(e, k)) {
         return;
       }
+    }
+    if (call) {
+      return;
     }
     await _locked('unreadable:$k', () => _stored(() => _countLost(e, id, at)));
   }

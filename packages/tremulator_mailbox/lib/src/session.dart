@@ -14,7 +14,7 @@ Future<String> login({
   final c = client ?? http.Client();
   final r = await c
       .post(
-        base.replace(path: '${base.path}/auth/login'),
+        _under(base, 'auth/login'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'username': username, 'password': password}),
       )
@@ -49,7 +49,7 @@ Future<void> register({
   final c = client ?? http.Client();
   final r = await c
       .post(
-        base.replace(path: '${base.path}/auth/register'),
+        _under(base, 'auth/register'),
         headers: {
           'Content-Type': 'application/json',
           if (token != null) 'Authorization': 'Bearer $token',
@@ -61,6 +61,13 @@ Future<void> register({
     throw MailboxError('register failed: ${r.statusCode} ${r.body}');
   }
 }
+
+/// The address of [path] under [base], typed with a slash at its end or not:
+/// with one, signing in was refused, the path being another (O2, sixty-fifth
+/// fresh review 2027-01-02, measured).
+Uri _under(Uri base, String path) => base.replace(
+  path: '${base.path.replaceFirst(RegExp(r'/+$'), '')}/$path',
+);
 
 /// Anything the server refused, with its words.
 class MailboxError implements Exception {
